@@ -1,3 +1,4 @@
+import {useEffect, useState} from 'react'
 import {format, STRINGS, type Lang, type StringKey} from '../i18n'
 import {stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
@@ -84,8 +85,19 @@ export default function WayBoxes({lang, ways, chosen, onChoose}: {lang: Lang; wa
             </div>
         );
     }
+    return <Boxes {...{lang, ways, chosen, onChoose}}/>;
+}
+
+/** Ways whose boxes have been on the screen. */
+const seen = new WeakSet<RouteOk>();
+
+function Boxes({lang, ways, chosen, onChoose}: {lang: Lang; ways: WayInfo[]; chosen: number; onChoose: (i: number) => void}) {
+    const t = (k: StringKey) => STRINGS[lang][k];
+    // They come up one after another when they are found, not each time the sheet opens or takes another size.
+    const [enters] = useState(() => !seen.has(ways[1].way));
+    useEffect(() => ways.forEach(({way}) => seen.add(way)), [ways]);
     return (
-        <div role="radiogroup" aria-label={t('route.ways')} data-testid="ways" onKeyDown={radioKeys} className="ways-enter flex gap-2">
+        <div role="radiogroup" aria-label={t('route.ways')} data-testid="ways" onKeyDown={radioKeys} className={`flex gap-2 ${enters ? 'ways-enter' : ''}`}>
             {ways.map((info, i) => {
                 const on = i === chosen, {way, closed} = info;
                 return (

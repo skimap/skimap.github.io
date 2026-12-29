@@ -3,7 +3,7 @@
 // and a sheet whose data is already gone keeps its last content on the way.
 // A sheet that folds turns into the bar that comes when it closes, and grows out of the bar that goes when it opens.
 import {CALM, LIVELY, frames, spring} from './spring'
-import {fold, type BarBox} from './fold'
+import {blackParts, fold, type BarBox} from './fold'
 import {reducedMotion} from './motion'
 
 /** float: a card that does not reach the screen's bottom edge; it rises a little and fades instead of sliding in. */
@@ -107,18 +107,17 @@ export function takeBar(): (BarLeft & {b: number; v: number}) | null {
     return {...bar, b, v};
 }
 
-/** The black over a sheet that turns into this bar, with the bar's own text. */
-export function darkOver(bar: BarLeft): HTMLElement {
-    const dark = document.createElement('div'), face = bar.el.cloneNode(true) as HTMLElement;
-    dark.className = 'sheet-dark';
-    dark.dataset.dark = '';
-    face.dataset.face = '';
+/** The black shape for a sheet that turns into this bar or grows out of it, with the bar's own text (ui/fold.ts). */
+export function blackOf(bar: BarLeft): HTMLElement {
+    const root = document.createElement('div'), face = bar.el.cloneNode(true) as HTMLElement;
+    root.innerHTML = '<div data-fold="black"><div data-fold="top"></div><div data-fold="mid"></div><div data-fold="low"></div></div>';
     face.className = '';
-    face.style.cssText = `position:absolute;top:0;left:${bar.box.side}px;right:${bar.box.side}px;opacity:0`;
-    dark.append(face);
-    strip(dark);
-    dark.style.opacity = '0';
-    return dark;
+    face.style.cssText = `left:${bar.box.side}px;right:${bar.box.side}px`;
+    face.dataset.fold = 'face';
+    root.append(face);
+    strip(root);
+    root.classList.add('fold-black');
+    return root;
 }
 
 /** Once React is done with the page: what is really gone slides out, on top of the sheet it covered or under the one that covers it. */
@@ -151,20 +150,18 @@ function foldInto(l: Left, bar: BarLeft): void {
     const {el, h, y} = l;
     folding?.remove();
     strip(el);
-    l.parent.append(el);
+    const black = blackOf(bar);
+    l.parent.append(el, black);
     for (const [box, [left, top]] of l.scrolled) { box.scrollLeft = left; box.scrollTop = top; }
-    let dark = el.querySelector<HTMLElement>('[data-dark]');
-    if (!dark) el.append(dark = darkOver(bar));
-    const f = fold(h, l.folds!.begun ? l.folds!.start : Math.min(l.folds!.start, h - y), bar.box);
-    const s = spring({from: y, to: f.end, v: l.v, z: LIVELY}), opts = {duration: s.end * 1000, fill: 'forwards'} as const;
-    const anims = [el.animate(frames(s, f.sheet), opts), dark.animate(frames(s, f.dark), opts)];
-    const text = dark.querySelector<HTMLElement>('[data-face]');
-    if (text) anims.push(text.animate(frames(s, f.text), opts));
+    const f = fold(h, el.offsetWidth, l.folds!.begun ? l.folds!.start : Math.min(l.folds!.start, h - y), bar.box);
+    const s = spring({from: y, to: f.end, v: l.v, z: LIVELY});
+    const anims = [{el, look: f.card}, ...blackParts(black, f)].map(p => p.el.animate(frames(s, p.look), {duration: s.end * 1000, fill: 'forwards'}));
     bar.el.style.opacity = '0';
     const place = () => s.at(Number(anims[0].currentTime ?? 0) / 1000);
     const remove = () => {
         anims.forEach(a => a.cancel());
         el.remove();
+        black.remove();
         bar.el.style.opacity = '';
         if (leaving.get(l.key)?.remove === remove) leaving.delete(l.key);
         if (folding?.remove === remove) folding = null;
@@ -210,7 +207,7 @@ function slideOut(l: Left, cover: HTMLElement | null): void {
 }
 
 /** Only the look stays. */
-function strip(el: HTMLElement): void {
+export function strip(el: HTMLElement): void {
     el.setAttribute('inert', '');
     el.setAttribute('aria-hidden', 'true');
     el.classList.add('sheet-left');

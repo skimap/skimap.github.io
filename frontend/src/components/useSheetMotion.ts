@@ -3,8 +3,9 @@ import {flushSync} from 'react-dom'
 import type {SheetBox} from '../map/keepInView'
 import {CALM, LIVELY, Spring, frames, spring} from '../ui/spring'
 import {Detent, dragBegins, dragFrom, inField, landing, speedometer, stretch} from '../ui/sheetDrag'
-import {darkOver, moves, onGrip, sheetLeft, sheetOpened, takeBar, type Grip} from '../ui/sheetStage'
-import {fold, type BarBox} from '../ui/fold'
+import {blackOf, moves, onGrip, sheetLeft, sheetOpened, takeBar, type Grip} from '../ui/sheetStage'
+import {blackParts, fold, type BarBox} from '../ui/fold'
+import {endPull, followers, pull} from '../ui/pieces'
 
 // How a bottom sheet moves. At rest it is laid out cut at its size, so all of it can be reached by the keyboard, the
 // wheel and a screen reader. While it goes from one size to another (`moving`) it is laid out as tall as its largest
@@ -30,9 +31,9 @@ interface Options extends Parts {
     onBox?: (box: SheetBox | null) => void;
     /** Closed, it turns into the bar that comes then, and it opens out of that bar. */
     folds: boolean;
-    /** Where that bar will lie: the finger can then pull the sheet all the way into it. `dark`: the black over the sheet. */
+    /** Where that bar will lie: the finger can then pull the sheet all the way into it. `black`: the shape for that. */
     bar?: BarBox;
-    dark: RefObject<HTMLElement>;
+    black: RefObject<HTMLElement>;
 }
 
 /** What the line and the full content both have (marked data-shared): it goes from its place in one to its place in the
@@ -78,10 +79,14 @@ export function useSheetMotion(o: Options) {
         watched: false,
         box: null as SheetBox | null,
         glide: 0,
-        /** The bar it grows out of or goes into, and the black put over it when it is not there already. */
+        /** The bar it grows out of or goes into, and the black shape put over it when there is none yet. */
         bar: null as BarBox | null,
-        dark: null as HTMLElement | null,
+        black: null as HTMLElement | null,
         small: 0,
+        /** How much of it shows when it begins to turn into the bar: kept on the way, also when its content grows. */
+        start: 0,
+        /** The finger moves the search row, the bottom bar and the From and To card with it (ui/pieces.ts). */
+        leads: false,
     }).current;
 
     const at = useCallback(() => {
@@ -99,15 +104,15 @@ export function useSheetMotion(o: Options) {
 
     const foldStart = useCallback(() => m.small || Math.min(m.h, FOLD_PX), [m]);
     /** How it turns into its bar, if it has one now. */
-    const folding = useCallback(() => m.bar ? fold(sheet.current!.offsetHeight, foldStart(), m.bar) : null, [m, sheet, foldStart]);
+    const folding = useCallback(() => m.bar ? fold(sheet.current!.offsetHeight, sheet.current!.offsetWidth, m.start, m.bar) : null, [m, sheet]);
 
     /** What moves with the sheet's place `y`. */
     const looks = useCallback(() => {
         const {line, rest, footer} = now.current, el = sheet.current!, f = folding();
-        const list: {el: HTMLElement; look: (y: number) => Record<string, string>}[] = [{el, look: f ? f.sheet : y => ({transform: `translateY(${y}px)`})}];
-        const dark = m.dark ?? now.current.dark.current, text = dark?.querySelector<HTMLElement>('[data-face]');
-        if (f && dark) list.push({el: dark, look: f.dark});
-        if (f && text) list.push({el: text, look: f.text});
+        const list: {el: HTMLElement; look: (y: number) => Partial<Record<'transform' | 'opacity', string>>}[] = [{el, look: f ? f.card : y => ({transform: `translateY(${y}px)`})}];
+        const black = m.black ?? now.current.black.current;
+        if (f && black) list.push(...blackParts(black, f));
+        if (f && m.leads) for (const p of followers()) list.push({el: p.el, look: y => p.look(f.bar(y))});
         if (!m.moving) return list;
         const {medium, small} = heights(), h = el.offsetHeight;
         // The footer stays at the bottom of the screen, and leaves with the sheet below medium.
@@ -128,13 +133,15 @@ export function useSheetMotion(o: Options) {
     }, [m, sheet, heights, folding]);
 
     const place = useCallback((y: number) => {
+        const f = folding();
         m.y = y;
+        if (f && m.leads) pull(f.bar(y));
         for (const {el, look} of looks()) { Object.assign(el.style, look(y)); m.styled.add(el); }
         if (m.held) sheet.current!.style.willChange = 'transform'; // the browser draws it once and then only shifts it
-    }, [m, sheet, looks]);
+    }, [m, sheet, looks, folding]);
     const clear = useCallback(() => {
         m.y = 0;
-        m.styled.forEach(el => { el.style.transform = el.style.opacity = el.style.clipPath = el.style.willChange = ''; });
+        m.styled.forEach(el => { el.style.transform = el.style.opacity = el.style.willChange = ''; });
         m.styled.clear();
     }, [m]);
     /** Looks for what both sizes have. With the content scrolled it is out of sight, and the two fade as a whole. */
@@ -171,8 +178,10 @@ export function useSheetMotion(o: Options) {
     const settle = useCallback(() => {
         m.flight = null;
         m.bar = null;
-        m.dark?.remove();
-        m.dark = null;
+        m.leads = false;
+        m.black?.remove();
+        m.black = null;
+        endPull();
         if (m.moving) setMoving(false); else clear();
     }, [m, clear]);
 
@@ -241,8 +250,9 @@ export function useSheetMotion(o: Options) {
         const from = sheetOpened(key, el);
         if (bar) {
             m.bar = bar.box;
-            el.append(m.dark = darkOver(bar));
-            m.y = m.h - foldStart() + bar.b * (folding()!.end - (m.h - foldStart()));
+            m.start = foldStart();
+            el.after(m.black = blackOf(bar));
+            m.y = m.h - m.start + bar.b * (folding()!.end - (m.h - m.start));
             fly('medium', bar.v);
         } else if (from !== null && moves()) {
             if (float) el.animate([{transform: 'translateY(24px)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
@@ -257,10 +267,12 @@ export function useSheetMotion(o: Options) {
             const {x: y, v} = at(), f = m.flight;
             f?.anims.forEach(a => { a.onfinish = null; a.cancel(); });
             Object.assign(el.style, {transform: `translateY(${y}px)`});
+            if (m.bar && m.leads) { pull(fold(m.h, 0, m.start, m.bar).bar(y)); queueMicrotask(() => queueMicrotask(endPull)); } // after the pieces that come and go now
             sheetLeft({key, el, parent, place: lifted || isWide() ? 'float' : 'edge', h: m.h, y, v: m.thrown ?? v, scrolled,
-                folds: now.current.folds && !isWide() ? {start: foldStart(), begun: m.bar !== null} : undefined});
+                folds: now.current.folds && !isWide() ? {start: m.bar ? m.start : foldStart(), begun: m.bar !== null} : undefined});
             m.styled.clear();
-            Object.assign(m, {flight: null, shared: null, y: 0, held: false, next: null, thrown: null, bar: null, dark: null});
+            m.black?.remove();
+            Object.assign(m, {flight: null, shared: null, y: 0, held: false, next: null, thrown: null, bar: null, black: null, leads: false});
         };
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -391,7 +403,8 @@ export function useSheetMotion(o: Options) {
                 g.y0 = dragFrom(g.y0, y);
                 g.scroll = b?.scrollTop ?? 0;
                 flushSync(() => free(() => { m.held = true; }));
-                if (now.current.bar && moves()) m.bar ??= now.current.bar;
+                if (!m.bar && now.current.bar && moves()) { m.bar = now.current.bar; m.start = foldStart(); }
+                m.leads = m.bar !== null;
                 g.base = m.y;
             }
             e.preventDefault();

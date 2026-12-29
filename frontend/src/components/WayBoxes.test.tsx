@@ -38,6 +38,14 @@ describe('WayBoxes', () => {
         render(<WayBoxes lang="en" ways={[way(18), way(21, {closed: true})]} chosen={0} onChoose={() => {}}/>)
         expect(screen.getAllByRole('radio')[1].getAttribute('aria-label')).toContain('close')
     })
+    it('comes up when it is found, not again when the sheet takes another size', () => {
+        const ways = [way(18), way(21)], boxes = <WayBoxes lang="en" ways={ways} chosen={0} onChoose={() => {}}/>
+        render(boxes)
+        expect(screen.getByTestId('ways').className).toContain('ways-enter')
+        cleanup()
+        render(boxes)
+        expect(screen.getByTestId('ways').className).not.toContain('ways-enter')
+    })
     it('shows nothing for somebody who is there already', () => {
         const none = way(0); none.way.steps = []
         const {container} = render(<WayBoxes lang="en" ways={[none]} chosen={0} onChoose={() => {}}/>)

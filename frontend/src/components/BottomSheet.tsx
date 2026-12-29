@@ -60,7 +60,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     const rest = useRef<HTMLDivElement>(null);
     const foot = useRef<HTMLDivElement>(null);
     const body = useRef<HTMLDivElement>(null);
-    const dark = useRef<HTMLDivElement>(null);
+    const black = useRef<HTMLDivElement>(null);
     const titleEl = useRef<HTMLHeadingElement>(null);
     const hasSmall = small !== undefined;
     const shrunk = useRef(shrink);
@@ -71,7 +71,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     const lifted = lift !== undefined;
     const setBoth = useCallback((d: Detent) => { setDetent(d); remember(memory, {detent: d}); }, [memory]);
     const {moving, go, still} = useSheetMotion({open, onClose, sheet, line, rest, body, footer: foot, detent, setDetent: setBoth, resizable, full, lifted, onBox,
-        folds, dark, bar: bar && {height: bar.height, bottom: bar.bottom + safeBottom(), side: 8}});
+        folds, black, bar: bar && {height: bar.height, bottom: bar.bottom + safeBottom(), side: 8}});
     // While rendering, so that the sheet comes up at its size.
     const [was, setWas] = useState(open);
     if (was !== open) {
@@ -156,6 +156,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
         </div>
     );
     return (
+        <>
         <section role="dialog" aria-label={title} ref={sheet}
                  style={lifted ? {'--sheet-lift': `${lift}px`, '--sheet-lift-sm': `${lift + 40}px`} as CSSProperties : undefined}
                  className={`bottom-sheet ${lifted ? '' : 'sheet-tail'} absolute z-[1100] ${full ? 'inset-0 sm:inset-auto sm:bottom-8 pt-[env(safe-area-inset-top)] sm:pt-0' : 'left-0 right-0'} ${full ? '' : lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
@@ -217,7 +218,13 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             </div>
             {footer && <div ref={foot} className={`shrink-0 relative z-[1] -mx-4 px-4 bg-surface ${pad}`}><div className="pt-3 border-t border-separator">{footer}</div></div>}
             </div>}
-            {bar && moving && <div ref={dark} {...hushed} data-dark="" className="sheet-dark sm:hidden"><div data-face="">{bar.face}</div></div>}
         </section>
+        {bar && moving && (
+            <div ref={black} {...hushed} className="fold-black sm:hidden">
+                <div data-fold="black"><div data-fold="top"/><div data-fold="mid"/><div data-fold="low"/></div>
+                <div data-fold="face" className="left-2 right-2">{bar.face}</div>
+            </div>
+        )}
+        </>
     );
 }

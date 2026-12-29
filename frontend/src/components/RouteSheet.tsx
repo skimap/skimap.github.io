@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react'
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
@@ -37,6 +37,7 @@ import {HUT_LABEL, hutAt} from '../map/huts'
 import {useHutList} from '../map/useHuts'
 import type {SheetBox} from '../map/keepInView'
 import {useBackClose} from './useBackClose'
+import {POINTS, usePiece} from './usePiece'
 
 const CLOSE_KEY = 'skimap-lifts-close'
 const DEFAULT_CLOSE = '16:00'
@@ -874,7 +875,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const cardShown = open && !covered && !wide;
     const card = useRef<HTMLElement>(null);
     const cardHeight = useRef(0);
-    useEffect(() => {
+    usePiece(card, POINTS, cardShown);
+    // Before it is painted: the search row and the map controls find their place under it.
+    useLayoutEffect(() => {
         const el = card.current;
         if (!cardShown || !el) { cardHeight.current = 0; onCardHeight?.(0); return; }
         const report = () => {

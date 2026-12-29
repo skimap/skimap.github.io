@@ -1,4 +1,5 @@
-import {ReactNode, useEffect, useState} from 'react'
+import {ReactNode, useEffect, useRef, useState} from 'react'
+import {useGlide} from './useGlide'
 import {HEAT_GRADIENT, LAYER_LABELS, LayerId, LIFT_COLOR, PISTE_LEGEND, CONTOUR_COLOR, CONTOUR_KEY_GROUND, FLAT_COLOR, FLAT_DASH_COLOR, THIN_HATCH, PISTE_LIMITS, SUN_COLORS} from '../legend'
 import {STATES, type LightState} from '../sun/light'
 import {StringKey, useLang} from '../i18n'
@@ -270,11 +271,13 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
     const [open, setOpen] = useState(() => legendStartsOpen(window.innerWidth, window.innerHeight));
     const {t} = useLang();
     const layers = availableLayers(hasHeat, hasSun);
+    const bar = useRef<HTMLButtonElement>(null);
+    useGlide(bar);
     const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts, faint, onFaint};
 
     if (legendForm(wide, viewportWidth, layersOffset, rightOffset, !open) === 'bar') {
         return (
-            <button type="button" onClick={onOpenLayers} data-testid="legend"
+            <button ref={bar} type="button" onClick={onOpenLayers} data-testid="legend"
                     className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
                     style={{...(bottomBar ? {bottom: `calc(${lift}px + env(safe-area-inset-bottom))`} : lift > 32 ? {bottom: lift} : {}), ...(layersOffset > 0 ? {left: 8 + layersOffset} : {})}}>
                 <span className="min-w-0 truncate">{t(LAYER_LABELS[layer])}</span>

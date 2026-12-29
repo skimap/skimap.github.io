@@ -134,10 +134,16 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         // the faster way that the sunny one is compared with
         if (!following && plain && plain !== first && ways.length < 2 && first && worthShowing(plain, ways)) ways.push(plain)
         const id = ++ids
+        const wanted = {from, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier', via: [...stops.map(String), '|', ...avoid].join(' '), shut: out.map(r => r.lines[0]).join(' ')}
+        // The same plan again, at another time: the boxes of the other ways stay instead of going and coming back.
+        const before = latest.current, kept = before?.settled && !following && JSON.stringify(before.for) === JSON.stringify(wanted) ? before.ways : []
+        const same = kept.map(w => ways.find(x => wayKey(x) === wayKey(w)) ?? w), allThere = ways.every(w => same.includes(w)) && same[0] === first
+        const shown = allThere ? same : ways
+        if (allThere) at = Math.max(0, same.indexOf(ways[at]))
         setComputed({
-            id, ways, at, result: ways[at]?.result ?? r.result, shut: {out, only}, sun, depart, why: leaves.why, settled: !first || following,
+            id, ways: shown, at, result: shown[at]?.result ?? r.result, shut: {out, only}, sun, depart, why: leaves.why, settled: !first || following,
             trouble: troubleOf(r.result, stops.length, () => avoid.size > 0 && trip(graph, from, to, mode, {noLifts, stops}).result.ok),
-            for: {from, to, mode, noLifts, sunnier: r.sun?.kind === 'sunnier', via: [...stops.map(String), '|', ...avoid].join(' '), shut: out.map(r => r.lines[0]).join(' ')},
+            for: wanted,
         })
         if (!first || following) return
         const more = otherWays(graph, from, to, mode, opts, ways), found = [...ways]
@@ -150,7 +156,11 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
                 return
             }
             const sorted = [found[0], ...found.slice(1).sort((a, b) => a.result.total - b.result.total)]
-            setComputed(c => c?.id === id ? {...c, ways: sorted, at: Math.max(0, sorted.indexOf(c.ways[c.at])), settled: true} : c)
+            setComputed(c => {
+                if (c?.id !== id) return c
+                const key = c.ways[c.at] && wayKey(c.ways[c.at]), at = Math.max(0, sorted.findIndex(w => wayKey(w) === key))
+                return {...c, ways: sorted, at, result: sorted[at].result, settled: true}
+            })
         }
         timer = window.setTimeout(turn)
         return () => window.clearTimeout(timer)

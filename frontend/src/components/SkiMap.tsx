@@ -43,6 +43,7 @@ import LinkSheet from './LinkSheet'
 import type {RoutePlaceActions} from './RouteHereButton'
 import RouteSheet, {liftsStopped, type AddPlace, type PlannedRoute, type RouteInitial, type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
+import {useGlide} from './useGlide'
 import RouteBar, {ROUTE_BAR_PX, RouteBarFace} from './RouteBar'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
@@ -384,6 +385,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const followBarShown = following && sheets.top === null && !tourShown;
     // A kept route with no plan and nothing to show it (pushed out of the sheet memory) ends.
     useEffect(() => { setSheets(s => settleRoute(s, planned !== null)); }, [sheets, planned]);
+    const underSearch = useRef<HTMLDivElement>(null);
+    useGlide(underSearch);
     const minimised = routeMinimised(sheets) && planned !== null;
     const barShown = followBarShown || minimised;
     useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
@@ -826,7 +829,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}
-                <div className="flex items-start justify-between gap-2 sm:contents">
+                <div ref={underSearch} className="flex items-start justify-between gap-2 sm:contents">
                     <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})} onClose={closeToast}/>}

@@ -1,5 +1,6 @@
-import type {ReactNode} from 'react'
+import {useRef, type ReactNode} from 'react'
 import {StringKey, useLang} from '../i18n'
+import {BOTTOM, usePiece} from './usePiece'
 import {GroupIcon, MoreIcon, RouteIcon, UploadIcon} from '../ui/icons'
 
 interface BottomBarProps {
@@ -19,6 +20,8 @@ const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outli
 /** Phones: four tabs along the bottom. Each is a share of the width with a 44 px target, text 13 px. */
 export default function BottomBar({visible, onRoute, onDay, onGroup, onMore, sharingCount}: BottomBarProps) {
     const {t} = useLang();
+    const bar = useRef<HTMLElement>(null);
+    usePiece(bar, BOTTOM, visible);
     if (!visible) return null;
     const tab = (key: StringKey, icon: ReactNode, onClick: () => void, testId: string, badge?: ReactNode) => (
         <button key={testId} type="button" data-testid={testId} onClick={onClick}
@@ -34,7 +37,7 @@ export default function BottomBar({visible, onRoute, onDay, onGroup, onMore, sha
         </span>
     );
     return (
-        <nav data-testid="bottom-bar"
+        <nav ref={bar} data-testid="bottom-bar"
              className="absolute z-[1000] left-0 right-0 bottom-0 glass border-t border-separator pb-[env(safe-area-inset-bottom)]">
             <div className="flex h-14">
                 {onRoute && tab('bar.route', <RouteIcon/>, onRoute, 'bottom-route')}

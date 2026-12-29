@@ -36,7 +36,7 @@ export function useBarMotion(ref: RefObject<HTMLElement>, shown: boolean, onOpen
             if (dy > 0 || Math.abs(e.touches[0].clientX - g.x) > -dy || !e.cancelable) return;
             e.preventDefault();
             flushSync(() => open.current());
-            if (moves()) grip(g, e);
+            if (moves()) queueMicrotask(() => grip(g, e)); // once everything that came and went is known
         };
         el.addEventListener('touchstart', onStart, {passive: true});
         el.addEventListener('touchmove', onMove, {passive: false});

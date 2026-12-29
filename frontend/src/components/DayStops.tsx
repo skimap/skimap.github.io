@@ -5,7 +5,8 @@ import {useLang} from '../i18n'
 import {Fold} from '../ui/Fold'
 import {ChevronIcon} from '../ui/icons'
 
-/** Waits and hut visits of the day: one line, and in it each of them. `undefined`: on their way, with a dash in the same place. */
+/** Waits and hut visits of the day: a line, and in it each of them. `undefined`: on their way. The line has room for two
+ *  from the start, because the track is fitted above the card before they come. */
 export default function DayStops({stops}: {stops: DayStop[] | undefined}) {
     const {t, lang} = useLang();
     const [open, setOpen] = useState(false);
@@ -13,7 +14,7 @@ export default function DayStops({stops}: {stops: DayStop[] | undefined}) {
     return (
         <section data-testid="day-stops" aria-busy={!stops} className="bg-surface-2 rounded-tile overflow-hidden mb-3">
             <button type="button" aria-expanded={open && !!stops} aria-controls={list} disabled={!stops} onClick={() => setOpen(!open)}
-                    className="w-full min-h-[56px] flex items-center gap-3 px-3 py-2.5 text-left active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
+                    className="w-full min-h-[84px] flex items-center gap-3 px-3 py-2.5 text-left active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
                 <span className="flex-1 min-w-0">
                     <span className="block text-subhead text-ink-2">{t('day.stops.title')}</span>
                     <span className="block text-callout font-semibold text-ink tabular-nums">{stops ? stopsLine(stops, lang) : '–'}</span>

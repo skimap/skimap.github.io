@@ -7,10 +7,13 @@ import {dayStops, type DayStop} from './client'
 /** `about`: a second, smaller line. */
 export interface StopRow { label: string; about?: string; value: string }
 
+/** For what must not break into two lines. */
+const whole = (s: string) => s.replace(/ /g, '\u00a0')
+
 /** Whole minutes, at least one; from an hour on with hours. */
 export function stopTime(seconds: number, lang: Lang): string {
   const t = STRINGS[lang], all = Math.max(1, Math.round(seconds / 60)), h = Math.floor(all / 60), min = all % 60
-  return [h > 0 && format(t['day.stops.h'], {n: h}), (min > 0 || h === 0) && format(t['day.stops.min'], {n: min})].filter(Boolean).join(' ')
+  return whole([h > 0 && format(t['day.stops.h'], {n: h}), (min > 0 || h === 0) && format(t['day.stops.min'], {n: min})].filter(Boolean).join(' '))
 }
 
 const sum = (stops: DayStop[]) => stops.reduce((all, s) => all + s.s, 0)
@@ -23,7 +26,7 @@ const split = (stops: DayStop[]) => {
 export function stopsLine(stops: DayStop[], lang: Lang): string {
   const t = STRINGS[lang], {lift, huts, wait, other} = split(stops)
   const parts = ([['day.stops.lineLift', lift], ['day.stops.lineHut', huts], ['day.stops.lineWait', wait]] as const)
-    .filter(([, of]) => of.length > 0).map(([key, of]) => format(t[key], {time: stopTime(sum(of), lang)}))
+    .filter(([, of]) => of.length > 0).map(([key, of]) => whole(format(t[key], {time: stopTime(sum(of), lang)})))
   const line = parts.join(' · ')
   return line ? line[0].toUpperCase() + line.slice(1) : format(t['day.stops.lineOther'], {time: stopTime(sum(other), lang)})
 }

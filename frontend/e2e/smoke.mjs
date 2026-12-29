@@ -4194,7 +4194,7 @@ async function dayFlow(browser, scheme) {
         await line.click();
         await stops.getByText('Alpincenter').waitFor({timeout: 5000});
         await page.waitForTimeout(500);
-        check((await stops.innerText()).includes('The longest 7 min'), 'it opens to each hut and the longest wait');
+        check((await stops.innerText()).replace(/\s+/g, ' ').includes('The longest 7 min'), 'it opens to each hut and the longest wait');
         await shot('shown-day-stops');
         await line.click();
         const sent = log.length;

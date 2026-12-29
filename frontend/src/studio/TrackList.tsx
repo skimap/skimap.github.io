@@ -39,6 +39,8 @@ const FILTER_KEY = {todo: 'studio.list.filter.todo', done: 'studio.list.filter.d
 const WARN_KEY = {jump: 'studio.list.warn.jump', fast: 'studio.card.warn.fast', outside: 'studio.card.warn.outside'} as const satisfies Record<string, StringKey>
 const WARN_ORDER = ['jump', 'fast', 'outside'] as const
 const FIRST_VIEWPORT = 640
+/** Room under the last row on a phone, where the notice with Undo stands over the list. */
+const NOTICE_H = 64
 
 /** Whether a row has a third line, which says why the file waits. */
 const hasReason = (r: Row) => waits(r) && needsLook(r)
@@ -160,7 +162,7 @@ export function TrackList({rows, filter, query, selected, keep, current, wide, b
           </div>
         ) : flat.length === 0 ? <p className="m-0 px-4 py-3 text-callout text-ink-2">{t('studio.list.empty')}</p> : (
           <div ref={list} role="listbox" aria-multiselectable="true" aria-label={t('studio.list.files')} tabIndex={0}
-            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text" style={{paddingTop: win.padTop, paddingBottom: win.padBottom}}>
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text" style={{paddingTop: win.padTop, paddingBottom: win.padBottom + (wide ? 0 : NOTICE_H)}}>
             {flat.slice(win.start, win.end).map((item, i) => {
               const height = heights[win.start + i]
               return item.kind === 'head' ? renderHead(item.group, height) : (

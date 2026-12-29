@@ -152,6 +152,8 @@ export function flatPattern(name: string): {width: number; height: number; data:
 
 /** The tilt's own colour: none of the piste, grade or rise colours. Drawn with a dark edge. */
 export const TILT_COLOR = '#ffb000';
+/** The colours of the card's picture of the tilt: the same on a light and a dark card. */
+export const TILT_PICTURE = {sky: '#dcebfa', snow: '#ffffff', ink: '#141a26', coat: '#1d6fdc'} as const;
 /** The band's width in px, under 10 %, from 10 % and from 20 % of tilt. */
 export const TILT_BAND_PX = [11, 15, 20] as const;
 export const tiltStep = (pct: number): 0 | 1 | 2 => (Math.abs(pct) < 10 ? 0 : Math.abs(pct) < 20 ? 1 : 2);

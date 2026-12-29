@@ -170,17 +170,89 @@ export function indexToX(i: number, width: number, n: number): number {
 
 export type HandleKey = keyof Draft
 
-/** Move one handle of the draft to point `index`: it stays inside the track, the trim handles keep their order,
- *  and the selected range stays between them. */
+/** Move one handle of the draft to point `index`: it stays inside the track, the trim handles keep their order with
+ *  at least two points between them, and the selected range stays between them. */
 export function dragHandle(d: Draft, key: HandleKey, index: number, n: number): Draft {
   const i = Math.round(index)
   const clamp = (lo: number, hi: number) => Math.min(hi, Math.max(lo, i))
   switch (key) {
-    case 'start': return {...d, start: clamp(0, d.end)}
-    case 'end': return {...d, end: clamp(d.start, n - 1)}
+    case 'start': return {...d, start: clamp(0, Math.max(0, d.end - 1))}
+    case 'end': return {...d, end: clamp(Math.min(n - 1, d.start + 1), n - 1)}
     case 'cutFrom': return {...d, cutFrom: clamp(d.start, d.cutTo)}
     default: return {...d, cutTo: clamp(d.cutFrom, d.end)}
   }
+}
+
+/** What a press on the lane at point `i` takes hold of, within `reach` points: the nearest of the two ends and the
+ *  edges of the marked part, or 'new' for a part to be marked. */
+export function grabAt(d: Draft, i: number, reach: number): HandleKey | 'new' {
+  const keys: HandleKey[] = d.cutTo > d.cutFrom ? ['cutFrom', 'cutTo', 'start', 'end'] : ['start', 'end']
+  let best: HandleKey | 'new' = 'new', bestD = reach + 1
+  for (const k of keys) {
+    const away = Math.abs(d[k] - i)
+    if (away <= reach && away < bestD) { best = k; bestD = away }
+  }
+  return best
+}
+
+/** The draft after a drag from point `from` to point `to`; null while a new mark is no longer than `least` points
+ *  (a tap, a shaking finger) or lies in what is trimmed away already. */
+export function dragTo(d: Draft, held: HandleKey | 'new', from: number, to: number, n: number, least: number): Draft | null {
+  if (held === 'new') {
+    const cutFrom = Math.max(d.start, Math.min(from, to)), cutTo = Math.min(d.end, Math.max(from, to))
+    return Math.abs(to - from) <= least || cutTo <= cutFrom ? null : {...d, cutFrom, cutTo}
+  }
+  const next = dragHandle(d, held, to, n)
+  if (next.cutTo <= next.cutFrom) return next
+  const inside = (i: number) => Math.min(next.end, Math.max(next.start, i))
+  return {...next, cutFrom: inside(next.cutFrom), cutTo: inside(next.cutTo)}
+}
+
+/** The width the lane's outlines are drawn in; they are 100 high. */
+export const LANE_W = 240
+export interface LaneShapes { ski: string; lift: string; gone: string; jump: string }
+
+/** The speed over the track as filled outlines, one path for each kind of stretch: skiing, climbing (lifts), what
+ *  the edits take away and jumps. `removed` and `jumpList` are flat index ranges. */
+export function laneShapes(points: TrackPoint[], removed: [number, number][], jumpList: {from: number; to: number}[]): LaneShapes {
+  const out: LaneShapes = {ski: '', lift: '', gone: '', jump: ''}
+  const n = points.length
+  if (n < 2) return out
+  const v = speeds(points), cls = classes(points)
+  const jumpEnds = new Set(jumpList.map(j => j.to))
+  const top = Math.max(1, ...downsample(v.map((s, i) => jumpEnds.has(i) ? 0 : s)))
+  const bins = Math.min(LANE_W, n - 1)
+  const kinds: (keyof LaneShapes)[] = [], heights: number[] = []
+  for (let k = 0; k < bins; k++) {
+    const a = Math.round(k / bins * (n - 1)), b = Math.max(a + 1, Math.round((k + 1) / bins * (n - 1)))
+    const at = Math.floor((a + b) / 2)
+    let sum = 0, climbs = 0
+    for (let i = a; i < b; i++) { sum += jumpEnds.has(i) ? 0 : v[i]; if (cls[i] === CLIMB_CLASS) climbs++ }
+    heights.push(sum / (b - a) / top)
+    kinds.push(removed.some(([x, y]) => x <= at && at <= y) ? 'gone' : jumpList.some(j => j.to > a && j.from < b) ? 'jump' : climbs * 2 > b - a ? 'lift' : 'ski')
+  }
+  const x = (k: number) => +(k / bins * LANE_W).toFixed(1)
+  const y = (k: number) => {
+    if (kinds[k] === 'jump') return 4
+    const near = [k - 1, k, k + 1].filter(i => i >= 0 && i < bins && kinds[i] !== 'jump')
+    const mean = near.reduce((s, i) => s + heights[i], 0) / near.length
+    return Math.round(100 - Math.min(94, Math.max(8, mean * 94)))
+  }
+  for (let s = 0; s < bins;) {
+    let e = s
+    while (e < bins && kinds[e] === kinds[s]) e++
+    let d = `M${x(s)} 100`
+    for (let k = s; k < e; k++) d += `L${x(k)} ${y(k)}`
+    out[kinds[s]] += `${d}L${x(e)} ${y(e < bins && kinds[s] !== 'jump' && kinds[e] !== 'jump' ? e : e - 1)}V100z`
+    s = e
+  }
+  return out
+}
+/** Fewer values with the same highest one: a spread of a day's points could be too many arguments. */
+const downsample = (v: number[]): number[] => {
+  const out: number[] = []
+  for (let i = 0; i < v.length; i += 256) out.push(Math.max(...v.slice(i, i + 256)))
+  return out
 }
 
 /** "Cut this jump": the selected range becomes the two points of the jump, kept inside the trim. A jump outside

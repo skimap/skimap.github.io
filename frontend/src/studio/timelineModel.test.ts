@@ -98,9 +98,9 @@ it('xToIndex and indexToX round-trip and clamp', () => {
 it('dragHandle: stays inside the track and the handles keep their order', () => {
   const d = {start: 5, end: 50, cutFrom: 20, cutTo: 30}
   expect(dragHandle(d, 'start', -9, 100).start).toBe(0)
-  expect(dragHandle(d, 'start', 80, 100).start).toBe(50)
+  expect(dragHandle(d, 'start', 80, 100).start).toBe(49)
   expect(dragHandle(d, 'end', 500, 100).end).toBe(99)
-  expect(dragHandle(d, 'end', 2, 100).end).toBe(5)
+  expect(dragHandle(d, 'end', 2, 100).end).toBe(6)
   expect(dragHandle(d, 'cutFrom', 2, 100).cutFrom).toBe(5)
   expect(dragHandle(d, 'cutFrom', 45, 100).cutFrom).toBe(30)
   expect(dragHandle(d, 'cutTo', 70, 100).cutTo).toBe(50)
@@ -162,4 +162,40 @@ it('scrubLabel: time from the start and speed when timed, metres from the start 
   const pts = timed(Array(75).fill(10))
   expect(scrubLabel(pts, 75)).toBe('1:15 · 36 km/h')
   expect(scrubLabel(track([0, 0, 0]), 2)).toBe('20 m')
+})
+
+import {dragTo, grabAt, laneShapes} from './timelineModel'
+const lane = {start: 10, end: 90, cutFrom: 40, cutTo: 40}
+it('dragHandle: the kept part keeps two points', () => {
+  expect(dragHandle({...lane, start: 10}, 'start', 95, 100).start).toBe(89)
+  expect(dragHandle(lane, 'end', 2, 100).end).toBe(11)
+})
+it('grabAt: an end within reach, the marked part before the ends, else a new mark', () => {
+  expect(grabAt(lane, 12, 3)).toBe('start'); expect(grabAt(lane, 88, 3)).toBe('end'); expect(grabAt(lane, 41, 3)).toBe('new')
+  const marked = {...lane, cutFrom: 12, cutTo: 50}
+  expect(grabAt(marked, 12, 3)).toBe('cutFrom'); expect(grabAt(marked, 52, 3)).toBe('cutTo')
+  expect(grabAt(marked, 9, 3)).toBe('start') // nearer to the end than to the mark
+})
+it('dragTo: a new mark needs more than a small move, and stays inside the ends', () => {
+  expect(dragTo(lane, 'new', 50, 51, 100, 3)).toBeNull()
+  expect(dragTo(lane, 'new', 50, 60, 100, 3)).toEqual({...lane, cutFrom: 50, cutTo: 60})
+  expect(dragTo(lane, 'new', 50, 2, 100, 3)).toEqual({...lane, cutFrom: 10, cutTo: 50})
+  expect(dragTo(lane, 'new', 2, 7, 100, 3)).toBeNull() // all of it is trimmed away already
+  expect(dragTo(lane, 'start', 10, 20, 100, 3)).toEqual({...lane, start: 20})
+})
+it('dragTo: an end that passes a marked part pushes the mark in', () => {
+  const marked = {...lane, cutFrom: 15, cutTo: 50}
+  expect(dragTo(marked, 'start', 10, 30, 100, 3)).toEqual({...marked, start: 30, cutFrom: 30})
+  expect(dragTo(marked, 'start', 10, 60, 100, 3)).toMatchObject({start: 60, cutFrom: 60, cutTo: 60})
+})
+it('laneShapes: one outline for skiing, one for climbing, one for what is gone, one for a jump', () => {
+  const at = (n: number, rise: number) => track(Array(n).fill(rise))
+  const down = at(40, -3).map((p, i) => [...p, i] as (number | null)[])
+  const s = laneShapes(down, [], [])
+  expect(s.ski).toMatch(/^M0 100L/); expect(s.ski.endsWith('z')).toBe(true); expect([s.lift, s.gone, s.jump]).toEqual(['', '', ''])
+  const up = at(40, 3).map((p, i) => [...p, i] as (number | null)[])
+  expect(laneShapes(up, [], []).lift).not.toBe('')
+  const cut = laneShapes(down, [[0, 9]], [{from: 20, to: 21}])
+  expect(cut.gone).toMatch(/^M0 100/); expect(cut.jump).not.toBe(''); expect(cut.ski).not.toBe('')
+  expect(laneShapes([], [], [])).toEqual({ski: '', lift: '', gone: '', jump: ''})
 })

@@ -5,7 +5,7 @@ const press = (key: string, extra: Record<string, unknown> = {}) => keyAction({k
 
 it('maps every key as in the design', () => {
   const map: Record<string, Action> = {
-    v: 'tool:select', t: 'tool:trim', x: 'tool:cut', s: 'tool:section',
+    s: 'sections',
     a: 'approve', b: 'bin', h: 'hide', o: 'official', u: 'unofficial', z: 'undo', j: 'next', k: 'prev', Escape: 'clear', n: 'nextJump', Delete: 'cutRange', Backspace: 'cutRange',
   }
   for (const [key, action] of Object.entries(map)) expect(press(key)).toBe(action)
@@ -14,7 +14,7 @@ it('takes a capital letter (Shift held) like the small one', () => {
   expect(press('A', {shiftKey: true})).toBe('approve')
 })
 it('ignores other keys', () => {
-  expect(press('q')).toBeNull(); expect(press('Enter')).toBeNull()
+  for (const key of ['q', 'Enter', 'v', 't', 'x']) expect(press(key)).toBeNull()
 })
 it('ignores keys typed into text fields, selects and editable areas', () => {
   for (const target of [{tagName: 'INPUT', type: 'text'}, {tagName: 'INPUT', type: 'search'}, {tagName: 'TEXTAREA'}, {tagName: 'SELECT'},

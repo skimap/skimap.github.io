@@ -26,3 +26,7 @@ it('a network failure keeps the stack; an undone or gone row leaves it', () => {
 it('says in words why a 409 changed_since undo changed nothing', () => {
   expect(actionProblem('changed_since')).toBe('studio.err.changed_since')
 })
+it('a change of several log rows is one entry; one with no row at all is none', () => {
+  expect(pushUndo([1], [4, 5])).toEqual([1, [4, 5]]); expect(pushUndo([1], [4])).toEqual([1, 4]); expect(pushUndo([1], [])).toEqual([1])
+  expect(afterUndo([1, [4, 5]], 'ok')).toEqual([1])
+})

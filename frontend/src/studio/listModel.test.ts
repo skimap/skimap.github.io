@@ -196,3 +196,19 @@ describe('pruneSelection', () => {
     expect(pruneSelection(rows, same, 'new', '')).toBe(same)
   })
 })
+
+import {fileName, shortDate} from './listModel'
+it('names a ski day after the skier and an archive file after its file, never by the raw id', () => {
+  const day = {id: 'day-AbCd', source: 'day', label: null, skier: null} as unknown as Row
+  expect(fileName({...day, skier: 'Lili'}, 'Ski day')).toBe('Lili')
+  expect(fileName(day, 'Ski day')).toBe('Ski day')
+  expect(fileName({...day, source: 'archive', label: 'a/2025-02-08_11.gpx'}, 'Ski day')).toBe('2025-02-08_11.gpx')
+})
+it('writes a date short, with the year only when it is not from the last months', () => {
+  const now = new Date('2026-12-29T12:00:00')
+  expect(shortDate('2026-12-27', 'hu', now)).toBe('dec. 27.')
+  expect(shortDate('2026-12-27', 'en', now)).toBe('27 Dec')
+  expect(shortDate('2025-02-08', 'hu', now)).toBe('2025. febr. 8.')
+  expect(shortDate('2025-02-08', 'en', now)).toBe('8 Feb 2025')
+  expect(shortDate(null, 'hu', now)).toBeNull(); expect(shortDate('x', 'hu', now)).toBeNull()
+})

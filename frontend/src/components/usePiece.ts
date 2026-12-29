@@ -5,6 +5,7 @@ import {isWide} from './useSheetMotion'
 /** The same objects each time: a piece is known by its name. */
 export const SEARCH: PieceKind = {name: 'search', away: -76, fades: true};
 export const BOTTOM: PieceKind = {name: 'bottom', away: 100, fades: false};
+export const SUN: PieceKind = {name: 'sun', away: 260, fades: false};
 export const POINTS: PieceKind = {name: 'points', away: -190, fades: true, planner: true};
 
 /** Phones: what is in `ref` comes in from its side and leaves to it (ui/pieces.ts). */

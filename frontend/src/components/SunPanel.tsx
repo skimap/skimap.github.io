@@ -1,4 +1,5 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useLayoutEffect, useRef, useState} from 'react'
+import {SUN, usePiece} from './usePiece'
 import {format, STRINGS, useLang, type Lang, type StringKey} from '../i18n'
 import {DAY_END, DAY_START, MORNING, addDays, hhmm, localParts, localToDate} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
@@ -87,7 +88,9 @@ export default function SunPanel({model, covered, lang, onHeight, onOwnWeather, 
     const root = useRef<HTMLDivElement>(null);
     const latest = useRef(onHeight);
     latest.current = onHeight;
-    useEffect(() => {
+    usePiece(root, SUN, shown);
+    // Before it is painted: the route's bar goes to its place above it.
+    useLayoutEffect(() => {
         const el = root.current;
         if (!shown || !el) return;
         const report = () => latest.current(Math.round(el.getBoundingClientRect().height));

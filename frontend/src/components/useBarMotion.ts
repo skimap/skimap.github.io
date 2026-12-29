@@ -13,8 +13,9 @@ export function useBarMotion(ref: RefObject<HTMLElement>, shown: boolean, onOpen
     open.current = onOpen;
     const box = useRef<BarBox>();
     const parent = useRef<HTMLElement | null>(null);
-    // The sun panel moves it, and its text makes it taller. Off the page it can no longer be measured.
-    useLayoutEffect(() => { if (ref.current) { box.current = boxOf(ref.current); parent.current = ref.current.parentElement; } });
+    // The sun panel moves it, and its text makes it taller. Off the page it can no longer be measured. The same object, as
+    // the panel may come in the same moment, after the bar.
+    useLayoutEffect(() => { if (ref.current) { box.current = Object.assign(box.current ?? {}, boxOf(ref.current)); parent.current = ref.current.parentElement; } });
     useLayoutEffect(() => {
         const el = ref.current;
         if (!shown || !el || isWide()) return;

@@ -13,20 +13,20 @@ const LARGE = 690, MEDIUM = 406, SMALL = 196, SCREEN = 812, BAR = 52, ABOVE = 64
 /** How far the finger goes from the small size to the bar. */
 const WAY = SMALL - BAR - ABOVE;
 interface Anim { el: HTMLElement; frames: Record<string, string>[]; ms: number; currentTime: number; onfinish: (() => void) | null; cancel: () => void; dead: boolean }
-let anims: Anim[] = [], calm = false, wide = false, top = 0;
+let anims: Anim[] = [], calm = false, wide = false, top = 0, above = 64;
 const own = (name: string) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)!;
 const real = {offsetHeight: own('offsetHeight'), clientHeight: Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!, offsetTop: own('offsetTop'), offsetLeft: own('offsetLeft'), offsetParent: own('offsetParent')};
 const say = (name: string, get: (el: HTMLElement) => unknown) => Object.defineProperty(HTMLElement.prototype, name, {configurable: true, get(this: HTMLElement) { return get(this); }});
 
 beforeEach(() => {
-    calm = wide = false; anims = []; top = 100;
+    calm = wide = false; anims = []; top = 100; above = ABOVE;
     remember('t', {detent: 'small'});
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance']});
     vi.stubGlobal('matchMedia', (q: string) => ({matches: q.includes('reduced-motion') ? calm : wide}));
     say('offsetHeight', el => el.classList.contains('bottom-sheet') ? (el.className.includes('max-h-[85vh] supports') ? LARGE : el.querySelector('.overflow-y-auto') ? MEDIUM : SMALL)
         : el.dataset.testid === 'bar' ? BAR : el.className.includes('pt-4') ? SMALL : 0);
     say('clientHeight', () => SCREEN);
-    say('offsetTop', el => el.dataset.testid === 'bar' ? SCREEN - ABOVE - BAR : el.dataset.testid === 'glides' ? top : 0);
+    say('offsetTop', el => el.dataset.testid === 'bar' ? SCREEN - above - BAR : el.dataset.testid === 'glides' ? top : 0);
     say('offsetLeft', el => el.dataset.testid === 'bar' ? 8 : 0);
     say('offsetParent', el => el.isConnected ? el.parentElement : null);
     Element.prototype.animate = function (this: HTMLElement, frames: unknown, o: unknown) {
@@ -129,6 +129,17 @@ describe('the planner and its bar', () => {
         await arrive();
         expect(bar()!.style.opacity).toBe('');
         expect(pictures()).toHaveLength(0);
+    });
+    it('rises to a bar that lies higher than the finger was told', async () => {
+        await shown();
+        above = 190; // the time slider of the sun view is under it
+        pull(60);
+        await flush();
+        const card = Array.from(pictures()).find(p => p.classList.contains('bottom-sheet'))!, black = document.querySelector('.fold-black');
+        expect(goal(card)).toBe(LARGE - BAR - ABOVE);
+        expect([from(black), goal(black)]).toEqual([0, ABOVE - 190]);
+        await arrive();
+        expect(bar()!.style.opacity).toBe('');
     });
     it('follows the finger into the bar: black, with the From and To card out and the bottom bar in', async () => {
         await shown();

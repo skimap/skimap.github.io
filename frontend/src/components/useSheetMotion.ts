@@ -269,7 +269,7 @@ export function useSheetMotion(o: Options) {
             Object.assign(el.style, {transform: `translateY(${y}px)`});
             if (m.bar && m.leads) { pull(fold(m.h, 0, m.start, m.bar).bar(y)); queueMicrotask(() => queueMicrotask(endPull)); } // after the pieces that come and go now
             sheetLeft({key, el, parent, place: lifted || isWide() ? 'float' : 'edge', h: m.h, y, v: m.thrown ?? v, scrolled,
-                folds: now.current.folds && !isWide() ? {start: m.bar ? m.start : foldStart(), begun: m.bar !== null} : undefined});
+                folds: now.current.folds && !isWide() ? {start: m.bar ? m.start : foldStart(), box: m.bar} : undefined});
             m.styled.clear();
             m.black?.remove();
             Object.assign(m, {flight: null, shared: null, y: 0, held: false, next: null, thrown: null, bar: null, black: null, leads: false});

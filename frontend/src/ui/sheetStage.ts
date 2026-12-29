@@ -21,8 +21,9 @@ export interface Left {
     v: number;
     /** Where its boxes were scrolled to; taking them off the page forgets it. */
     scrolled: Map<Element, [number, number]>;
-    /** It turns into a bar, if one comes. `start`: how much of it shows when it begins to (ui/fold.ts). */
-    folds?: {start: number; begun: boolean};
+    /** It turns into a bar, if one comes. `start`: how much of it shows when it begins to (ui/fold.ts). `box`: where the
+     *  bar was going to lie, when the finger has begun it. */
+    folds?: {start: number; box: BarBox | null};
 }
 
 /** A bar that went away: what it looked like and where it lay. */
@@ -153,9 +154,16 @@ function foldInto(l: Left, bar: BarLeft): void {
     const black = blackOf(bar);
     l.parent.append(el, black);
     for (const [box, [left, top]] of l.scrolled) { box.scrollLeft = left; box.scrollTop = top; }
-    const f = fold(h, el.offsetWidth, l.folds!.begun ? l.folds!.start : Math.min(l.folds!.start, h - y), bar.box);
+    const {start, box: begun} = l.folds!;
+    const f = fold(h, el.offsetWidth, begun ? start : Math.min(start, h - y), begun ?? bar.box);
     const s = spring({from: y, to: f.end, v: l.v, z: LIVELY});
     const anims = [{el, look: f.card}, ...blackParts(black, f)].map(p => p.el.animate(frames(s, p.look), {duration: s.end * 1000, fill: 'forwards'}));
+    // The bar lies higher than the finger was told: the time slider of the sun view is back under it.
+    const more = begun ? bar.box.bottom - begun.bottom : 0;
+    if (Math.abs(more) > 1) {
+        const lift = spring({from: 0, to: -more, z: CALM});
+        anims.push(black.animate(frames(lift, up => ({transform: `translateY(${up}px)`})), {duration: lift.end * 1000, fill: 'forwards'}));
+    }
     bar.el.style.opacity = '0';
     const place = () => s.at(Number(anims[0].currentTime ?? 0) / 1000);
     const remove = () => {
@@ -169,7 +177,8 @@ function foldInto(l: Left, bar: BarLeft): void {
     leaving.get(l.key)?.remove();
     leaving.set(l.key, {shown: () => Math.max(0, h - place().x), remove});
     folding = {bar: bar.el, at: () => { const p = place(); return {b: f.bar(p.x), v: p.v}; }, remove};
-    anims[0].onfinish = remove;
+    let going = anims.length;
+    anims.forEach(a => { a.onfinish = () => { if (!--going) remove(); }; });
 }
 
 function slideOut(l: Left, cover: HTMLElement | null): void {

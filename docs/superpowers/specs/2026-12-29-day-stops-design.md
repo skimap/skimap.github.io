@@ -17,7 +17,7 @@
 
 **Details**
 
-- `day/stops.py` holds the rules and their numbers. In short: a stop is a minute within 35 m. A long one by a hut, or 4 to 15 minutes by a hut, bar or toilet nearer than any lift station, is a hut visit. At a lift station with the ride right after it, it is a lift wait. Up to 10 minutes on a slope or at a lift it is waiting for others.
+- `day/stops.py` holds the rules and their numbers. In short: a stop is a minute within 35 m. A long one by a hut, or 4 to 15 minutes by a hut, bar or toilet nearer than any lift station, is a hut visit. At a lift station with the ride right after it, it is a lift wait, also a long one when the nearest hut is over 50 m away and farther than the lift. When hut and lift are within 50 m of the stop, a queue of 10 minutes or more still counts as a hut: place and time do not tell them apart. Up to 10 minutes on a slope or at a lift it is waiting for others.
 - Not counted: what comes before the first or after the last lift by more than 5 minutes (the way there and home), and anything over 5 hours (a night).
 - `GET /day/uploads/<id>/stops` answers `{"stops": [{"kind", "s", "name"?}]}` in the order of the day, without places or clock times; `null` when the recording is gone. Only for the account of the day: not for owners or editors. Kept in `uploads.stops` with the version of the rules; a new version is worked out again. Re-cleaning a day does not touch it: it comes from the original.
 - The server gets only `live/` and `day/`, so `python -m tools.huts` writes its list to `day/huts.tsv.gz` too. A test compares the two.

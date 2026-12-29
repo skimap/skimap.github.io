@@ -4,8 +4,10 @@ A stop is a place not left by more than STAY_M for a minute, in the whole record
 times). What it was is told from the place, the length and what follows:
 
 - hut: from HUT_S on within AT_HUT_M of a hut or bar, from LONG_S on within FAR_HUT_M of one (its terrace, the skis
-  left beside the slope); a shorter one, down to SHORT_S, within AT_HUT_M of a hut, bar or toilet that is nearer than
-  any lift station: a coffee or the toilet;
+  left beside the slope). Beyond AT_HUT_M a long queue is not one: at a station nearer than the hut, the ride right
+  after it, and the phone wrote points for most of it. Within AT_HUT_M the two cannot be told apart: a hut.
+  A shorter stop, down to SHORT_S, within AT_HUT_M of a hut, bar or toilet that is nearer than any lift station: a
+  coffee or the toilet;
 - lift: at a lift station, and within RISE_S the ride has begun;
 - wait (for others): up to WAIT_S, on a slope or at a lift;
 - other: the rest.
@@ -23,7 +25,7 @@ from .clean import _dist, _remove_jumps
 from .gpx import parse_gpx
 from .slopes import M_PER_DEG, SLOPES_FILE, UNIT, _numbers, cell_of, in_cell
 
-VERSION = 1  # raise it when a rule changes: a stored answer of another version is worked out again
+VERSION = 2  # raise it when a rule changes: a stored answer of another version is worked out again
 STAY_M, STAY_S = 35, 60
 JOIN_S, JOIN_M = 60, 80  # a queue moves on: two stays this near are one
 SAME_HUT_S = 300  # from the terrace to the skis and back: one visit
@@ -32,6 +34,7 @@ STEP = 15
 AT_STATION_M, RISE_M, RISE_S = 70, 20, 150
 AT_HUT_M, FAR_HUT_M = 50, 150
 SHORT_S, HUT_S, LONG_S = 240, 600, 900
+ASLEEP = .5  # one hole this much of a stop: where the person was meanwhile is not known
 WAIT_S = 600
 END_S = 300  # after the last lift: still the ski day, not the way home
 MAX_S = 5 * 3600  # longer is a night, or a recording left on
@@ -126,13 +129,14 @@ def _at(a, times, t):
     return p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])
 
 
-def _kind(here, seconds, rises, places):
+def _kind(here, seconds, rises, asleep, places):
     """(kind, name of the hut)"""
     hut, h = places.nearest(here, places.huts)
-    if hut <= AT_HUT_M and seconds >= HUT_S or hut <= FAR_HUT_M and seconds >= LONG_S:
+    station = places.nearest(here, places.stations(here))[0]
+    queue = rises and not asleep and station <= AT_STATION_M and station < hut
+    if hut <= AT_HUT_M and seconds >= HUT_S or hut <= FAR_HUT_M and seconds >= LONG_S and not queue:
         return "hut", h[2]
     toilet = places.nearest(here, places.toilets)[0]
-    station = places.nearest(here, places.stations(here))[0]
     if SHORT_S <= seconds < LONG_S and min(hut, toilet) <= AT_HUT_M and min(hut, toilet) < station:
         return ("hut", h[2]) if hut <= AT_HUT_M else ("toilet", "")
     if rises and station <= AT_STATION_M:
@@ -161,7 +165,8 @@ def timed_stops(segments):
             track = [_at(a, times, start + k) for k in range(0, int(end - start) + 1, STEP)]
             here = median(p[0] for p in track), median(p[1] for p in track)
             later = min(bisect.bisect_left(times, end + RISE_S), len(a) - 1)
-            kind, name = _kind(here, end - start, a[later][2] - a[j][2] >= RISE_M, places)
+            asleep = max(times[k + 1] - times[k] for k in range(i, j)) >= ASLEEP * (end - start)
+            kind, name = _kind(here, end - start, a[later][2] - a[j][2] >= RISE_M, asleep, places)
             found.append([kind, name, start, end])
     if not passed:
         return []

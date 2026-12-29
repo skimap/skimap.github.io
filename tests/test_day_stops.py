@@ -80,6 +80,19 @@ def test_a_toilet_break_beside_the_lift(monkeypatch):
     assert kinds(day(RIDE, DOWN, (420,), RIDE))[0][0] == "lift"
 
 
+@pytest.mark.parametrize("away,asleep,kind", [
+    (65, False, "lift"),   # the hut is over there, the person stood here and rode
+    (65, True, "hut"),     # the phone slept nearly all the time: it does not know where they were
+    (30, False, "hut"),    # hut and lift side by side: long is a hut, whatever comes after
+])
+def test_a_long_queue_near_a_hut(monkeypatch, away, asleep, kind):
+    monkeypatch.setattr(Made, "huts", [(north(-away), LIFT[1], "Bar")])
+    (points,) = day(RIDE, DOWN, (1500,), RIDE, DOWN)
+    if asleep:
+        points = [p for p in points if not points[0][3] + 640 < p[3] < points[0][3] + 2060]
+    assert [k for k, _ in kinds([points])] == [kind]
+
+
 def test_a_lunch_is_often_one_hole_in_the_recording(monkeypatch):
     monkeypatch.setattr(Made, "huts", [(north(500), LIFT[1], "Alm")])
     (points,) = day(RIDE, (500, 1150, 100), (3000,), (0, 1000, 100), RIDE)

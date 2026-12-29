@@ -20,7 +20,8 @@ The model was trained on 140 archive days that are not among the 16.
 The app uses `day/stops.py`: these rules with three changes made after the answers were in, so its 43 of 47 (all 15 huts,
 15 of 16 lift waits, 3 false ones) flatters it:
 
-- from 15 minutes on, a hut counts up to 150 m away;
+- from 15 minutes on, a hut counts up to 150 m away, unless the stop was at a lift station nearer than the hut, with the ride right after it.
+  None of the marked stops was such a queue; 4 stops in the 140 archive days change;
 - 4 minutes within 50 m of a hut, bar or toilet that is nearer than any lift station are a visit too. The person asked
   for it (the toilet), but only one of the marked stops was such a one;
 - a stop of up to 10 minutes on a slope or at a lift is "waiting for others". A rest alone looks the same.

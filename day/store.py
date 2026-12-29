@@ -39,6 +39,7 @@ from .gpx import PLAIN_HEAD, GpxError, first_day, parse_gpx, plain_gpx
 from .names import NAMES_PER_ACCOUNT, NAMES_PER_IP, NamesMixin
 from .pacestore import PaceMixin
 from .people import PeopleMixin
+from .removed import RemovedMixin
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -184,7 +185,7 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin, PeopleMixin):
+class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixin, PaceMixin, PeopleMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
@@ -221,6 +222,10 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin, 
         if not any(r[1] == "summary" for r in self._db.execute("pragma table_info(uploads)")):
             with self._db:  # a database made before the list's numbers were kept
                 self._db.execute("alter table uploads add column summary text")
+        if not any(r[1] == "restored" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before the studio showed what the cleaning removed (day/removed.py)
+                self._db.execute("alter table uploads add column restored text")
+                self._db.execute("alter table uploads add column cleaned text")
         if not any(r[1] == "on_map" for r in self._db.execute("pragma table_info(day_waiting)")):
             with self._db:  # a database made before the list of days followed the published map
                 self._db.execute("alter table day_waiting add column on_map integer not null default 0")
@@ -863,8 +868,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin, 
             os.replace(tmp, final)
             with self._db:
                 self._purge_old_limits()
-                self._db.execute("insert into uploads(id, account, added, season, date) values(?,?,?,?,?)",
-                                 (upload_id, account, self._today(), season, date))
+                self._db.execute("insert into uploads(id, account, added, season, date, cleaned) values(?,?,?,?,?,?)",
+                                 (upload_id, account, self._today(), season, date,
+                                  json.dumps(result["numbers"]) if "numbers" in result else None))
                 for n, part in enumerate(parts):
                     points = [list(p) for p in part["points"]]
                     self._db.execute("insert into parts(id, upload, n, points) values(?,?,?,?)",

@@ -4,13 +4,14 @@ import {useEffect, useState} from 'react'
 import {reasonCounts} from '../components/ReportsSheet'
 import {format, useLang, type StringKey} from '../i18n'
 import {formatDate} from '../map/descents'
-import {BackIcon, BinIcon, CheckIcon, ChevronIcon, CloseIcon, HideIcon, MoreIcon, PenIcon, ShowIcon, WarnIcon} from '../ui/icons'
+import {BackIcon, BinIcon, CheckIcon, ChevronIcon, CloseIcon, HideIcon, MoreIcon, PenIcon, RemovedIcon, ShowIcon, WarnIcon} from '../ui/icons'
 import {decimal} from '../ui/num'
-import type {StudioReport} from './api'
+import type {Removed, StudioReport} from './api'
 import {DetailsForm, type MetaBody} from './DetailsForm'
-import {Badge, Card, DockButton, HeadButton, MoreRow, OfficialSwitch, PullCard, TINT, type Pull} from './dock'
+import {Badge, Card, DockButton, DockSwitch, HeadButton, MoreRow, OfficialSwitch, PullCard, TINT, type Pull} from './dock'
 import {applies, type BarAction} from './fileActions'
 import {shortDate, timeOf, trackName, type Row} from './listModel'
+import {partSize, removedText, WHY_TEXT} from './removedParts'
 import type {ResortTowns} from './resortTowns'
 import {KEY_CHIP} from './shortcuts'
 import {Timeline} from './Timeline'
@@ -39,6 +40,13 @@ export interface FileCardProps {
   scrub: number | null
   /** the first point of the jump N went to */
   jump: number | null
+  /** what the cleaning took off this ski day: whether it is shown, what it is (null until it is here) and the chosen part */
+  showRemoved: boolean
+  removed: Removed | null
+  part: number | null
+  onShowRemoved: (on: boolean) => void
+  onPart: (i: number | null) => void
+  onPutBack: () => void
   onAction: (a: CardAction) => void
   onReport: (report: StudioReport, action: ReportAction) => void
   onMeta: (body: MetaBody) => void
@@ -54,7 +62,7 @@ export interface FileCardProps {
   onClose: () => void
 }
 
-const WARN_TEXT = {fast: 'studio.card.warn.fast', outside: 'studio.card.warn.outside'} as const satisfies Record<string, StringKey>
+const WARN_TEXT = {fast: 'studio.card.warn.fast', outside: 'studio.card.warn.outside', cleaned: 'studio.card.warn.cleaned'} as const satisfies Record<string, StringKey>
 const NO_POINTS: TrackPoint[] = []
 
 export function FileCard(p: FileCardProps) {
@@ -63,12 +71,16 @@ export function FileCard(p: FileCardProps) {
   const [open, setOpen] = useState<'more' | 'details' | null>(null)
   const toggle = (what: 'more' | 'details') => setOpen(o => o === what ? null : what)
   const name = trackName(row, t)
-  const when = [wide ? formatDate(row.date, lang) : shortDate(row.date, lang), timeOf(row), typeof row.km === 'number' ? `${decimal(row.km, 1, lang)} km` : ''].filter(Boolean).join(' · ') || t('studio.list.noDate')
-  const warns = (['fast', 'outside'] as const).filter(w => row.warnings?.includes(w)).map(w => t(WARN_TEXT[w])).join(', ')
+  const all = (row.recorded ?? 0) / 1000
+  const km = typeof row.km !== 'number' ? '' : all > row.km ? format(t(wide ? 'studio.card.kmOf' : 'studio.card.kmOfShort'), {km: decimal(row.km, 1, lang), all: decimal(all, 1, lang)}) : `${decimal(row.km, 1, lang)} km`
+  const part = p.showRemoved && p.part !== null ? p.removed?.removed[p.part] ?? null : null
+  const when = [wide ? formatDate(row.date, lang) : shortDate(row.date, lang), timeOf(row), km].filter(Boolean).join(' · ') || t('studio.list.noDate')
+  const warns = (['fast', 'outside', 'cleaned'] as const).filter(w => row.warnings?.includes(w)).map(w => t(WARN_TEXT[w])).join(', ')
   const marked = draft.cutTo > draft.cutFrom
   const small = !wide && pull.size === 'small'
-  // A part marked to be cut has its buttons beside the timeline.
-  useEffect(() => { if (marked && small) pull.onSize('medium') }, [marked]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A part marked to be cut has its buttons beside the timeline, a removed part has its own.
+  const needsRoom = marked || part !== null
+  useEffect(() => { if (needsRoom && small) pull.onSize('medium') }, [needsRoom]) // eslint-disable-line react-hooks/exhaustive-deps
   const onMore = () => { if (small) { setOpen('more'); pull.onSize('medium') } else toggle('more') }
   const jump = p.jumpList.find(j => j.from === p.jump) ?? p.jumpList[0]
   const edited = !!row.edits && (row.edits.keep !== null || row.edits.cuts.length > 0)
@@ -76,8 +88,12 @@ export function FileCard(p: FileCardProps) {
   const approve = applies('approve', row)
   const laneText = p.points === null ? t('studio.card.loading') : !p.editable ? t('studio.notEditable')
     : p.scrub !== null && p.points.length > 0 ? scrubLabel(p.points, p.scrub)
+      : p.showRemoved && row.source === 'day' ? removedText(p.removed, t)
       : p.jumpList.length === 1 ? t('studio.card.jumpsOne') : p.jumpList.length > 1 ? format(t('studio.card.jumps'), {n: p.jumpList.length})
         : t(wide ? 'studio.card.hint' : 'studio.card.hintShort')
+  const removedSwitch = row.source === 'day' && (
+    <DockSwitch on={p.showRemoved} text={t('studio.removed.show')} icon={<RemovedIcon/>} wide={wide} small onChange={p.onShowRemoved}/>
+  )
   const hideText = t(hidden ? 'studio.card.show' : 'studio.do.hide')
   const HideShow = hidden ? ShowIcon : HideIcon
   const onHide = () => p.onAction(hidden ?? 'hide')
@@ -128,7 +144,18 @@ export function FileCard(p: FileCardProps) {
 
   return (
     <PullCard label={name} wide={wide} pull={pull} head={head} foot={foot}>
-      {open === 'details'
+      {part ? (
+        <div data-testid="removed-part" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1 basis-[200px]">
+            <p className="m-0 text-callout font-semibold">{t(WHY_TEXT[part.why])}</p>
+            <p className="m-0 text-subhead tabular-nums text-ink-2">{partSize(part, lang, t)}</p>
+          </div>
+          <div className="flex gap-1">
+            <DockButton kind="plain" small text={t('studio.cancel')} onClick={() => p.onPart(null)}/>
+            <DockButton small text={t('studio.removed.putBack')} disabled={busy} onClick={p.onPutBack}/>
+          </div>
+        </div>
+      ) : open === 'details'
         ? <DetailsForm key={row.resort} row={row} resorts={p.resorts} towns={p.towns} busy={busy} onMeta={p.onMeta} onCancel={() => setOpen(null)}/>
         : (
           <div className="flex flex-col gap-1.5">
@@ -145,6 +172,7 @@ export function FileCard(p: FileCardProps) {
                   {edited && (wide || !jump) && <DockButton kind="plain" small className="-mr-3" text={t('studio.clearEdits')} disabled={busy} onClick={p.onReset}/>}
                 </>
               ))}
+              {wide && !marked && removedSwitch}
             </div>
             <Timeline points={p.points ?? NO_POINTS} jumpList={p.jumpList} cuts={row.edits?.cuts} draft={draft} editable={p.editable} busy={busy}
               scrub={p.scrub} onDraft={p.onDraft} onEnd={p.onEnd} onScrub={p.onScrub}/>
@@ -153,6 +181,7 @@ export function FileCard(p: FileCardProps) {
 
       {!wide && open === 'more' && (
         <div className="flex flex-col gap-0.5 border-t border-separator pt-1.5">
+          {removedSwitch}
           <OfficialSwitch rows={[row]} wide={false} disabled={busy} onAction={p.onAction}/>
           <MoreRow icon={<HideShow/>} text={hideText} disabled={busy} onClick={onHide}/>
           <MoreRow icon={<PenIcon/>} text={t('studio.card.details')} onClick={() => setOpen('details')}/>

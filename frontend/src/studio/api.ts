@@ -33,10 +33,13 @@ export interface TrackRow {
   changed: number | null
   /** [west, south, east, north] */
   bbox: [number, number, number, number] | null
-  /** what looks wrong about the points: 'jump', 'fast' or 'outside' (listing rows only) */
+  /** what looks wrong about the points: 'jump', 'fast', 'outside', or 'cleaned': much descent was removed (listing rows only) */
   warnings?: string[]
   /** length after edits (listing rows only) */
   km?: number | null
+  /** ski days only, from a newer server: metres recorded (lifts included), and whether a removed part was put back */
+  recorded?: number | null
+  restored?: boolean
   /** the log row of the change just made (the answer to a track action only) */
   log?: number
 }
@@ -93,7 +96,12 @@ export interface LogEntry {
   undone: boolean
   undoable: boolean
 }
-export type TrackAction = 'accept' | 'bin' | 'restore' | 'meta' | 'edits'
+export type TrackAction = 'accept' | 'bin' | 'restore' | 'meta' | 'edits' | 'put_back'
+export type RemovedWhy = 'lift' | 'flat' | 'slow' | 'short' | 'road' | 'jump'
+/** A part the automatic cleaning took off a ski day (day/removed.py). `span` names it; `drop` is in metres, negative for a climb. */
+export interface RemovedPart { span: [number, number]; why: RemovedWhy; m: number; drop: number; points: [number, number, number][] }
+/** `private`: an end of the day was cut too, because it could show a home; it is not in the list. */
+export interface Removed { removed: RemovedPart[]; private: boolean }
 /** One stored piece of a track: [lat, lon, ele | null, t | null] points. */
 export interface TrackPoints { row: TrackRow; pieces: (number | null)[][][]; editable: boolean }
 
@@ -108,6 +116,8 @@ export const studioResort = (resort: string | null, token: string) =>
 export const studioReports = (token: string) => dayRequest<{reported: StudioReport[]}>('/day/studio/reports', {}, token)
 export const studioTrack = (id: string, token: string) =>
   dayRequest<TrackPoints>(`/day/studio/track?id=${encodeURIComponent(id)}`, {}, token)
+export const studioRemoved = (id: string, token: string) =>
+  dayRequest<Removed>(`/day/studio/removed?id=${encodeURIComponent(id)}`, {}, token)
 export const trackAction = (id: string, action: TrackAction, extra: Record<string, unknown>, token: string): Promise<DayResult<TrackRow>> =>
   post('/day/studio/track', {...extra, id, action}, token)
 export type BatchAction = 'accept' | 'bin' | 'hide' | 'official' | 'unofficial'

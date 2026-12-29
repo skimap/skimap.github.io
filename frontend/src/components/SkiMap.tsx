@@ -43,7 +43,8 @@ import LinkSheet from './LinkSheet'
 import type {RoutePlaceActions} from './RouteHereButton'
 import RouteSheet, {liftsStopped, type AddPlace, type PlannedRoute, type RouteInitial, type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
-import RouteBar from './RouteBar'
+import {useGlide} from './useGlide'
+import RouteBar, {ROUTE_BAR_PX, RouteBarFace} from './RouteBar'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
@@ -384,6 +385,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const followBarShown = following && sheets.top === null && !tourShown;
     // A kept route with no plan and nothing to show it (pushed out of the sheet memory) ends.
     useEffect(() => { setSheets(s => settleRoute(s, planned !== null)); }, [sheets, planned]);
+    const underSearch = useRef<HTMLDivElement>(null);
+    useGlide(underSearch);
     const minimised = routeMinimised(sheets) && planned !== null;
     const barShown = followBarShown || minimised;
     useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
@@ -826,7 +829,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}
-                <div className="flex items-start justify-between gap-2 sm:contents">
+                <div ref={underSearch} className="flex items-start justify-between gap-2 sm:contents">
                     <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})} onClose={closeToast}/>}
@@ -931,7 +934,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
                                            following={following} onGo={go} fix={fix} add={add} onSay={showToast} wayTap={wayTap} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
-                                           wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace} status={reports}/>}
+                                           wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}
+                                           bar={planned && !following ? {face: <RouteBarFace route={planned.route}/>, height: ROUTE_BAR_PX, bottom: BOTTOM_BAR + 8 + (sunPanelShown ? panelHeight : 0)} : undefined} status={reports}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
                                        stopNames={planned?.stops} onReroute={(at, passed) => setFix({at, passed})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
                                        onProgress={p => { progress.current = p; }} pace={pace}/>}

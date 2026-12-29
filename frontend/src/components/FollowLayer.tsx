@@ -9,6 +9,7 @@ import {createPaceMeter} from '../route/paceMeter'
 import {noteToday, todayFactor, type Pace} from '../day/pace'
 import FollowBar from './FollowBar'
 import {useBarHeight} from './useBarHeight'
+import {useBarMotion} from './useBarMotion'
 
 /** Space kept between the bar and the dot, on top of the bar's own height. */
 const BAR_GAP = 16
@@ -101,6 +102,7 @@ export default function FollowLayer({route, to, stopNames = [], showBar, lastFix
     }, []);
 
     const box = useBarHeight(showBar, onHeight, BAR_GAP);
+    useBarMotion(box, showBar, onOpen);
 
     if (!showBar) return null;
     const after = route ? route.steps[Math.min(follow.step, route.steps.length - 1) + 2] ?? null : null;

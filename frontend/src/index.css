@@ -15,6 +15,7 @@
     --separator: #dfe4ec;
     --field-border: #7d899c;
     --accent: #1d73d8;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
     --accent-text: #0062ce;
     --accent-tint: rgba(29, 115, 216, .12);
     --danger: #b3261e;
@@ -72,6 +73,15 @@ body {
     }
 }
 /* The picture of a closed sheet on its way out (ui/sheetStage.ts). */
+/* The black shape a sheet turns into its bar with (ui/fold.ts, which knows these heights). */
+.fold-black { position: absolute; z-index: 1100; left: 0; right: 0; bottom: 0; height: 0; pointer-events: none; }
+.fold-black [data-fold] { position: absolute; bottom: 0; }
+.fold-black [data-fold=black] { left: 0; right: 0; opacity: 0; }
+.fold-black [data-fold=face] { opacity: 0; }
+.fold-black [data-fold=top], .fold-black [data-fold=mid], .fold-black [data-fold=low] { left: 0; right: 0; height: 26px; background: var(--live); transform-origin: bottom; }
+.fold-black [data-fold=top] { border-radius: 20px 20px 0 0; }
+.fold-black [data-fold=mid] { height: 100px; }
+.fold-black [data-fold=low] { border-radius: 0 0 20px 20px; }
 .sheet-left { pointer-events: none; }
 .sheet-left * { animation: none !important; transition: none !important; }
 

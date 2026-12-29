@@ -2,8 +2,10 @@ import {RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState} fr
 import {flushSync} from 'react-dom'
 import type {SheetBox} from '../map/keepInView'
 import {CALM, LIVELY, Spring, frames, spring} from '../ui/spring'
-import {Detent, dragBegins, inField, landing, speedometer, stretch} from '../ui/sheetDrag'
-import {moves, sheetLeft, sheetOpened} from '../ui/sheetStage'
+import {Detent, dragBegins, dragFrom, inField, landing, speedometer, stretch} from '../ui/sheetDrag'
+import {blackOf, moves, onGrip, sheetLeft, sheetOpened, takeBar, type Grip} from '../ui/sheetStage'
+import {blackParts, fold, type BarBox} from '../ui/fold'
+import {endPull, followers, pull} from '../ui/pieces'
 
 // How a bottom sheet moves. At rest it is laid out cut at its size, so all of it can be reached by the keyboard, the
 // wheel and a screen reader. While it goes from one size to another (`moving`) it is laid out as tall as its largest
@@ -27,6 +29,11 @@ interface Options extends Parts {
     full: boolean;
     lifted: boolean;
     onBox?: (box: SheetBox | null) => void;
+    /** Closed, it turns into the bar that comes then, and it opens out of that bar. */
+    folds: boolean;
+    /** Where that bar will lie: the finger can then pull the sheet all the way into it. `black`: the shape for that. */
+    bar?: BarBox;
+    black: RefObject<HTMLElement>;
 }
 
 /** What the line and the full content both have (marked data-shared): it goes from its place in one to its place in the
@@ -43,11 +50,13 @@ function around(el: HTMLElement, box: HTMLElement): HTMLElement[] {
 interface Flight { s: Spring; anims: Animation[]; goal: Detent }
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
-const isWide = () => typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches;
+export const isWide = () => typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches;
 /** How much of the largest size (85dvh) medium is (50dvh). */
 const MEDIUM = 50 / 85;
 /** How long a sheet that asked to close waits before it comes back, in ms: its owner may keep it open. */
 const KEPT_MS = 120;
+/** From here on, in px, a sheet without a small size turns into its bar. */
+const FOLD_PX = 200;
 /** Seconds in which a thrown list loses most of its speed. */
 const GLIDE_S = .325;
 
@@ -70,6 +79,14 @@ export function useSheetMotion(o: Options) {
         watched: false,
         box: null as SheetBox | null,
         glide: 0,
+        /** The bar it grows out of or goes into, and the black shape put over it when there is none yet. */
+        bar: null as BarBox | null,
+        black: null as HTMLElement | null,
+        small: 0,
+        /** How much of it shows when it begins to turn into the bar: kept on the way, also when its content grows. */
+        start: 0,
+        /** The finger moves the search row, the bottom bar and the From and To card with it (ui/pieces.ts). */
+        leads: false,
     }).current;
 
     const at = useCallback(() => {
@@ -85,11 +102,17 @@ export function useSheetMotion(o: Options) {
         return {medium: Math.min(h, Math.round(most * MEDIUM)), large: h, small: line.current?.offsetHeight};
     }, [m, sheet]);
 
+    const foldStart = useCallback(() => m.small || Math.min(m.h, FOLD_PX), [m]);
+    /** How it turns into its bar, if it has one now. */
+    const folding = useCallback(() => m.bar ? fold(sheet.current!.offsetHeight, sheet.current!.offsetWidth, m.start, m.bar) : null, [m, sheet]);
+
     /** What moves with the sheet's place `y`. */
     const looks = useCallback(() => {
-        const {line, rest, footer} = now.current, el = sheet.current!, list: {el: HTMLElement; look: (y: number) => Record<string, string>}[] = [
-            {el, look: y => ({transform: `translateY(${y}px)`})},
-        ];
+        const {line, rest, footer} = now.current, el = sheet.current!, f = folding();
+        const list: {el: HTMLElement; look: (y: number) => Partial<Record<'transform' | 'opacity', string>>}[] = [{el, look: f ? f.card : y => ({transform: `translateY(${y}px)`})}];
+        const black = m.black ?? now.current.black.current;
+        if (f && black) list.push(...blackParts(black, f));
+        if (f && m.leads) for (const p of followers()) list.push({el: p.el, look: y => p.look(f.bar(y))});
         if (!m.moving) return list;
         const {medium, small} = heights(), h = el.offsetHeight;
         // The footer stays at the bottom of the screen, and leaves with the sheet below medium.
@@ -107,13 +130,15 @@ export function useSheetMotion(o: Options) {
             }
         }
         return list;
-    }, [m, sheet, heights]);
+    }, [m, sheet, heights, folding]);
 
     const place = useCallback((y: number) => {
+        const f = folding();
         m.y = y;
+        if (f && m.leads) pull(f.bar(y));
         for (const {el, look} of looks()) { Object.assign(el.style, look(y)); m.styled.add(el); }
         if (m.held) sheet.current!.style.willChange = 'transform'; // the browser draws it once and then only shifts it
-    }, [m, sheet, looks]);
+    }, [m, sheet, looks, folding]);
     const clear = useCallback(() => {
         m.y = 0;
         m.styled.forEach(el => { el.style.transform = el.style.opacity = el.style.willChange = ''; });
@@ -152,6 +177,11 @@ export function useSheetMotion(o: Options) {
     /** Back to the layout at rest; the look stays the same. */
     const settle = useCallback(() => {
         m.flight = null;
+        m.bar = null;
+        m.leads = false;
+        m.black?.remove();
+        m.black = null;
+        endPull();
         if (m.moving) setMoving(false); else clear();
     }, [m, clear]);
 
@@ -192,6 +222,7 @@ export function useSheetMotion(o: Options) {
         const was = m.moving, shown = m.h - m.y;
         m.moving = moving;
         const h = m.h = el.offsetHeight;
+        m.small = now.current.line.current?.offsetHeight ?? 0;
         if (moving && !was) {
             const next = m.next;
             m.next = null;
@@ -205,7 +236,7 @@ export function useSheetMotion(o: Options) {
         }
     }, [moving, sheet, m, place, clear, measure, fly]);
     // A size taken without moving is no change of the content.
-    useLayoutEffect(() => { if (sheet.current && !m.moving) m.h = sheet.current.offsetHeight; }, [open, o.detent, sheet, m]);
+    useLayoutEffect(() => { if (sheet.current && !m.moving) { m.h = sheet.current.offsetHeight; m.small = now.current.line.current?.offsetHeight ?? 0; } }, [open, o.detent, sheet, m]);
 
     // Opening and closing. The parent is asked for now: a closed sheet has none.
     useLayoutEffect(() => {
@@ -213,9 +244,17 @@ export function useSheetMotion(o: Options) {
         if (!open || !el || !parent) return;
         const float = lifted || isWide();
         m.h = el.offsetHeight;
+        m.small = now.current.line.current?.offsetHeight ?? 0;
         m.thrown = null;
+        const bar = now.current.folds && !float ? takeBar() : null;
         const from = sheetOpened(key, el);
-        if (from !== null && moves()) {
+        if (bar) {
+            m.bar = bar.box;
+            m.start = foldStart();
+            el.after(m.black = blackOf(bar));
+            m.y = m.h - m.start + bar.b * (folding()!.end - (m.h - m.start));
+            fly('medium', bar.v);
+        } else if (from !== null && moves()) {
             if (float) el.animate([{transform: 'translateY(24px)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'});
             else { m.y = m.h - from; fly('medium'); }
         }
@@ -228,9 +267,12 @@ export function useSheetMotion(o: Options) {
             const {x: y, v} = at(), f = m.flight;
             f?.anims.forEach(a => { a.onfinish = null; a.cancel(); });
             Object.assign(el.style, {transform: `translateY(${y}px)`});
-            sheetLeft({key, el, parent, place: lifted || isWide() ? 'float' : 'edge', h: m.h, y, v: m.thrown ?? v, scrolled});
+            if (m.bar && m.leads) { pull(fold(m.h, 0, m.start, m.bar).bar(y)); queueMicrotask(() => queueMicrotask(endPull)); } // after the pieces that come and go now
+            sheetLeft({key, el, parent, place: lifted || isWide() ? 'float' : 'edge', h: m.h, y, v: m.thrown ?? v, scrolled,
+                folds: now.current.folds && !isWide() ? {start: m.bar ? m.start : foldStart(), box: m.bar} : undefined});
             m.styled.clear();
-            Object.assign(m, {flight: null, shared: null, y: 0, held: false, next: null, thrown: null});
+            m.black?.remove();
+            Object.assign(m, {flight: null, shared: null, y: 0, held: false, next: null, thrown: null, bar: null, black: null, leads: false});
         };
     }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -267,7 +309,7 @@ export function useSheetMotion(o: Options) {
         const el = sheet.current;
         if (!open || !el) return;
         /** base: the sheet's place when the drag began, with the finger at y0. */
-        let g: {x: number; y0: number; onBody: boolean; card: boolean; base: number; scroll: number; target: EventTarget; goal: Detent | null} | null = null;
+        let g: {x: number; y0: number; t0: number; onBody: boolean; card: boolean; base: number; scroll: number; target: EventTarget; goal: Detent | null} | null = null;
         let speed = speedometer();
         const scrolls = () => { const b = now.current.body.current; return !!b && b.scrollHeight - b.clientHeight > 1; };
         /** Up on the content: past the largest size the rest of the pull scrolls it. */
@@ -275,7 +317,7 @@ export function useSheetMotion(o: Options) {
 
         const land = (v: number) => {
             const {medium, large, small} = heights(), h = el.offsetHeight;
-            const sizes: [Detent | 'closed', number][] = [['closed', 0], ...(small === undefined ? [] : [['small', small] as [Detent, number]]), ['medium', medium],
+            const sizes: [Detent | 'closed', number][] = [['closed', h - (folding()?.end ?? h)], ...(small === undefined ? [] : [['small', small] as [Detent, number]]), ['medium', medium],
                 ...(large > medium + 8 ? [['large', large] as [Detent, number]] : [])];
             const goal = sizes[landing(sizes.map(s => s[1]), h - m.y, v)][0];
             if (goal !== 'closed') {
@@ -314,13 +356,27 @@ export function useSheetMotion(o: Options) {
             const goal = m.flight?.goal ?? null;
             stop(); // caught
             m.held = goal !== null;
-            g = {x: e.touches[0].clientX, y0: e.touches[0].clientY, onBody: b?.contains(e.target as Node) ?? false, card: false, base: 0, scroll: 0, target: e.target, goal};
+            g = {x: e.touches[0].clientX, y0: e.touches[0].clientY, t0: e.timeStamp, onBody: b?.contains(e.target as Node) ?? false, card: false, base: 0, scroll: 0, target: e.target, goal};
             speed = speedometer();
             // On what was touched and not on the sheet: it hears of the end even when it is taken off the page meanwhile.
             g.target.addEventListener('touchend', onEnd);
             g.target.addEventListener('touchcancel', onEnd);
         };
+        /** A finger that pulled on the bar goes on here. */
+        const adopt = ({x, y0, t0, target}: Grip, e: TouchEvent) => {
+            if (g) return;
+            const goal = m.flight?.goal ?? now.current.detent;
+            stop();
+            m.held = true;
+            g = {x, y0, t0, onBody: false, card: false, base: 0, scroll: 0, target, goal};
+            speed = speedometer();
+            target.addEventListener('touchend', onEnd);
+            target.addEventListener('touchcancel', onEnd);
+            target.addEventListener('touchmove', onMove as EventListener, {passive: false});
+            onMove(e);
+        };
         const drop = () => {
+            g?.target.removeEventListener('touchmove', onMove as EventListener);
             g?.target.removeEventListener('touchend', onEnd);
             g?.target.removeEventListener('touchcancel', onEnd);
             g = null;
@@ -343,9 +399,12 @@ export function useSheetMotion(o: Options) {
                     return;
                 }
                 g.card = m.held = true;
-                g.y0 = y;
+                speed.add(g.y0, g.t0);
+                g.y0 = dragFrom(g.y0, y);
                 g.scroll = b?.scrollTop ?? 0;
                 flushSync(() => free(() => { m.held = true; }));
+                if (!m.bar && now.current.bar && moves()) { m.bar = now.current.bar; m.start = foldStart(); }
+                m.leads = m.bar !== null;
                 g.base = m.y;
             }
             e.preventDefault();
@@ -369,7 +428,9 @@ export function useSheetMotion(o: Options) {
         };
         el.addEventListener('touchstart', onStart, {passive: true});
         el.addEventListener('touchmove', onMove, {passive: false});
+        const letGo = now.current.folds ? onGrip(adopt) : null;
         return () => {
+            letGo?.();
             drop();
             el.removeEventListener('touchstart', onStart);
             el.removeEventListener('touchmove', onMove);

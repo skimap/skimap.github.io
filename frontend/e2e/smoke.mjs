@@ -1463,6 +1463,25 @@ async function cardsScenario(browser) {
     step('cards: closing');
     smooth(await topEdges(page, () => about.getByRole('button', {name: 'Close'}).click(), '.sheet-left'), 'a closed card slides out');
     check(await card('More').count() === 1 && await page.locator('.sheet-left').count() === 0, 'More is back and nothing is left behind');
+    if (manifest.routes) {
+        step('cards: the route planner and its black bar');
+        await page.goto(`${SITE}/?from=${WAYS.from}&to=${WAYS.to}&mode=fastest#14/${WAYS.to[0]}/${WAYS.to[1]}`);
+        const planner = page.getByRole('dialog', {name: 'Plan a route'}), bar = page.getByTestId('route-bar');
+        await planned(planner);
+        await page.waitForTimeout(700);
+        const nothingLeft = async what => check(await page.locator('.sheet-left, .fold-black').count() === 0, `${what}: nothing is left behind`);
+        const small = await planner.evaluate(e => e.getBoundingClientRect().top);
+        smooth(await topEdges(page, () => touchDrag(page, 187, small + 12, 75, 300), 'section[role=dialog], .bottom-sheet.sheet-left'), 'the planner goes into its bar');
+        check(await bar.count() === 1 && await planner.count() === 0 && await bar.evaluate(e => getComputedStyle(e).opacity) === '1', 'pulled down, the planner is its bar');
+        check(await page.getByTestId('bottom-bar').count() === 1 && await page.getByRole('search').count() === 1 && await page.getByTestId('route-card').count() === 0, 'search and the bottom bar are back in place of From and To');
+        await nothingLeft('the bar');
+        const box = await bar.boundingBox();
+        await touchDrag(page, 100, box.y + 26, -70, 300);
+        await planned(planner);
+        await page.waitForTimeout(900);
+        check(await bar.count() === 0 && await page.getByTestId('route-card').count() === 1, 'pulled up, the bar is the planner again');
+        await nothingLeft('the planner');
+    }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log('OK cards');

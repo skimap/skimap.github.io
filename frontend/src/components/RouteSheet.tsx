@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react'
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref} from 'react'
 import type maplibregl from 'maplibre-gl'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {padTop, safeAreaTop} from '../ui/safeArea'
@@ -37,6 +37,7 @@ import {HUT_LABEL, hutAt} from '../map/huts'
 import {useHutList} from '../map/useHuts'
 import type {SheetBox} from '../map/keepInView'
 import {useBackClose} from './useBackClose'
+import {POINTS, usePiece} from './usePiece'
 
 const CLOSE_KEY = 'skimap-lifts-close'
 const DEFAULT_CLOSE = '16:00'
@@ -569,6 +570,8 @@ export interface RouteSheetProps {
     leftWidth?: number;
     /** Phone: the height of the top card in px while it shows, else 0, so the map controls can sit below it. */
     onCardHeight?: (h: number) => void;
+    /** Phones: the bar the planner becomes when it is put away (BottomSheet's `bar`). */
+    bar?: {face: ReactNode; height: number; bottom: number};
     /** The person's own speed; null: everybody's times. */
     pace?: Pace | null;
     /** What is open (status/useStatus.ts). */
@@ -592,7 +595,7 @@ const inside = (a: Box, b: Box) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] 
 const lonLat = ([lat, lon]: LatLon): [number, number] => [lon, lat];
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null, status}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null, status, bar}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
@@ -872,7 +875,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const cardShown = open && !covered && !wide;
     const card = useRef<HTMLElement>(null);
     const cardHeight = useRef(0);
-    useEffect(() => {
+    usePiece(card, POINTS, cardShown);
+    // Before it is painted: the search row and the map controls find their place under it.
+    useLayoutEffect(() => {
         const el = card.current;
         if (!cardShown || !el) { cardHeight.current = 0; onCardHeight?.(0); return; }
         const report = () => {
@@ -927,7 +932,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             ) : (
                 <>
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
-                    <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox}
+                    <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox} folds bar={bar}
                                  small={goable && computed?.result.ok ? {
                                      above: infos.length > 0 && <div data-shared className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
                                      text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed, shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),

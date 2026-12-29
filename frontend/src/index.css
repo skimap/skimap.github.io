@@ -203,3 +203,39 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
     .ways-enter > *, .way-mark > span { animation: none; }
 }
+
+/* The resorts on the first page of the studio: a dot, or the number of things to do there. The button is larger than what it shows. */
+.studio-dot {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+.studio-dot > span {
+    box-sizing: border-box;
+    width: 11px;
+    height: 11px;
+    border: 2px solid #ffffff;
+    border-radius: 999px;
+    background: #0d4fb0;
+}
+.studio-dot-waiting {
+    z-index: 1;
+    width: 40px;
+    height: 40px;
+}
+.studio-dot-waiting > span {
+    min-width: 30px;
+    width: auto;
+    height: 30px;
+    padding: 0 7px;
+    background: #1d73d8;
+    color: #ffffff;
+    font: 700 15px/26px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+    box-shadow: 0 2px 8px rgba(20, 26, 38, 0.35);
+}

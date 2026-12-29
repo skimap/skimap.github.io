@@ -101,9 +101,9 @@ export function Notice({text, problem, busy, onUndo, onClose}: {text: string; pr
 }
 
 /** A round-less icon button of 44 px: the arrows and the cross in the head of a card. */
-export function HeadButton({label, disabled, quiet, onClick, children}: {label: string; disabled?: boolean; quiet?: boolean; onClick: () => void; children: ReactNode}) {
+export function HeadButton({label, disabled, quiet, expanded, onClick, children}: {label: string; disabled?: boolean; quiet?: boolean; expanded?: boolean; onClick: () => void; children: ReactNode}) {
   return (
-    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
+    <button type="button" aria-label={label} title={label} aria-expanded={expanded} disabled={disabled} onClick={onClick}
       className={`grid h-11 w-11 shrink-0 place-items-center rounded-btn border-0 bg-transparent p-0 active:opacity-70 disabled:opacity-35 ${quiet ? 'text-ink-2' : 'text-accent-text'} ${RING}`}>{children}</button>
   )
 }

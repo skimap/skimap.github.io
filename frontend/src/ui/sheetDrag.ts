@@ -1,4 +1,4 @@
-// When a bottom sheet starts to follow the finger, and when a pulled-down one closes on release.
+// When a bottom sheet starts to follow the finger, and where it goes on release.
 
 /** A finger that rolls this little is a tap. Safari on the iPhone reports every such move to the page and gives no
  *  click, and a field no focus, once the page cancels one. Below the 10 px or so where the phone scrolls by itself. */
@@ -13,42 +13,37 @@ export function inField(target: EventTarget | null): boolean {
     return !!el && typeof el.closest === 'function' && !!el.closest('input, select, textarea');
 }
 
-/** A pull of a quarter of the sheet's height closes it (at most 120 px, so tall sheets need no
- *  long reach), and so does a quick downward flick. */
-export const FLICK_PX_PER_MS = 0.5;
-const FLICK_MIN_PX = 20;
-const MAX_PULL_PX = 120;
-
-/**
- * @param dy        how far the finger moved down since the drag began, in px
- * @param height    the sheet's height, in px
- * @param velocity  the finger's speed at release, px/ms, positive downwards
- */
-export function releaseCloses(dy: number, height: number, velocity: number): boolean {
-    if (dy <= 0) return false;
-    if (velocity >= FLICK_PX_PER_MS && dy >= FLICK_MIN_PX) return true;
-    return dy >= Math.min(MAX_PULL_PX, height / 4);
-}
-
-/** A detent change needs 15% of the height, but never more than this, so tall sheets need no long reach. */
-const MAX_DETENT_PULL_PX = 100;
-
 /** small: one line and its button, for sheets that have it. */
 export type Detent = 'small' | 'medium' | 'large';
 
-/** Where a resizable sheet settles after a drag. dy < 0 is up; velocity is px/ms, negative upwards.
- *  The lowest size closes on a downward release `releaseCloses` accepts: medium, or small where the sheet
- *  has that size (`small`). The others only ever go one step. */
-export function detentAfterDrag(detent: Detent, dy: number, height: number, velocity: number, small = false): Detent | 'close' {
-    const far = Math.abs(dy) >= Math.min(height * 0.15, MAX_DETENT_PULL_PX);
-    if (detent === 'medium') {
-        if (dy < 0 && (far || velocity < -FLICK_PX_PER_MS)) return 'large';
-        return releaseCloses(dy, height, velocity) ? (small ? 'small' : 'close') : 'medium';
-    }
-    if (detent === 'small') {
-        if (dy < 0 && (far || velocity < -FLICK_PX_PER_MS)) return 'medium';
-        return releaseCloses(dy, height, velocity) ? 'close' : 'small';
-    }
-    if (dy > 0 && (far || velocity > FLICK_PX_PER_MS)) return 'medium';
-    return 'large';
+/** Seconds of the finger's speed that a released sheet is thrown on by. */
+const THROW_S = .171;
+/** From this speed on (px/s) a release is a flick, and always goes one size on. */
+const FLICK_PX_PER_S = 350;
+
+/** Which size a released sheet goes to.
+ * @param stops    how much of the sheet shows at each size, in px, rising; 0 is closed
+ * @param visible  how much shows now
+ * @param v        the finger's speed, px/s, positive downwards */
+export function landing(stops: number[], visible: number, v: number): number {
+    const goal = visible - v * THROW_S;
+    const ahead = stops.map((_, i) => i).filter(i => Math.abs(v) <= FLICK_PX_PER_S || (v > 0 ? stops[i] < visible : stops[i] > visible));
+    if (!ahead.length) return v > 0 ? 0 : stops.length - 1;
+    return ahead.reduce((best, i) => Math.abs(stops[i] - goal) < Math.abs(stops[best] - goal) ? i : best);
+}
+
+/** How far a sheet gives when it is pulled `px` past its largest size: less and less. */
+export const stretch = (px: number): number => px * .4 / (1 + px * .4 / 90);
+
+/** The finger's speed at release, from its last moves (px/s, positive downwards). A finger that rested first throws nothing. */
+export function speedometer() {
+    let moves: {y: number; t: number}[] = [];
+    return {
+        add(y: number, t: number) { moves = [...moves.filter(m => t - m.t <= 80), {y, t}]; },
+        at(t: number): number {
+            const first = moves[0], last = moves[moves.length - 1];
+            if (!last || t - last.t > 90 || last.t <= first.t) return 0;
+            return Math.max(-4000, Math.min(4000, (last.y - first.y) / (last.t - first.t) * 1000));
+        },
+    };
 }

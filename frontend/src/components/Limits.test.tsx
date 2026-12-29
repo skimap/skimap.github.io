@@ -26,7 +26,7 @@ describe('how full a bar is', () => {
 describe('the limits in Account', () => {
   it('shows a bar with its count for each limit, and when they start again', () => {
     const h = html(person)
-    for (const x of ['Limits today', '34 of 100', '16 of 20', '5 of 5', 'This network today', '41 of 150', '0 of 10', 'same Wi-Fi']) expect(h).toContain(x)
+    for (const x of ['Your account', '34 of 100', '16 of 20', '5 of 5', 'This network today', '41 of 150', '0 of 10', 'same Wi-Fi']) expect(h).toContain(x)
     expect(h.match(/role="progressbar"/g)).toHaveLength(5)
     expect(h.match(/data-state="(\w+)"/g)).toEqual(['fine', 'near', 'full', 'fine', 'fine'].map(s => `data-state="${s}"`))
     const time = new Date(resets * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'})

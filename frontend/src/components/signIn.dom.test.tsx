@@ -10,7 +10,8 @@ const api = vi.hoisted(() => ({me: vi.fn(), myPasskeys: vi.fn(), removePasskey: 
 vi.mock('../day/client', async orig => ({...await orig<object>(), ...api}))
 
 import {SignInBody} from './SignInSheet'
-import {DangerZone, ProfileTab, useAccountState} from './AccountSheet'
+import {DangerZone, SignInPage} from './AccountPages'
+import {useAccountState} from './AccountSheet'
 import {DayTiles} from './DayTiles'
 
 const en = STRINGS.en
@@ -34,8 +35,8 @@ describe('signing in with a passkey', () => {
 
 describe('the passkeys of an account', () => {
     function Profile() {
-        const a = useAccountState({open: true, token: 't', onClose: () => {}})
-        return <ProfileTab a={a} onAddDay={() => {}} onSeeAll={() => {}}/>
+        const a = useAccountState({open: true, token: 't', signInPage: true, onClose: () => {}})
+        return <SignInPage a={a}/>
     }
     const two = [{id: 'k1', added: null}, {id: 'k2', added: '2026-12-01'}]
     beforeEach(() => {

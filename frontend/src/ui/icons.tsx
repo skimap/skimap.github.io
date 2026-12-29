@@ -299,6 +299,46 @@ export const WarnIcon = ({ size = 22 }: P) => (
         <path d="M12 4 2.8 19.5h18.4zM12 10v4M12 17h.01" />
     </Svg>
 );
+export const CalendarIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <rect x="4" y="5" width="16" height="15" rx="2.5" />
+        <path d="M4 10h16M8 3v4M16 3v4" />
+    </Svg>
+);
+export const SpeedIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M4.5 18a9 9 0 1 1 15 0" />
+        <path d="m12 13 4-4.5" />
+        <circle cx="12" cy="13" r="1" />
+    </Svg>
+);
+/** Bars, each filled to another point. */
+export const LimitsIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M4 7h16M4 12h16M4 17h16" opacity={0.35} />
+        <path d="M4 7h10M4 12h5M4 17h13" />
+    </Svg>
+);
+/** A folded map. */
+export const MapIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z" />
+        <path d="M9 4v14M15 6v14" />
+    </Svg>
+);
+/** Opens somewhere else. */
+export const OpenOutIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M14 4h6v6M20 4l-9 9" />
+        <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </Svg>
+);
+export const SignOutIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5" />
+        <path d="m15 8 4 4-4 4M19 12H9" />
+    </Svg>
+);
 /** A list with ticks: what there is to do. */
 export const TodoIcon = ({ size = 22 }: P) => (
     <Svg size={size}>

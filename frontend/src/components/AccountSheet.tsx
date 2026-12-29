@@ -1,23 +1,21 @@
-import {useEffect, useRef, useState, type RefObject} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import type {StringKey} from '../i18n'
-import {format, useLang} from '../i18n'
+import {useLang} from '../i18n'
 import {deleteAccount, logoutOthers, me, myPasskeys, removePasskey, type DayResult, type PasskeyInfo} from '../day/client'
 import {googleClientId, linkGoogle, loadGoogle, linkPasskey, setToken, type LinkResult} from '../day/auth'
-import {notePersonName} from '../day/person'
+import {notePersonName, usePersonName} from '../day/person'
 import {afterAccountDelete, createGuard, type ActionError} from '../day/dayState'
+import {shortcutUrl} from '../day/shortcut'
+import {isIos} from '../offline/install'
 import {Button} from '../ui/Button'
-import {formatDate} from '../map/descents'
-import {PrivacyLink} from '../ui/PrivacyLink'
-import {FlagIcon, PasskeyIcon, UploadIcon} from '../ui/icons'
-import {ListGroup, ListRow} from '../ui/List'
-import OwnerTools from './OwnerTools';
-import PriorityList from './PriorityList';
+import {ChevronIcon, PersonIcon} from '../ui/icons'
+import {ListGroup, NavRow} from '../ui/List'
+import {SectionPage, type OwnerLists} from './AccountPages'
+import {accountSections, type AccountSection, type SectionId} from './accountSections'
+import {useAccountStatus} from './accountStatus'
 import BottomSheet from './BottomSheet'
-import {ActionNote} from './DaySheet'
-import LimitsGroup from './Limits'
 import MyName from './MyName'
-import MySpeedGroup from './MySpeed'
-import ShortcutKey from './ShortcutKey'
+import {stillPaused} from './OwnerTools'
 import {TellSwitch} from './TellDays'
 import {useBackClose} from './useBackClose'
 
@@ -57,116 +55,9 @@ export function safetyError(r: DayResult<void>, otherwise: 'passkey' | 'others')
     return known === 'fresh' || known === 'last_sign_in' ? known : otherwise;
 }
 
-interface MethodsProps {
-    methods: Methods;
-    /** Each passkey with the day it was added; null while unknown or with an older server. */
-    keys?: PasskeyInfo[] | null;
-    onRemovePasskey?: (id: string) => void;
-    onSignOutOthers?: () => void;
-    busy: boolean;
-    /** Where Google's button is drawn, when Google is not linked yet and is configured. */
-    googleSlot: RefObject<HTMLDivElement> | null;
-    onAddPasskey: () => void;
-    onUsePasskey: () => void;
-}
-
-/** One passkey, with a Remove button that asks first. */
-function PasskeyRow({info, busy, onRemove}: {info: PasskeyInfo; busy: boolean; onRemove?: (id: string) => void}) {
-    const {t, lang} = useLang();
-    const [asking, setAsking] = useState(false);
-    const day = info.added ? formatDate(info.added.slice(0, 10), lang) : null;
-    return (
-        <div data-testid="account-passkey" className="flex flex-col gap-2 px-4 py-2">
-            <div className="flex items-center gap-3 min-h-[44px]">
-                <span className="shrink-0"><PasskeyIcon/></span>
-                <span className="flex-1 min-w-0 break-words text-body font-semibold">{day ? format(t('account.passkeyAdded'), {date: day}) : t('account.passkeyOld')}</span>
-                {onRemove && !asking && <Button variant="secondary" small disabled={busy} onClick={() => setAsking(true)}>{t('account.passkeyRemove')}</Button>}
-            </div>
-            {asking && (
-                <div role="alert" className="flex flex-col gap-2">
-                    <p className="m-0 text-subhead text-ink-2">{t('account.passkeyRemoveAsk')}</p>
-                    <div className="flex flex-wrap gap-2">
-                        <Button variant="destructive-confirm" small disabled={busy} onClick={() => { setAsking(false); onRemove?.(info.id); }}>{t('account.passkeyRemoveYes')}</Button>
-                        <Button variant="plain" small onClick={() => setAsking(false)}>{t('day.keep')}</Button>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-}
-
-export function SignInMethods({methods, keys = null, busy, googleSlot, onAddPasskey, onUsePasskey, onRemovePasskey, onSignOutOthers}: MethodsProps) {
-    const {t} = useLang();
-    // The last way in stays: the server refuses to remove it, so the button is not offered.
-    const canRemove = !!keys && (keys.length > 1 || methods.google);
-    return (
-        <>
-            <ListGroup label={t('account.methods')}>
-                {keys && keys.length > 0
-                    ? keys.map(k => <PasskeyRow key={k.id} info={k} busy={busy} onRemove={canRemove ? onRemovePasskey : undefined}/>)
-                    : <ListRow testId="account-passkeys" icon={<PasskeyIcon/>} title={format(t('account.passkeys'), {n: methods.passkeys})}/>}
-                <ListRow testId="account-add-passkey" title={t('account.addPasskey')} chevron onClick={busy ? undefined : onAddPasskey}/>
-                <ListRow testId="account-use-passkey" title={t('account.usePasskey')} chevron onClick={busy ? undefined : onUsePasskey}/>
-                {methods.google && <ListRow testId="account-google-linked" title={t('account.googleLinked')}/>}
-                {/* Light colour scheme on the frame's element, as in the sign-in sheet: a dark page would give Google's frame a white backdrop. */}
-                {!methods.google && googleSlot && <div data-testid="account-google-slot" ref={googleSlot} className="flex min-h-[44px] items-center justify-center px-4 py-2 [color-scheme:light]"/>}
-                {onSignOutOthers && <ListRow testId="account-sign-out-others" title={t('account.signOutOthers')} onClick={busy ? undefined : onSignOutOthers}/>}
-            </ListGroup>
-            <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.methodsHint')}</p>
-        </>
-    );
-}
-
-/** The account's id with a Copy button. */
-export function AccountIdCard({id}: {id: string | null}) {
-    const {t} = useLang();
-    const [copied, setCopied] = useState(false);
-    const copy = () => {
-        if (!id) return;
-        void navigator.clipboard?.writeText(id).then(() => setCopied(true), () => {});
-    };
-    return (
-        <>
-            <ListGroup label={t('account.id')}>
-                <div className="flex items-center gap-3 px-4 py-2 min-h-[44px]">
-                    <span data-testid="account-id" className="flex-1 min-w-0 break-all font-mono text-callout text-ink select-all">
-                        {id === null ? t('account.loading') : id === '' ? t('account.idFailed') : id}
-                    </span>
-                    {id && <Button variant="plain" small data-testid="account-copy" onClick={copy}>{t(copied ? 'account.copied' : 'account.copy')}</Button>}
-                </div>
-            </ListGroup>
-            <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.idHint')} <PrivacyLink/></p>
-        </>
-    );
-}
-
-/** Deleting the account asks first and says what goes with it. */
-export function DangerZone({confirming, onAsk, onConfirm, onCancel}: {confirming: boolean; onAsk: () => void; onConfirm: () => void; onCancel: () => void}) {
-    const {t} = useLang();
-    const question = useRef<HTMLDivElement>(null);
-    // The last thing in the sheet, so the question opens below the edge of the screen: bring it in, and let a screen reader land on it.
-    useEffect(() => {
-        if (!confirming) return;
-        question.current?.scrollIntoView?.({block: 'nearest'});
-        question.current?.focus({preventScroll: true});
-    }, [confirming]);
-    return (
-        <section data-testid="account-danger" className="flex flex-col gap-2">
-            <h3 className="m-0 px-4 text-footnote font-semibold uppercase text-ink-2">{t('account.danger')}</h3>
-            {!confirming && <Button variant="destructive" full onClick={onAsk}>{t('day.deleteAccount')}</Button>}
-            {confirming && (
-                <div role="alert" ref={question} tabIndex={-1} className="flex flex-col gap-2 outline-none">
-                    <p className="m-0 text-subhead text-ink-2">{t('day.deleteAccountConfirm')}</p>
-                    <Button variant="destructive-confirm" full onClick={onConfirm}>{t('day.deleteAccountYes')}</Button>
-                    <Button variant="plain" full onClick={onCancel}>{t('day.keep')}</Button>
-                </div>
-            )}
-        </section>
-    );
-}
-
-/** Everything the account pieces share: the id, the sign-in methods, linking, and deleting. */
-export function useAccountState({open, token, onClose}: {open: boolean; token: string | null; onClose: () => void}) {
+/** What Account knows about the person and how they sign in: the id, the sign-in methods, linking, and deleting. */
+/** `signInPage`: the page with the sign-in methods is showing, where Google's button is drawn. */
+export function useAccountState({open, token, signInPage, onClose}: {open: boolean; token: string | null; signInPage: boolean; onClose: () => void}) {
     const {lang} = useLang();
     const [id, setId] = useState<string | null>(null);
     const [methods, setMethods] = useState<Methods | null>(null);
@@ -185,7 +76,8 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
     const tokenRef = useRef(token);
     tokenRef.current = token;
     const clientId = googleClientId();
-    useEffect(() => { if (open) { setConfirming(false); setError(null); setMerged(false); setNote(null); } }, [open]);
+    // Nothing said or asked on an earlier visit to the page.
+    useEffect(() => { if (open && signInPage) { setConfirming(false); setError(null); setMerged(false); setNote(null); } }, [open, signInPage]);
     useEffect(() => {
         if (!open || !token) return;
         let live = true;
@@ -225,12 +117,12 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
     const showGoogle = !!methods && !methods.google && !!clientId;
     useEffect(() => {
         const el = slot.current;
-        if (!open || !showGoogle || !el) return;
+        if (!open || !signInPage || !showGoogle || !el) return;
         let live = true;
         void loadGoogle(clientId, credential => { if (live) link(tk => linkGoogle(tk, credential), 'account.linked'); }, el,
             {lang, dark: window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false});
         return () => { live = false; };
-    }, [open, showGoogle, clientId, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [open, signInPage, showGoogle, clientId, lang]); // eslint-disable-line react-hooks/exhaustive-deps
     /** Removing a passkey and signing out elsewhere: one at a time, then the list is read again. */
     const secure = (act: (tk: string) => Promise<DayResult<void>>, otherwise: 'passkey' | 'others', done: StringKey | null) => {
         const tk = tokenRef.current;
@@ -272,102 +164,6 @@ export async function signOutAndClose(session: {signOut: () => Promise<void>}, o
     await session.signOut();
 }
 
-/** The merged note, shown after two accounts were joined, or what else the last action did. */
-export function MergedNote({merged, note = null}: {merged: boolean; note?: StringKey | null}) {
-    const {t} = useLang();
-    if (!merged && note) return <p role="status" data-testid="account-note" className="m-0 text-subhead font-semibold text-ink">{t(note)}</p>;
-    return merged ? <p role="status" data-testid="account-merged" className="m-0 text-subhead font-semibold text-ink">{t('account.merged')}</p> : null;
-}
-
-interface BodyProps {
-    /** The account id, null while it loads, '' when it could not be loaded. */
-    id: string | null;
-    owner: boolean;
-    token?: string | null;
-    /** The live map says automatic builds are paused (shown to owners). */
-    paused?: boolean;
-    /** areas.json and europe-status.json for the owner's "Get these first" list. */
-    areasUrl?: string;
-    statusUrl?: string;
-    reportCount: number;
-    onReports: () => void;
-    onYourDays: () => void;
-    confirming: boolean;
-    onSignOut: () => void;
-    onAsk: () => void;
-    onConfirm: () => void;
-    onCancel: () => void;
-    /** Present once the account's sign-in methods are known. */
-    methods?: Methods | null;
-    linking?: boolean;
-    googleSlot?: RefObject<HTMLDivElement> | null;
-    onAddPasskey?: () => void;
-    onUsePasskey?: () => void;
-    keys?: PasskeyInfo[] | null;
-    onRemovePasskey?: (id: string) => void;
-    onSignOutOthers?: () => void;
-    /** Goes up when the other devices were signed out, which ends the shortcut's key: its state is read again. */
-    reloads?: number;
-}
-
-/** The phone's account sheet: what is used often first (your days, your speed), then what is set up once, the owner's tools, your id, and leaving. */
-export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, confirming, onSignOut, onAsk, onConfirm, onCancel, methods, linking = false, googleSlot = null, onAddPasskey = () => {}, onUsePasskey = () => {}, keys, onRemovePasskey, onSignOutOthers, reloads}: BodyProps) {
-    const {t} = useLang();
-    return (
-        <div className="flex flex-col gap-5 pb-2">
-            <ListGroup label={t('day.mine')}>
-                <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
-                {token && <TellSwitch token={token}/>}
-            </ListGroup>
-            {token && <MyName token={token}/>}
-            {token && <MySpeedGroup key={`speed-${reloads}`} token={token}/>}
-            {token && <ShortcutKey key={reloads} token={token} owner={!!owner}/>}
-            {methods && <SignInMethods methods={methods} keys={keys} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}
-                                       onRemovePasskey={onRemovePasskey} onSignOutOthers={onSignOutOthers}/>}
-            {token && <LimitsGroup key={`limits-${reloads}`} token={token}/>}
-            {owner && <>
-                <ListGroup label={t('account.ownerSection')}>
-                    <ListRow testId="account-reports" icon={<FlagIcon/>} title={t('account.reports')} value={String(reportCount)} chevron onClick={onReports}/>
-                    {token && <OwnerTools token={token} paused={paused}/>}
-                </ListGroup>
-                <p className="m-0 -mt-3 px-4 text-footnote text-ink-2">{t('account.reportsHint')}</p>
-                {token && <PriorityList token={token} areasUrl={areasUrl} statusUrl={statusUrl}/>}
-            </>}
-            <AccountIdCard id={id}/>
-            <Button variant="plain" full onClick={onSignOut}>{t('day.signOut')}</Button>
-            <DangerZone confirming={confirming} onAsk={onAsk} onConfirm={onConfirm} onCancel={onCancel}/>
-        </div>
-    );
-}
-
-/** The profile tab of the account window, in the same order as the phone's sheet. */
-export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountState; onAddDay: () => void; onSeeAll: () => void; token?: string | null; owner?: {token: string; paused?: boolean; areasUrl?: string; statusUrl?: string}}) {
-    const {t} = useLang();
-    return (
-        <div data-testid="account-profile" className="flex flex-col gap-5 pb-2 max-w-[640px]">
-            <ActionNote error={a.error}/>
-            <MergedNote merged={a.merged} note={a.note}/>
-            <ListGroup label={t('day.mine')}>
-                <ListRow testId="account-add-day" icon={<UploadIcon/>} title={t('day.title')} chevron onClick={onAddDay}/>
-                <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
-                {token && <TellSwitch token={token}/>}
-            </ListGroup>
-            {token && <MyName token={token}/>}
-            {token && <MySpeedGroup key={`speed-${a.reloads}`} token={token}/>}
-            {token && <ShortcutKey key={a.reloads} token={token} owner={!!owner}/>}
-            {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
-                                         keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers}/>}
-            {token && <LimitsGroup key={`limits-${a.reloads}`} token={token}/>}
-            <AccountIdCard id={a.id}/>
-            {owner && <>
-                <ListGroup label={t('account.ownerSection')}><OwnerTools token={owner.token} paused={owner.paused}/></ListGroup>
-                <PriorityList token={owner.token} areasUrl={owner.areasUrl} statusUrl={owner.statusUrl}/>
-            </>}
-            <DangerZone confirming={a.confirming} onAsk={() => a.setConfirming(true)} onConfirm={a.erase} onCancel={() => a.setConfirming(false)}/>
-        </div>
-    );
-}
-
 interface AccountSheetProps {
     open: boolean;
     onClose: () => void;
@@ -383,22 +179,90 @@ interface AccountSheetProps {
     onSignOut: () => Promise<void>;
 }
 
-/** The account on a phone: a full-screen sheet. Signed out, the sign-in sheet opens instead. */
-export default function AccountSheet({open, onClose, token, owner, paused, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
+/** The name, large, on top of the first page. It keeps its place while the account loads; a server from before names has none. */
+function NameRow({token, loading, onClick}: {token: string; loading: boolean; onClick: () => void}) {
     const {t} = useLang();
-    useBackClose(open, onClose);
-    const a = useAccountState({open, token, onClose});
+    const name = usePersonName(token);
+    if (name === undefined && !loading) return null;
     return (
-        <BottomSheet open={open} onClose={onClose} size="full" title={t('account.title')}>
-            <div data-testid="account-sheet" className="flex flex-col gap-3">
-                <ActionNote error={a.error}/>
-                <MergedNote merged={a.merged} note={a.note}/>
-                <AccountBody id={a.id} owner={owner} token={token} paused={paused} areasUrl={areasUrl} statusUrl={statusUrl} reportCount={reportCount} onReports={onReports} onYourDays={onYourDays}
-                             confirming={a.confirming} onSignOut={() => void signOutAndClose({signOut: onSignOut}, onClose)} onAsk={() => a.setConfirming(true)}
-                             onConfirm={a.erase} onCancel={() => a.setConfirming(false)}
-                             methods={a.methods} linking={a.linking} googleSlot={a.showGoogle ? a.slot : null}
-                             onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}
-                             keys={a.keys} onRemovePasskey={a.dropPasskey} onSignOutOthers={a.signOutOthers} reloads={a.reloads}/>
+        <button type="button" data-testid="account-name-row" disabled={name === undefined} onClick={onClick}
+                className="w-full min-h-[64px] flex items-center gap-3 px-1 text-left rounded-tile active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text">
+            <span aria-hidden="true" className="shrink-0 w-14 h-14 rounded-full bg-accent-tint text-accent-text grid place-items-center text-title font-bold">
+                {name ? [...name][0].toUpperCase() : <PersonIcon size={28}/>}
+            </span>
+            <span className="flex-1 min-w-0">
+                <span className={`block text-headline font-bold break-words ${name ? 'text-ink' : 'text-accent-text'}`}>{name ?? (name === null ? t('account.nameAdd') : '')}</span>
+                {name && <span className="block text-subhead text-ink-2">{t('account.nameChange')}</span>}
+            </span>
+            {name !== undefined && <span className="shrink-0 pr-3 text-ink-3 flex items-center"><ChevronIcon size={18}/></span>}
+        </button>
+    );
+}
+
+interface ListProps {
+    sections: AccountSection[];
+    token: string;
+    /** The account has not answered yet. */
+    loading: boolean;
+    onOpen: (page: SectionId | 'name') => void;
+    onSignOut: () => void;
+}
+
+/** The first page: a row for each section, on one phone screen. */
+export function AccountList({sections, token, loading, onOpen, onSignOut}: ListProps) {
+    const {t} = useLang();
+    const row = ({id, icon, title, value, tone, href}: AccountSection) => <NavRow key={id} testId={`account-row-${id}`} icon={icon} title={title} value={value} tone={tone} href={href} onClick={() => onOpen(id)}/>;
+    const own = sections.filter(s => s.group === 'own'), site = sections.filter(s => s.group === 'site');
+    return (
+        <div className="flex flex-col gap-5 pb-2">
+            <NameRow token={token} loading={loading} onClick={() => onOpen('name')}/>
+            <ListGroup>
+                {own.filter(s => s.id === 'days').map(row)}
+                <TellSwitch token={token}/>
+            </ListGroup>
+            <ListGroup>{own.filter(s => s.id !== 'days').map(row)}</ListGroup>
+            {site.length > 0 && <ListGroup label={t('account.ownerSection')}>{site.map(row)}</ListGroup>}
+            <Button variant="plain" full data-testid="account-signout" onClick={onSignOut}>{t('day.signOut')}</Button>
+        </div>
+    );
+}
+
+interface AccountSheetProps extends OwnerLists {
+    open: boolean;
+    onClose: () => void;
+    token: string | null;
+    owner: boolean;
+    reportCount: number;
+    onReports: () => void;
+    onYourDays: () => void;
+    onSignOut: () => Promise<void>;
+}
+
+/** The account on a phone: a full-screen sheet with a list, and a page for each row. Signed out, the sign-in sheet opens instead. */
+export default function AccountSheet({open, onClose, token, owner, paused = false, areasUrl, statusUrl, reportCount, onReports, onYourDays, onSignOut}: AccountSheetProps) {
+    const {t} = useLang();
+    const [wanted, setPage] = useState<SectionId | 'name' | null>(null);
+    useEffect(() => { if (!open) setPage(null); }, [open]);
+    const a = useAccountState({open, token, signInPage: wanted === 'signIn', onClose});
+    const status = useAccountStatus({open, token, owner, reloads: a.reloads, onSite: wanted === 'site'});
+    const sections = accountSections({status, owner, editor: a.editor, reportCount, paused: stillPaused(paused), ios: isIos(navigator), shortcut: shortcutUrl(), now: new Date()}, t);
+    // A page whose row went away (the key was switched off where nothing else offers the shortcut) leads back to the list.
+    const title = wanted === 'name' ? t('live.name') : sections.find(s => s.id === wanted)?.title;
+    const page = title === undefined ? null : wanted;
+    const back = () => setPage(null);
+    useBackClose(open, () => {
+        if (page === null) return onClose();
+        back();
+        return 'stay';
+    });
+    return (
+        <BottomSheet open={open} onClose={onClose} size="full" title={title ?? t('account.title')} page={page ?? 'list'} onBack={page === null ? undefined : back}>
+            <div data-testid="account-sheet" className="pt-1">
+                {token && (page === null
+                    ? <AccountList sections={sections} token={token} loading={a.id === null} onSignOut={() => void signOutAndClose({signOut: onSignOut}, onClose)}
+                                   onOpen={id => { if (id === 'days') onYourDays(); else if (id === 'reports') onReports(); else setPage(id); }}/>
+                    : page === 'name' ? <MyName token={token} untitled/>
+                        : <SectionPage id={page} a={a} status={status} token={token} paused={paused} areasUrl={areasUrl} statusUrl={statusUrl}/>)}
             </div>
         </BottomSheet>
     );

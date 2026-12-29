@@ -1,10 +1,9 @@
 import {useEffect, useRef, useState} from 'react'
 import {setToken} from '../day/auth'
 import {createGuard} from '../day/dayState'
-import {addKey, dropAddKey, makeAddKey, shortcutUrl, showsShortcut, type AddKey} from '../day/shortcut'
+import {dropAddKey, makeAddKey, shortcutUrl, type AddKey} from '../day/shortcut'
 import {format, useLang} from '../i18n'
 import {formatDate} from '../map/descents'
-import {isIos} from '../offline/install'
 import {Button} from '../ui/Button'
 import {ListGroup} from '../ui/List'
 
@@ -22,7 +21,7 @@ export interface ShortcutProps {
 
 const STEP = 'flex flex-col items-start gap-2';
 
-/** "From the iPhone's Share menu": the key, the shortcut, and switching it off. */
+/** The iPhone shortcut: the key, the shortcut, and switching it off. */
 export function ShortcutKeyView({info, secret, url, busy, problem, onMake, onDrop}: ShortcutProps) {
     const {t, lang} = useLang();
     const [copied, setCopied] = useState(false);
@@ -30,7 +29,7 @@ export function ShortcutKeyView({info, secret, url, busy, problem, onMake, onDro
     const copy = () => { if (secret) void navigator.clipboard?.writeText(secret).then(() => setCopied(true), () => {}); };
     return (
         <section data-testid="account-shortcut">
-            <ListGroup label={t('shortcut.title')}>
+            <ListGroup>
                 <div className="flex flex-col gap-3 px-4 py-3">
                     <p className="m-0 text-body text-ink">{t('shortcut.what')}</p>
                     {info && !secret && (
@@ -64,23 +63,14 @@ export function ShortcutKeyView({info, secret, url, busy, problem, onMake, onDro
     );
 }
 
-/** Loads the key's state and shows the part when it is of use here; an older day server knows no such key, and then nothing shows. */
-export default function ShortcutKey({token, owner}: {token: string; owner: boolean}) {
-    const [info, setInfo] = useState<AddKey | null | undefined>(undefined);
+/** The key's page in Account. */
+export default function ShortcutKey({token, info, onInfo}: {token: string; info: AddKey | null; onInfo: (k: AddKey | null) => void}) {
     const [secret, setSecret] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState(false);
     const guard = useRef(createGuard());
     const live = useRef(true);
     useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-    useEffect(() => {
-        let now = true;
-        setInfo(undefined); setSecret(null); setProblem(false);
-        void addKey(token).then(r => { if (now && r.ok) setInfo(r.data.key); });
-        return () => { now = false; };
-    }, [token]);
-    const url = shortcutUrl();
-    if (info === undefined || !showsShortcut({ios: isIos(navigator), owner, url, key: info})) return null;
 
     const act = (what: () => Promise<{ok: boolean; status?: number | 'offline'}>) => void guard.current.run(async () => {
         setBusy(true); setProblem(false);
@@ -92,13 +82,15 @@ export default function ShortcutKey({token, owner}: {token: string; owner: boole
     });
     const make = () => act(async () => {
         const r = await makeAddKey(token);
-        if (r.ok && live.current) { setSecret(r.data.secret); setInfo({made: new Date().toISOString().slice(0, 10), used: null, days: 0}); }
+        if (r.ok) onInfo({made: new Date().toISOString().slice(0, 10), used: null, days: 0});
+        if (r.ok && live.current) setSecret(r.data.secret);
         return r;
     });
     const drop = () => act(async () => {
         const r = await dropAddKey(token);
-        if (r.ok && live.current) { setSecret(null); setInfo(null); }
+        if (r.ok) onInfo(null);
+        if (r.ok && live.current) setSecret(null);
         return r;
     });
-    return <ShortcutKeyView info={info} secret={secret} url={url} busy={busy} problem={problem} onMake={make} onDrop={drop}/>;
+    return <ShortcutKeyView info={info} secret={secret} url={shortcutUrl()} busy={busy} problem={problem} onMake={make} onDrop={drop}/>;
 }

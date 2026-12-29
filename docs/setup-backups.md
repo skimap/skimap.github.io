@@ -80,7 +80,7 @@ The `ssh ... true` line prints a refusal from rrsync. That is expected: it only 
 
 ## 4. See the copies in the app
 
-In your Account, under **Running the site**, the **Backup** row shows when the last good copy was saved and which of the last 14 nights have one. It turns red after 36 hours without the report of a new copy. The VM cannot see the homeserver, so the pull reports the names of its dated folders after every good copy, with a token that can do nothing else.
+In your Account, **Map and backups** has a **Backup** row. It shows when the last good copy was saved and which of the last 14 nights have one. It turns red after 36 hours without the report of a new copy, and the first page of Account then counts a problem. The VM cannot see the homeserver, so the pull reports the names of its dated folders after every good copy, with a token that can do nothing else.
 
 On the VM, make the token, put it into the settings and restart the server. A token that is already there is kept, so these can be run again. The last command shows the line for the homeserver:
 

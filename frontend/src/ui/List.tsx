@@ -60,3 +60,46 @@ export function ListRow({ icon, title, value, chevron, onClick, tone = 'default'
         </div>
     );
 }
+
+export type RowTone = 'near' | 'bad';
+/** The colour of a value that warns; the rest are quiet. */
+export const VALUE_TONE = { near: 'font-semibold text-near', bad: 'font-semibold text-danger', none: 'text-ink-2' } as const;
+
+type NavProps = {
+    icon: ReactNode;
+    title: string;
+    value?: string;
+    tone?: RowTone;
+    /** Opens in a new tab instead. */
+    href?: string;
+    onClick?: () => void;
+    testId?: string;
+};
+
+const NAV =
+    'w-full min-h-[50px] flex items-center gap-3 px-4 py-2 text-left text-ink no-underline active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text';
+
+/** A row that leads to a page of its own. */
+export function NavRow({ icon, title, value, tone, href, onClick, testId }: NavProps) {
+    const inner = (
+        <>
+            <span className="shrink-0 flex items-center text-accent-text">{icon}</span>
+            <span className="flex-1 min-w-0 break-words text-body">{title}</span>
+            {value && <span className={`shrink-0 max-w-[45%] break-words text-right text-body ${VALUE_TONE[tone ?? 'none']}`}>{value}</span>}
+            {!href && (
+                <span className="shrink-0 text-ink-3 flex items-center">
+                    <ChevronIcon size={18} />
+                </span>
+            )}
+        </>
+    );
+    return href ? (
+        <a href={href} target="_blank" rel="noopener" data-testid={testId} className={NAV}>
+            {inner}
+        </a>
+    ) : (
+        <button type="button" onClick={onClick} data-testid={testId} className={NAV}>
+            {inner}
+        </button>
+    );
+}

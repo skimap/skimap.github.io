@@ -1,7 +1,7 @@
 import {CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {useLang} from '../i18n'
 import {buttonClass, IconButton} from '../ui/Button'
-import {CloseIcon} from '../ui/icons'
+import {BackIcon, CloseIcon} from '../ui/icons'
 import {Detent, detentAfterDrag, dragBegins, inField, releaseCloses} from '../ui/sheetDrag'
 import {restoreTarget} from '../ui/sheetFocus'
 import {inertBehind, keepFocusIn} from '../ui/keepFocus'
@@ -32,12 +32,16 @@ interface BottomSheetProps {
     memory?: string;
     /** Where the open sheet lies, on opening and whenever that changes; null once it closes. Keep it stable. */
     onBox?: (box: SheetBox | null) => void;
+    /** full only: a page inside the sheet. The arrow and Escape go back instead of closing. */
+    onBack?: () => void;
+    /** Which page shows. One reached with an arrow starts at its top; the one it leads back to is where it was left. */
+    page?: string;
     children?: ReactNode;
 }
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', small, shrink, footer, lift, memory, onBox, children}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', small, shrink, footer, lift, memory, onBox, onBack, page, children}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
     const head = useRef<HTMLDivElement>(null);
@@ -77,7 +81,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     // The heading is another element in the small size: keep the focus in the sheet. After the one above, which remembers the opener.
     useEffect(() => {
         if (open && document.activeElement === document.body) titleEl.current?.focus({preventScroll: true});
-    }, [open, detent]);
+    }, [open, detent, page]);
 
     // offsetTop, not getBoundingClientRect: the opening animation and a drag move the sheet with a transform.
     useEffect(() => {
@@ -92,6 +96,10 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
         return () => { ro.disconnect(); onBox(null); };
     }, [open, onBox]);
 
+    const leftAt = useRef(new Map<string | undefined, number>());
+    useLayoutEffect(() => {
+        if (body.current) body.current.scrollTop = onBack ? 0 : leftAt.current.get(page) ?? 0;
+    }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
     // Scroll back to where the person left it.
     useLayoutEffect(() => {
         if (open && body.current) body.current.scrollTop = recall(memory).scroll;
@@ -99,10 +107,10 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
 
     useEffect(() => {
         if (!open) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); };
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) (onBack ?? onClose)(); };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [open, onClose]);
+    }, [open, onClose, onBack]);
 
     // Drag (phones). It starts on the grabber and header always, and on the body only when that is
     // scrolled to the top, so a pull inside a scrolled card scrolls it back first.
@@ -230,6 +238,8 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                         </>
                     ) : full ? (
                         <>
+                            {onBack && <button type="button" aria-label={t('sheet.back')} onClick={onBack}
+                                               className="shrink-0 w-11 h-11 -ml-3 grid place-items-center rounded-btn bg-transparent text-accent-text active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text"><BackIcon/></button>}
                             <div className="flex-1 min-w-0 pt-2">{heading}</div>
                             <button type="button" onClick={onClose} className={`${buttonClass('plain', {small: true})} shrink-0 -mr-3`}>
                                 {t('sheet.done')}
@@ -245,7 +255,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             </div>
             {/* The side padding is this box's own: what scrolls down also clips and slides sideways, so a row that reaches the
                 screen edges (-mx-4) would otherwise make the whole body slide. */}
-            <div ref={body} onScroll={e => remember(memory, {scroll: e.currentTarget.scrollTop})} className="flex-1 min-h-0 -mx-4 px-4 overflow-y-auto overscroll-contain">
+            <div ref={body} onScroll={e => { leftAt.current.set(page, e.currentTarget.scrollTop); remember(memory, {scroll: e.currentTarget.scrollTop}); }} className="flex-1 min-h-0 -mx-4 px-4 overflow-y-auto overscroll-contain">
                 {children}
             </div>
             {footer && <div className="shrink-0 pt-3 border-t border-separator">{footer}</div>}

@@ -57,7 +57,7 @@ describe('shared parts', () => {
             const Icon = icon as ComponentType<{sky: 'rain'}>; // the one of the weather needs to know which
             expect(renderToStaticMarkup(<Icon sky="rain" />), name).toContain('aria-hidden="true"');
         }
-        expect(Object.keys(icons)).toHaveLength(46);
+        expect(Object.keys(icons)).toHaveLength(52);
     });
     it('unselected segment and switch have pressed states', () => {
         const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);

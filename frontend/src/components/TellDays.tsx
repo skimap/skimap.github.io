@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {useLang} from '../i18n'
 import {dayPushState, disablePush, enablePush, type DayPushState} from '../day/push'
 import {Button} from '../ui/Button'
+import {ListGroup} from '../ui/List'
 import {SwitchRow} from '../ui/SwitchRow'
 
 /** "Tell me when my day is on the map" for this device, as the offer and the account switch see it. */
@@ -73,6 +74,9 @@ export function TellOffer({token}: {token: string}) {
   return <TellOfferView tell={useTellDays(token)}/>
 }
 
-export function TellSwitch({token}: {token: string}) {
-  return <TellSwitchView tell={useTellDays(token)}/>
+/** `alone`: in a group of its own, which is not there when the switch is not. */
+export function TellSwitch({token, alone = false}: {token: string; alone?: boolean}) {
+  const tell = useTellDays(token)
+  if (tell.status === 'hidden') return null
+  return alone ? <ListGroup><TellSwitchView tell={tell}/></ListGroup> : <TellSwitchView tell={tell}/>
 }

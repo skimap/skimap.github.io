@@ -4,11 +4,12 @@ import {uploadRoom, type UploadRoom} from '../day/client'
 
 /** The owner is warned from this part of the server's limit (DAY_MAX_UPLOADS) on. */
 const WARN_FROM = 0.8
+export const roomIsLow = ({count, max}: UploadRoom) => count >= max * WARN_FROM
 
 /** The warning that the most days the server keeps is near, or reached. Nothing while there is room. */
 export function UploadLimitView({count, max}: UploadRoom) {
   const {t, lang} = useLang()
-  if (count < max * WARN_FROM) return null
+  if (!roomIsLow({count, max})) return null
   const num = (n: number) => n.toLocaleString(lang === 'hu' ? 'hu-HU' : 'en-GB')
   return (
     <div role="alert" data-testid="owner-upload-limit" className="px-4 py-3">

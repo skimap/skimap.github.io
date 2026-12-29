@@ -43,6 +43,8 @@ export const polled = (build: BuildView): BuildRow => ({build, refused: false})
 // A start of ours ends the pause. The map's manifest is read once per page load and still says paused,
 // so this is kept for the page, not for one opening of Account.
 let pauseEnded = false
+/** Automatic updates still wait, as far as this page knows. */
+export const stillPaused = (paused: boolean) => paused && !pauseEnded
 
 /** What the answer to a start does to the row. A refused one asks GitHub first and says why after,
  * because that poll would clear it. */
@@ -172,6 +174,6 @@ export default function OwnerTools({token, paused = false}: {token: string; paus
     })()
   }
   return <><UploadLimit token={token}/><OwnerToolsView build={build} support={support} on={on === true} unknown={on === null} offFailed={offFailed} blocked={blocked} serverOff={serverOff} busy={busy} failed={failed}
-                         paused={paused && !pauseEnded} refused={refused}
+                         paused={stillPaused(paused)} refused={refused}
                          onRebuild={rebuild} onPush={push} now={new Date()} backup={<BackupRow token={token}/>}/></>
 }

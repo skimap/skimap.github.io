@@ -26,7 +26,7 @@ function codeOf(fn: () => unknown): string | null {
 it('has the whole fixture set', () => {
   for (const n of ['one_run', 'lift_and_runs', 'car_road', 'gps_jump', 'gap_split', 'flat_walk', 'two_days',
     'loop_to_base', 'loop_glitch_start', 'loop_glitch_end', 'resort_base', 'hole_in_recording', 'door_in_resort',
-    'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out', 'open_ends', 'open_start']) expect(NAMES).toContain(n)
+    'rise_in_run', 'long_climb', 'magic_carpet', 'drag_lift', 'run_out', 'open_ends', 'open_start', 'slow_recording', 'uneven_recording']) expect(NAMES).toContain(n)
 })
 
 describe.each(NAMES)('fixture %s', name => {

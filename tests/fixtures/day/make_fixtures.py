@@ -60,6 +60,15 @@ def track(legs, t0=T0, heading=35.0, start=(LAT0, LON0), ele0=2200.0, wiggle=20.
     return pts
 
 
+def thinned(pts, gaps):
+    """The points at least so many seconds apart, the gaps taken in turn: a watch that saves its battery."""
+    out = [pts[0]]
+    for p in pts[1:]:
+        if p[3] - out[-1][3] >= gaps[(len(out) - 1) % len(gaps)]:
+            out.append(p)
+    return out
+
+
 def run_legs(length=2000.0, drop=400.0):
     return [(300.0, 0.0, FLAT), (length, drop, 12.0), (300.0, 0.0, FLAT)]
 
@@ -173,6 +182,11 @@ def build():
     # the flat after a slope, still skied, belongs to the run
     legs = [(300.0, 0.0, FLAT), (1200.0, 240.0, 12.0), (400.0, 0.0, 6.0), (300.0, 0.0, FLAT)]
     out["run_out"] = ([track(legs)], {"parts": 1, "drops": [233], "lengths": [1600], "error": None})
+
+    # a point every 12 s, then every 6 to 15 s: the two runs of lift_and_runs, the second one step shorter
+    whole, expect = out["lift_and_runs"][0][0], {"parts": 2, "drops": [293, 371], "error": None}
+    out["slow_recording"] = ([thinned(whole, [12])], expect)
+    out["uneven_recording"] = ([thinned(whole, [12, 6, 15, 9, 14, 11])], expect)
     return out
 
 

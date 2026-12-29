@@ -11,7 +11,7 @@ it('arrow keys move the choice, round the ends, and Tab stops at the chosen one 
     }
     render(<Two/>)
     const chosen = () => screen.getAllByRole('radio').filter(r => r.getAttribute('aria-checked') === 'true').map(r => r.textContent)
-    screen.getByText('A').focus()
+    screen.getByRole('radio', {name: 'A'}).focus()
     fireEvent.keyDown(document.activeElement!, {key: 'ArrowRight'})
     expect(chosen()).toEqual(['B'])
     expect(document.activeElement!.textContent).toBe('B')

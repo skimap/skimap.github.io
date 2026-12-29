@@ -5,8 +5,9 @@ import {SEARCH, usePiece} from './usePiece'
 export default function SearchRow({account, children}: {account?: ReactNode; children: ReactNode}) {
     const row = useRef<HTMLDivElement>(null);
     usePiece(row, SEARCH);
+    // Over the status line, which comes out from under it (lineMotion.ts).
     return (
-        <div ref={row} className="pointer-events-auto w-full sm:col-start-1 sm:row-start-1 flex items-center gap-2">
+        <div ref={row} className="relative z-10 pointer-events-auto w-full sm:col-start-1 sm:row-start-1 flex items-center gap-2">
             <div role="search" className="flex-1 min-w-0">{children}</div>
             {account && <div className="shrink-0 glass rounded-full shadow-control">{account}</div>}
         </div>

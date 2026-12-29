@@ -4,6 +4,8 @@ import {chipCounts, dayText, filterDays, NO_FILTER, resortsOf, seasonsOf, type D
 import {countKey, format, StringKey, useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {CheckIcon, MoreIcon} from '../ui/icons'
+import {Marked} from '../ui/Marked'
+import {useMark} from '../ui/useMark'
 import TrackSketch from './TrackSketch'
 
 const STATUS_KEY: Record<StatusFilter, StringKey> = {
@@ -21,6 +23,8 @@ const FIELD = 'min-h-[44px] sm:min-h-[32px] px-3 rounded-btn bg-surface-2 text-i
 export function DayFilters({filter, counts, seasons, resorts, onChange}: {
     filter: DayFilter; counts: Record<StatusFilter, number>; seasons: string[]; resorts: string[]; onChange: (f: DayFilter) => void;
 }) {
+    const chips = useRef<HTMLDivElement>(null);
+    useMark(chips, filter.status);
     const {t} = useLang();
     const set = (o: Partial<DayFilter>) => onChange({...filter, ...o});
     return (
@@ -43,13 +47,13 @@ export function DayFilters({filter, counts, seasons, resorts, onChange}: {
                     </select>
                 </div>
             </div>
-            <div role="group" aria-label={t('day.status')} className="flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0 pb-1">
+            <div ref={chips} role="group" aria-label={t('day.status')} className="relative isolate flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap -mx-4 px-4 sm:mx-0 sm:px-0 pb-1">
                 {STATUSES.map(s => {
                     const on = filter.status === s;
                     return (
                         <button key={s} type="button" aria-pressed={on} onClick={() => set({status: s})}
-                                className={`shrink-0 min-h-[44px] sm:min-h-[32px] px-3 rounded-full text-callout font-semibold border-none cursor-pointer flex items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink active:opacity-70'}`}>
-                            {t(STATUS_KEY[s])}<span className={on ? 'text-on-accent' : 'text-ink-2'}>{counts[s]}</span>
+                                className={`press-in relative shrink-0 min-h-[44px] sm:min-h-[32px] px-3 rounded-full text-callout font-semibold border-none cursor-pointer flex items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${on ? 'text-on-accent' : 'text-ink'}`}>
+                            <Marked on={on}/><span>{t(STATUS_KEY[s])}</span><span className={on ? 'text-on-accent' : 'text-ink-2'}>{counts[s]}</span>
                         </button>
                     );
                 })}

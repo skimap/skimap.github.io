@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {format, STRINGS, type Lang, type StringKey} from '../i18n'
 import {stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
@@ -6,6 +6,7 @@ import type {Step} from '../route/graph'
 import {walked} from '../route/ways'
 import {LiftIcon, SkyIcon, SteepIcon, WalkIcon} from '../ui/icons'
 import {radioKeys, radioTab} from '../ui/radioKeys'
+import {useMark} from '../ui/useMark'
 
 /** One way to choose from, with what is said about it. `sun`: 0 to 1, null when there is nothing to say. */
 export interface WayInfo {way: RouteOk; sun: number | null; /** a lift on it will have closed */ closed: boolean}
@@ -96,20 +97,26 @@ function Boxes({lang, ways, chosen, onChoose}: {lang: Lang; ways: WayInfo[]; cho
     // They come up one after another when they are found, not each time the sheet opens or takes another size.
     const [enters] = useState(() => !seen.has(ways[1].way));
     useEffect(() => ways.forEach(({way}) => seen.add(way)), [ways]);
+    const group = useRef<HTMLDivElement>(null);
+    useMark(group, chosen);
     return (
-        <div role="radiogroup" aria-label={t('route.ways')} data-testid="ways" onKeyDown={radioKeys} className={`flex gap-2 ${enters ? 'ways-enter' : ''}`}>
+        <div ref={group} role="radiogroup" aria-label={t('route.ways')} data-testid="ways" onKeyDown={radioKeys} className={`relative isolate flex gap-2 ${enters ? 'ways-enter' : ''}`}>
             {ways.map((info, i) => {
                 const on = i === chosen, {way, closed} = info;
                 return (
                     <button key={i} type="button" role="radio" aria-checked={on} tabIndex={radioTab(on, i === 0, true)} aria-label={wayLabel(info, t)} onClick={() => onChoose(i)}
-                            className={`flex-1 min-w-0 min-h-[72px] flex flex-col gap-1.5 px-2 py-2 rounded-btn text-left text-ink active:opacity-70 transition-shadow motion-reduce:transition-none
-                                focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${on ? 'bg-accent-tint shadow-[inset_0_0_0_2px_var(--accent)]' : 'bg-surface shadow-[inset_0_0_0_1px_var(--field-border)]'}`}>
+                            className="press-in relative flex-1 min-w-0 min-h-[72px] flex rounded-btn text-left text-ink
+                                focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
+                        <span aria-hidden="true" className="absolute inset-0 -z-20 rounded-btn bg-surface shadow-[inset_0_0_0_1px_var(--field-border)]"/>
+                        {on && <span data-mark="" aria-hidden="true" className="absolute inset-0 -z-10 rounded-btn bg-accent-tint shadow-[inset_0_0_0_2px_var(--accent)]"/>}
+                        <span className="flex-1 min-w-0 flex flex-col gap-1.5 px-2 py-2">
                         <span className="flex flex-wrap items-center justify-between gap-x-1">
                             <span className="text-callout font-bold tabular-nums whitespace-nowrap">{format(t('route.minutes'), {n: minutes(way.total)})}</span>
                             {way.lifts > 0 && <span className={`inline-flex items-center gap-0.5 text-footnote tabular-nums ${closed ? 'text-danger font-bold' : 'text-ink-2'}`}><LiftIcon size={14}/>{way.lifts}</span>}
                         </span>
                         <Strip steps={way.steps}/>
                         <Facts info={info} t={t} narrow={ways.length > 2}/>
+                        </span>
                     </button>
                 );
             })}

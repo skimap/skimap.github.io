@@ -100,7 +100,7 @@ describe('SunPanel', () => {
         const h = html(model({slot: createSlotStore({ymd: '2026-01-16', minutes: 570})}));
         expect(h.match(/aria-checked="true"/g)).toHaveLength(1);
         expect(h.match(/aria-checked="false"/g)).toHaveLength(2);
-        expect(h).toMatch(/aria-checked="true"[^>]*>Tomorrow/);
+        expect(h).toMatch(/aria-checked="true"[^>]*><span data-mark[^>]*><\/span><span[^>]*>Tomorrow/);
         expect(h).toContain('>Today<');
         expect(h).toContain('>Saturday<');
     });

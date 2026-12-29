@@ -140,8 +140,9 @@ describe('RouteBody', () => {
     it('shows the three modes with the chosen one checked', () => {
         const h = html({mode: 'red'});
         for (const k of ['route.fastest', 'route.blue', 'route.red', 'route.nolifts'] as const) expect(h).toContain(STRINGS.en[k]);
-        expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Up to red</);
-        expect(h).not.toMatch(/role="radio" aria-checked="true"[^>]*>(Fastest|Up to blue)</);
+        const chosen = h.match(/role="radio" aria-checked="true".*?<\/button>/g)!;
+        expect(chosen).toHaveLength(1);
+        expect(chosen[0]).toMatch(/data-mark.*>Up to red</);
     });
     it('shows the lifts-close time and the From and To values', () => {
         const h = html({from: {kind: 'map', at: null}, to: null});

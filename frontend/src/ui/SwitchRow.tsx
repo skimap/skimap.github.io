@@ -8,7 +8,7 @@ export function SwitchRow({ label, checked, onChange, detail, disabled }: Props)
             aria-checked={checked}
             disabled={disabled}
             onClick={() => onChange(!checked)}
-            className="w-full min-h-[44px] active:opacity-70 disabled:opacity-40 disabled:active:opacity-40 flex items-center gap-3 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+            className="w-full switch min-h-[44px] disabled:opacity-40 flex items-center gap-3 py-2 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
         >
             <span className="flex-1 min-w-0">
                 <span className="block text-body text-ink">{label}</span>
@@ -16,11 +16,9 @@ export function SwitchRow({ label, checked, onChange, detail, disabled }: Props)
             </span>
             <span
                 aria-hidden="true"
-                className={`shrink-0 w-[51px] h-[31px] rounded-full p-[2px] flex transition-colors ${
-                    checked ? 'bg-accent justify-end' : 'bg-field-border justify-start'
-                }`}
+                className={`knob-track shrink-0 w-[51px] h-[31px] rounded-full p-[2px] ${checked ? 'bg-accent' : 'bg-field-border'}`}
             >
-                <span className="w-[27px] h-[27px] rounded-full bg-surface shadow-control" />
+                <span className="knob block w-[27px] h-[27px] rounded-full bg-surface shadow-control" />
             </span>
         </button>
     );

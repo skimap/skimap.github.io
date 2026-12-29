@@ -35,7 +35,7 @@ export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, comp
     const {t} = useLang();
     const label = (text: string, icon: ReactNode, onClick: () => void, testId: string, extra?: ReactNode, aria = text, ref?: RefObject<HTMLButtonElement>) => (
         <button type="button" aria-label={aria} title={aria} data-testid={testId} onClick={onClick} ref={ref} data-popover-anchor={ref ? '' : undefined}
-                className={`relative h-9 min-w-9 shrink-0 px-2 rounded-btn flex items-center justify-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 ${FOCUS}`}>
+                className={`press relative h-9 min-w-9 shrink-0 px-2 rounded-btn flex items-center justify-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 ${FOCUS}`}>
             {icon}
             <span className={`hidden ${compact ? '' : 'lg:inline '}whitespace-nowrap`}>{text}</span>
             {extra}

@@ -24,7 +24,9 @@ import type {Departure} from '../route/plan'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
 import {SwitchRow} from '../ui/SwitchRow'
+import {Marked} from '../ui/Marked'
 import {fieldClass} from '../ui/field'
+import {useMark} from '../ui/useMark'
 import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
@@ -259,17 +261,20 @@ export function RoutePoints(p: PointsProps) {
     );
 }
 
-const CHIP = 'min-h-[44px] px-2.5 min-[360px]:px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text active:opacity-70';
-const chipTone = (on: boolean) => on ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
+const CHIP = 'min-h-[44px] px-2.5 min-[360px]:px-3.5 rounded-full whitespace-nowrap shrink-0 text-callout font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 /** Fastest, Up to blue and Up to red: pick one. They wrap when they do not fit. */
 export function RouteModes(p: ModesProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
+    const group = useRef<HTMLDivElement>(null);
+    useMark(group, p.mode);
     return (
-        <div data-testid="route-chips" role="radiogroup" aria-label={t('route.title')} onKeyDown={radioKeys} className="flex flex-wrap items-center gap-1.5 min-[360px]:gap-2">
+        <div ref={group} data-testid="route-chips" role="radiogroup" aria-label={t('route.title')} onKeyDown={radioKeys} className="relative isolate flex flex-wrap items-center gap-1.5 min-[360px]:gap-2">
             {MODES.map(({mode, key}, i) => (
                 <button key={mode} type="button" role="radio" aria-checked={p.mode === mode} tabIndex={radioTab(p.mode === mode, i === 0, true)} onClick={() => p.onMode(mode)}
-                        className={`${CHIP} ${chipTone(p.mode === mode)}`}>{t(key)}</button>
+                        className={`${CHIP} press-in relative ${p.mode === mode ? 'text-on-accent' : 'text-ink'}`}>
+                    <Marked on={p.mode === mode}/><span className="block">{t(key)}</span>
+                </button>
             ))}
         </div>
     );

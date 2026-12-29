@@ -66,6 +66,42 @@ body {
     color: var(--ink);
 }
 
+/* Small things answer a finger. The curve is the spring of ui/spring.ts, and its test compares the two. */
+:root {
+    --small-ms: 417ms;
+    --small: cubic-bezier(.2, .9, .25, 1);
+    --fade-ms: 350ms;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+    :root { --small: linear(0, 0.041, 0.14, 0.265, 0.399, 0.526, 0.641, 0.738, 0.818, 0.881, 0.928, 0.963, 0.987, 1.003, 1.012, 1.017, 1.019, 1.018, 1.017, 1.014, 1.012, 1.01, 1.007, 1.005, 1); }
+}
+/* What lights up under the finger does so at once, and fades when let go. */
+:where([class*="active:bg-"], [class*="active:opacity-"]) { transition: background-color var(--fade-ms), opacity var(--fade-ms); }
+:where([class*="active:bg-"], [class*="active:opacity-"]):active { transition-duration: 0s; }
+/* A button gives a little. `press-in`: what is in it does, where the button itself is part of a row. */
+.press, .press-in > * { transition: scale var(--small-ms) var(--small), background-color var(--fade-ms), opacity var(--fade-ms); }
+.press:active:not(:disabled), .press-in:active:not(:disabled) > * { scale: .96; transition-duration: var(--small-ms), 0s, 0s; }
+/* A switch: the knob is a little wider under the finger. */
+.knob-track { transition: background-color var(--fade-ms); }
+.knob { transition: transform var(--small-ms) var(--small), width var(--small-ms) var(--small); }
+[aria-checked=true] > * > .knob { transform: translateX(20px); }
+.switch:active:not(:disabled) .knob { width: 33px; }
+.switch[aria-checked=true]:active:not(:disabled) .knob { transform: translateX(14px); }
+/* The arrow of a list that unfolds (ui/Fold.tsx), and the list on its way. */
+.turns { transition: transform var(--small-ms) var(--small); }
+[data-folding] { overflow: hidden; }
+/* The shape of what is still loading. */
+.bone { position: relative; overflow: hidden; background: var(--separator); }
+.bone::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--surface-2), transparent); opacity: .7; animation: bone 1.2s linear infinite; }
+@keyframes bone { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.fades-in { animation: area-name-in var(--fade-ms) ease-out backwards; }
+@media (prefers-reduced-motion: reduce) {
+    :where([class*="active:"]), .press, .press-in > *, .knob-track, .knob, .turns { transition: none; }
+    .press:active:not(:disabled), .press-in:active:not(:disabled) > * { scale: none; }
+    .press-in:active:not(:disabled) > * { opacity: .7; }
+    .bone::after, .fades-in { animation: none; }
+}
+
 /* A bottom sheet that goes a little past its size, or is pulled past it, shows more of itself below and not the map. */
 @media (max-width: 639.98px) {
     .sheet-tail {

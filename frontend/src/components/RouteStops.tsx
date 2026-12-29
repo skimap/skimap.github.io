@@ -15,7 +15,7 @@ const AvoidMark = () => (
     <span aria-hidden="true" className="shrink-0 w-7 h-7 rounded-full bg-danger grid place-items-center"><span className="block w-3.5 h-1 rounded-[1px] bg-on-danger"/></span>
 );
 
-const PILL = 'flex-1 min-w-0 min-h-[44px] px-2 rounded-full bg-transparent border border-field-border text-ink text-callout font-semibold inline-flex items-center justify-center gap-1.5 active:bg-surface-2 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
+const PILL = 'press flex-1 min-w-0 min-h-[44px] px-2 rounded-full bg-transparent border border-field-border text-ink text-callout font-semibold inline-flex items-center justify-center gap-1.5 active:bg-surface-2 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text';
 
 /** The two buttons under From and To: they add the first one, and open the list once there is one. */
 export function StopButtons({lang, stops, avoided, off, onStop, onAvoid}: {lang: Lang; stops: number; avoided: number; off: boolean; onStop: () => void; onAvoid: () => void}) {

@@ -278,7 +278,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
     if (legendForm(wide, viewportWidth, layersOffset, rightOffset, !open) === 'bar') {
         return (
             <button ref={bar} type="button" onClick={onOpenLayers} data-testid="legend"
-                    className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+                    className="press absolute bottom-8 left-2 z-[1000] max-w-[calc(100%-1rem)] glass rounded-btn shadow-control h-11 px-3 flex items-center gap-2 text-subhead font-semibold text-ink active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
                     style={{...(bottomBar ? {bottom: `calc(${lift}px + env(safe-area-inset-bottom))`} : lift > 32 ? {bottom: lift} : {}), ...(layersOffset > 0 ? {left: 8 + layersOffset} : {})}}>
                 <span className="min-w-0 truncate">{t(LAYER_LABELS[layer])}</span>
                 <MiniStrip layer={layer}/>
@@ -292,7 +292,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
             <div className="flex items-center gap-1 p-1">
                 {layers.length > 1 && <div className="min-w-[200px]"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
                 <button type="button" aria-label={open ? t('legend.hide') : t('legend.show')} title={open ? t('legend.hide') : t('legend.show')} aria-expanded={open} onClick={() => setOpen(o => !o)}
-                        className={`min-w-11 h-11 shrink-0 flex items-center justify-center gap-2 ${open ? '' : 'px-3'} rounded-btn bg-transparent active:bg-surface-2 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text`}>
+                        className={`press min-w-11 h-11 shrink-0 flex items-center justify-center gap-2 ${open ? '' : 'px-3'} rounded-btn bg-transparent active:bg-surface-2 text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text`}>
                     {open ? <span className="rotate-90 flex"><ChevronIcon/></span> : <><MiniStrip layer={layer}/><InfoIcon/></>}
                 </button>
             </div>

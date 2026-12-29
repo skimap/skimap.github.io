@@ -99,12 +99,12 @@ describe('the key panel from 640 px', () => {
 describe('Legend', () => {
     const sun = STRINGS.hu['layer.sun'];
     it('shows the Sun button only with sun data', () => {
-        expect(html({layer: 'piste', hasHeat: true, hasSun: true})).toContain(`>${sun}</button>`);
-        expect(html({layer: 'piste', hasHeat: true})).not.toContain(`>${sun}</button>`);
+        expect(html({layer: 'piste', hasHeat: true, hasSun: true})).toContain(`>${sun}</span></button>`);
+        expect(html({layer: 'piste', hasHeat: true})).not.toContain(`>${sun}</span></button>`);
     });
     it('shows a switcher for sun alone, with 44 px buttons', () => {
         const h = html({layer: 'piste', hasHeat: false, hasSun: true});
-        expect(h).toContain(`>${sun}</button>`);
+        expect(h).toContain(`>${sun}</span></button>`);
         expect(h).toContain('min-h-[44px]');
     });
     it('shows no switcher with piste alone', () => {

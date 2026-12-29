@@ -9,6 +9,7 @@ import {runTitle} from '../map/runTitle'
 import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
+import {Fold} from '../ui/Fold'
 import {ChevronIcon} from '../ui/icons'
 import {ListGroup} from '../ui/List'
 import {StatTile} from '../ui/StatTile'
@@ -207,9 +208,9 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
                         className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2 text-left text-ink active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
                     <span className="flex-1 min-w-0 break-words text-body font-semibold">{t('seg.daysHere')}</span>
                     <span className="shrink-0 text-body text-ink-2 tabular-nums">{tracks.length}</span>
-                    <span className={`shrink-0 text-ink-3 flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
+                    <span className={`shrink-0 text-ink-3 turns flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
                 </button>
-                {open && shown.map(r => (
+                <Fold open={open} className="divide-y divide-separator">{shown.map(r => (
                     <div key={r.track} className="min-h-[44px] flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-1.5">
                         <span className="flex-1 min-w-[8rem]">
                             <span className="block text-body font-semibold truncate">{same(r) ? `${label(r)} · ${shortId(r.track)}` : label(r)}</span>
@@ -220,9 +221,9 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
                         </Button>}
                         {onReport && <Button variant="secondary" onClick={() => onReport(r.track)}>{t('report.button')}</Button>}
                     </div>
-                ))}
+                ))}</Fold>
             </ListGroup>
-            {open && tracks.length > MAX_TRACKS && <p className="m-0 px-4 text-footnote text-ink-2">{format(t('seg.trackMore'), {n: tracks.length - MAX_TRACKS})}</p>}
+            <Fold open={open && tracks.length > MAX_TRACKS}><p className="m-0 px-4 text-footnote text-ink-2">{format(t('seg.trackMore'), {n: tracks.length - MAX_TRACKS})}</p></Fold>
         </div>
     );
 }

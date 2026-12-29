@@ -5,6 +5,7 @@ import type {OwnStatus} from '../status/corrections'
 import {ageOf, closedAt, hoursToday, ID_LENGTH, type ResortStatus as Known, stateOf, type Thing} from '../status/status'
 import {listTitle, resortLine, slopeLine, STATE_KEY} from '../status/words'
 import {Button} from '../ui/Button'
+import {Fold} from '../ui/Fold'
 import {ChevronIcon} from '../ui/icons'
 
 /** What the cards need of useStatus. */
@@ -60,9 +61,9 @@ function One({s, named, now}: {s: Known; named: boolean; now: Date}) {
             {some ? <button type="button" aria-expanded={open} aria-controls={list} onClick={() => setOpen(!open)}
                             className="w-full min-h-[44px] flex items-center gap-3 px-4 py-2.5 text-left active:bg-separator focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
                 {words}
-                <span className={`shrink-0 text-ink-3 flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
+                <span className={`shrink-0 text-ink-3 turns flex items-center ${open ? 'rotate-90' : ''}`}><ChevronIcon size={18}/></span>
             </button> : <p className="m-0 px-4 py-2.5 flex">{words}</p>}
-            {open && <div id={list} className="border-t border-separator">
+            <Fold open={open} id={list} className="border-t border-separator">
                 {report.l.length > 0 && <Rows title={listTitle(t('status.liftList'), report.at, now, t, lang)}>
                     {report.l.map((x, i) => {
                         const kind = LIFT[x.kind], hours = x.state === 'c' ? null : hoursToday(ties.hours[x.name], report.at, now)
@@ -72,7 +73,7 @@ function One({s, named, now}: {s: Known; named: boolean; now: Date}) {
                 {report.r.length > 0 && <Rows title={listTitle(t('status.slopeList'), report.at, now, t, lang)}>
                     {report.r.map((x, i) => <Row key={i} x={x} grade={GRADE[x.kind]}/>)}
                 </Rows>}
-            </div>}
+            </Fold>
             {ties.site && <a href={ties.site} target="_blank" rel="noopener" className={`${LINK} flex items-center min-h-[44px] px-4 border-t border-separator text-subhead`}>{t('status.site')}</a>}
         </div>
     )
@@ -82,9 +83,9 @@ function One({s, named, now}: {s: Known; named: boolean; now: Date}) {
 export default function ResortStatus({known, now}: {known: Known[] | undefined; now: Date}) {
     const {t} = useLang()
     const shown = (known ?? []).filter(s => s.report.open !== null && ageOf(s.report.at, now) !== null)
-    if (!shown.length) return null
     const pages = [...new Map(shown.flatMap(s => s.report.credit).map(url => [host(url), url])).entries()]
-    return (
+    // It comes after the card: it unfolds instead of pushing the rest down.
+    return <Fold open={shown.length > 0}>
         <section data-testid="resort-status">
             <div className="bg-surface-2 rounded-tile overflow-hidden divide-y divide-separator">
                 {shown.map(s => <One key={s.ties.key} s={s} named={shown.length > 1} now={now}/>)}
@@ -94,7 +95,7 @@ export default function ResortStatus({known, now}: {known: Known[] | undefined; 
                 {pages.map(([name, url]) => <span key={name}>, <a href={url} target="_blank" rel="noopener" className={LINK}>{name}</a></span>)}
             </p>
         </section>
-    )
+    </Fold>
 }
 
 /** The line on a slope's card: open or closed, and when that was reported. `lines`: its ids on the map. `own`: the person can

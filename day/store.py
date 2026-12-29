@@ -40,6 +40,7 @@ from .names import NAMES_PER_ACCOUNT, NAMES_PER_IP, NamesMixin
 from .pacestore import PaceMixin
 from .people import PeopleMixin
 from .removed import RemovedMixin
+from .stops import VERSION as STOPS_VERSION, stops_of
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -241,6 +242,9 @@ class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixi
         if not any(r[1] == "name" for r in self._db.execute("pragma table_info(accounts)")):
             with self._db:  # a database made before people could give their account a name
                 self._db.execute("alter table accounts add column name text")
+        if not any(r[1] == "stops" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # a database made before the stops of a day were told
+                self._db.execute("alter table uploads add column stops text")
         self._db.executescript(SUMMARY_TRIGGERS + PACE_TRIGGERS)
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
@@ -971,6 +975,31 @@ class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixi
         parts = self._db.execute("select points from parts where upload=? order by n", (row[0],)).fetchall()
         return {"id": row[0], "added": row[2], "season": row[3],
                 "parts": [{"points": json.loads(p[0])} for p in parts]}
+
+    @locked
+    def kept_stops(self, upload_id, account):
+        """The stops of the person's own day as find_stops kept them; None when they are not worked out yet. Nobody
+        else's: a site owner does not see them either."""
+        row = self._db.execute("select account, stops from uploads where id=?", (upload_id,)).fetchone()
+        if not row:
+            raise StoreError(404, "not_found")
+        if row[0] != account:
+            raise StoreError(403, "forbidden")
+        kept = json.loads(row[1]) if row[1] else {}
+        return kept["stops"] if kept.get("v") == STOPS_VERSION else None
+
+    def find_stops(self, upload_id):
+        """Work out a day's stops from its whole recording (day/stops.py) and keep them. The file is read without the
+        store lock. None when the file is gone."""
+        try:
+            with gzip.open(self._original_path(upload_id)) as f:
+                found = stops_of(f.read())
+        except FileNotFoundError:
+            return None
+        text = json.dumps({"v": STOPS_VERSION, "stops": found}, ensure_ascii=False, separators=(",", ":"))
+        with self._lock, self._db:
+            self._db.execute("update uploads set stops=? where id=?", (text, upload_id))
+        return found
 
     @locked
     def delete_upload(self, upload_id, account):

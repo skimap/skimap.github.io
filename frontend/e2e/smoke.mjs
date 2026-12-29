@@ -3804,6 +3804,7 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/uploads') return json(200, {uploads});
         // An own day's card, and the owner's Show on a reports row, fetch the upload's cleaned parts.
         if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.22, 12.7, 2400, 0], [47.21, 12.69, 2100, 90], [47.2, 12.68, 1950, 200]]}]});
+        if (p === '/day/uploads/u1/stops') return json(200, {stops: [{kind: 'lift', s: 420}, {kind: 'wait', s: 130}, {kind: 'hut', s: 3360, name: 'Alpincenter'}, {kind: 'lift', s: 200}]});
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true, passkeys: 2, google: true, name: 'Anna'});
         if (p === '/day/passkeys') return json(200, {passkeys: [{id: 'k1', added: '2026-12-24'}, {id: 'k2', added: '2026-12-27'}]});
         if (p === '/day/speed') return json(200, {on: true, days: 1, needed: 2, waiting: false, factors: null, kmh: null});
@@ -4186,7 +4187,16 @@ async function dayFlow(browser, scheme) {
         const box = await card.boundingBox();
         const ends = [await spotOf(page, [47.22, 12.7]), await spotOf(page, [47.2, 12.68])];
         check(ends.every(e => e.y > 60 && e.y < box.y && e.x > 0 && e.x < box.x + box.width), `the whole track is seen above the card (${JSON.stringify(ends)}, card at ${box.y})`);
+        const stops = page.getByTestId('day-stops'), line = stops.getByRole('button');
+        await line.getByText('Lift queues 10 min · huts 56 min · waiting for others 2 min').waitFor({timeout: 5000});
+        check((await line.boundingBox()).height >= 44, 'the line of stops is a whole touch target');
         await shot('shown-day');
+        await line.click();
+        await stops.getByText('Alpincenter').waitFor({timeout: 5000});
+        await page.waitForTimeout(500);
+        check((await stops.innerText()).replace(/\s+/g, ' ').includes('The longest 7 min'), 'it opens to each hut and the longest wait');
+        await shot('shown-day-stops');
+        await line.click();
         const sent = log.length;
         const [file] = await Promise.all([page.waitForEvent('download', {timeout: 15000}), card.getByRole('button', {name: 'Share picture', exact: true}).click()]);
         check(file.suggestedFilename() === 'siterkep-2025-02-13.png' && fs.statSync(await file.path()).size > 20000, `the picture of the day is saved (${file.suggestedFilename()})`);

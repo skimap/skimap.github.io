@@ -6,6 +6,8 @@ again (once a season is enough; needs go-pmtiles on the PATH and `pip install ma
 
     SKIMAP_OSM_DIR=DIR python -m tools.huts [--build YYYYMMDD]     # about 10 minutes and 500 MB of downloads
 
+The day server tells hut visits from a copy, day/huts.tsv.gz, which it writes too: commit both.
+
 A line is latitude, longitude, the kind (a letter of KINDS) and the name, which may be empty.
 
 huts.json, from south to north:
@@ -21,6 +23,7 @@ import argparse
 import gzip
 import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,6 +34,7 @@ from typing import NamedTuple
 from tools.tilemath import tile_lat, tile_lon, tile_of
 
 HUTS_FILE = Path(__file__).with_name('huts.tsv.gz')
+DAY_COPY = HUTS_FILE.parent.parent / 'day' / 'huts.tsv.gz'  # the same for the day server, which gets only day/
 ZOOM = 15          # the only zoom of the basemap with every place
 RUN_M = 120        # from the middle line of a run
 LIFT_END_M = 100   # only from a lift's ends: its middle passes over villages
@@ -191,6 +195,8 @@ def main(argv=None):
     near = beside_slopes((r['c'] for r in map(keep_run, features(RUNS_URL, osm)) if r),
                          (lf['c'] for lf in map(lift_line, features(LIFTS_URL, osm)) if lf and lf['areas']))
     save_huts(fetch_huts(near, args.build), args.out)
+    if args.out == HUTS_FILE:
+        shutil.copyfile(HUTS_FILE, DAY_COPY)
     huts = load_huts(args.out)
     print(f'{args.out}: {len(huts)} places, {args.out.stat().st_size / 1e3:.0f} kB; '
           + ', '.join(f'{k} {sum(h.kind == k for h in huts)}' for k in sorted(set(KINDS.values()))))

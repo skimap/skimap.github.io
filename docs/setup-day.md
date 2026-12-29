@@ -325,7 +325,7 @@ Then take the `location /day/` block out of the nginx file and run `sudo nginx -
 On the VM only, in `/var/lib/skimap-day` (mode 0700, readable by the `skimap` user and root):
 
 - the originals: a GPX file with each upload's whole route, heights and times, gzipped, under `originals/` with a random name. What else was in the visitor's file (a name, a note, a pulse) is not kept; at its start the server takes it out of files stored before 2026-12-27 too. They hold the real dates, clock times and positions, including the start and end of the day. They leave the VM only in the backup ([setup-backups.md](setup-backups.md));
-- accounts: a random id and the date the account was created (no name, no email);
+- accounts: a random id and the date the account was created, and a name if the person gave it one (no email);
 - uploads: the date each was added, the date of the ski day (from the file, or as the person corrected it; only their own account is told it), its season and its cleaned parts;
 - sessions, as hashes (the token itself is not stored);
 - the key of the iPhone shortcut, for each account that made one: its hash, the day it was made, its last use and how many days it added;

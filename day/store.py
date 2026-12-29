@@ -7,7 +7,8 @@ time-place keys, for the duplicate check) are kept only as HMACs with the server
 token only as its sha256. Staff actions on reports are logged with an integer time (the action log); the
 log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is a web push endpoint, which must be kept
 as it is to be used, and is dropped with its account: an owner's, for the owner notifications (`push_subs`), and that of
-anyone who asked to be told when their day is on the map (`day_push`). The ids of uploads wait
+anyone who asked to be told when their day is on the map (`day_push`). A name is kept only when the person gives
+their account one (day/people.py). The ids of uploads wait
 in `day_waiting`, without a time, until the map holds them and their person was told (`on_map`: the map holds it, nobody
 was told yet). What a push to such a device was about waits next to it for at most a day. Dates are
 YYYY-MM-DD in UTC; no clock time is stored apart from the integer expiry of sessions and challenges and the integer
@@ -37,6 +38,7 @@ from .fingerprint import fingerprint
 from .gpx import PLAIN_HEAD, GpxError, first_day, parse_gpx, plain_gpx
 from .names import NAMES_PER_ACCOUNT, NAMES_PER_IP, NamesMixin
 from .pacestore import PaceMixin
+from .people import PeopleMixin
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -85,7 +87,7 @@ TRACK_ACTIONS = ("hide", "restore", "accept", "official", "dismiss")
 
 SCHEMA = """
 create table if not exists accounts(
-  id text primary key, created text not null, google text unique);
+  id text primary key, created text not null, google text unique, name text);
 create table if not exists sessions(
   hash text primary key, account text not null, expires integer not null);
 create table if not exists add_keys(
@@ -182,7 +184,7 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
+class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin, PeopleMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
@@ -231,6 +233,9 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
                 self._db.execute("alter table uploads add column pace_key text")
                 self._db.execute("alter table uploads add column not_mine integer not null default 0")
                 self._db.execute("alter table accounts add column pace_off integer not null default 0")
+        if not any(r[1] == "name" for r in self._db.execute("pragma table_info(accounts)")):
+            with self._db:  # a database made before people could give their account a name
+                self._db.execute("alter table accounts add column name text")
         self._db.executescript(SUMMARY_TRIGGERS + PACE_TRIGGERS)
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
@@ -376,6 +381,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
             self._db.execute("update accounts set pace_off=max(pace_off, (select pace_off from accounts where id=?)) "
                              "where id=?", (gone, keep))
             self._drop_pace_when_off(keep)
+            self._db.execute("update accounts set name=coalesce(name, (select name from accounts where id=?)) where id=?",
+                             (gone, keep))
             self._trim_day_push(keep)
             self._db.execute("update or ignore reports set account=? where account=?", (keep, gone))
             self._db.execute("delete from reports where account=?", (gone,))
@@ -1076,7 +1083,8 @@ class DayStore(StudioMixin, TracksMixin, DecisionsMixin, NamesMixin, PaceMixin):
             item = index.get((kind, target))
             if item is None:
                 item = index[(kind, target)] = {"kind": kind, "target": target, "reasons": {},
-                                                "hidden": False, "official": False}
+                                                "hidden": False, "official": False,
+                                                "person": self._person_of(kind, target)}
                 if kind == "descent":
                     row = self._db.execute(
                         "select p.hidden, t.official from parts p left join tracks t on t.id='day-'||p.upload "

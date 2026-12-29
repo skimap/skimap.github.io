@@ -1,6 +1,7 @@
 // The owner's Recent changes: what the editor, the owner and visitors changed, newest first, with Undo.
 import {useEffect, useState} from 'react'
 import {useLang, type StringKey} from '../i18n'
+import {personLabel} from '../day/person'
 import {Button} from '../ui/Button'
 import {studioLog, undo, type LogEntry} from './api'
 
@@ -25,21 +26,22 @@ const has = (table: object, key: string) => Object.prototype.hasOwnProperty.call
 /** Kinds whose target says nothing a person would recognise. */
 const NO_TARGET = new Set(['bin', 'archive', 'account', 'passkey', 'google', 'build', 'area_name'])
 
-/** "{what happened} · {what it happened to}": a ski day by name, a slope section by its word, no target for the rest. */
+/** "{what happened} · {what it happened to}": a ski day by its skier, a slope section by its word, no target for the rest. */
 export function describeEntry(e: LogEntry, t: T): string {
   const action = has(ACTION_TEXT, e.action) ? t(ACTION_TEXT[e.action as keyof typeof ACTION_TEXT]) : e.action
   let target = ''
   if (NO_TARGET.has(e.kind) || e.target === '') target = ''
   else if (e.kind === 'segment' || e.kind === 'decision') target = t('reports.segment')
+  else if (e.person) target = personLabel(e.person, t) ?? ''
   else if (e.target.startsWith('day-')) target = t('studio.skiDay')
   else target = e.target
   return target ? `${action} · ${target}` : action
 }
 
-/** "{role} · …{last six characters of the account}" */
+/** "{role} · {name}", or the last six characters of the account without a name */
 export function whoLabel(e: LogEntry, t: T): string {
   const role = has(ROLE_TEXT, e.role) ? t(ROLE_TEXT[e.role]) : e.role
-  return `${role} · …${e.who}`
+  return `${role} · ${e.name ?? `…${e.who}`}`
 }
 
 export function undoProblem(code: string | undefined): StringKey {

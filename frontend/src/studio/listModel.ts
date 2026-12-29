@@ -1,5 +1,7 @@
 // The studio's file list, as pure logic: which rows a chip and a search keep, how they group by
 // season and day, how clicks change the selection and which rows are drawn for a scroll position.
+import type {StringKey} from '../i18n'
+import {personLabel} from '../day/person'
 import type {TrackRow} from './api'
 
 /** A listing row. `reported` is set by the caller from the resort's open reports; `km` is the track's length when known. */
@@ -19,8 +21,8 @@ const MATCH: Record<Filter, (r: Row) => boolean> = {
 }
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-/** What a search looks at: the file name (or the skier's name for a ski day) and the date. */
-const haystack = (r: Row) => plain([r.label ?? r.id, r.skier ?? '', r.date ?? ''].join('\n'))
+/** What a search looks at: the file name (or whose ski day it is) and the date. */
+const haystack = (r: Row) => plain([r.label ?? r.id, r.skier ?? '', r.person?.name ?? '', r.person?.id ?? '', r.date ?? ''].join('\n'))
 
 export function filterRows(rows: Row[], filter: Filter, query: string): Row[] {
   const q = plain(query.trim())
@@ -69,6 +71,9 @@ export interface Group { key: string; label: string | null; season: string | nul
 /** The time of day a ski day was added, "HH:MM", or '' when the row has none. */
 /** The last part of an archive file's path. */
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+/** What a file is called everywhere in the studio: an archive file by its name, a ski day by its skier. */
+export const trackName = (r: TrackRow, t: (k: StringKey) => string): string =>
+  r.source === 'archive' ? baseName(r.label ?? r.id) : personLabel(r.person, t) ?? r.skier ?? t('studio.skiDay')
 export const timeOf = (r: Row): string => /T(\d\d:\d\d)/.exec(r.added ?? '')?.[1] ?? ''
 const byTime = (a: Row, b: Row) => timeOf(a).localeCompare(timeOf(b)) || (a.label ?? a.id).localeCompare(b.label ?? b.id)
 

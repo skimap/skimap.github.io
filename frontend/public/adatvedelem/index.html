@@ -37,7 +37,7 @@
         <p>Kérdéssel vagy kéréssel ezen az e-mail-címen kereshet minket.</p>
         <h2>2. Mit tárolunk, és meddig</h2>
         <h3>Fiók</h3>
-        <p>Egy véletlen azonosító és a létrehozás napja. Nevet és e-mail-címet nem tárolunk.</p>
+        <p>Egy véletlen azonosító és a létrehozás napja, és ha a fiókjában megad egyet, a neve. E-mail-címet nem tárolunk. A nevet nem kell megadnia, és bármikor átírhatja vagy törölheti. Az alkalmazás ezt írja be Ön helyett, ha csoportban megosztja a helyét, és ezt látják az üzemeltetők és a szerkesztők a síelős napjainál.</p>
         <p class="keep"><strong>Meddig:</strong> amíg nem törli a fiókját.</p>
         <h3>Belépés</h3>
         <p>Hozzáférési kulcsnál a kulcs nyilvános fele és egy számláló. Google-belépésnél a Google-azonosítója, csak titkos kulccsal készült lenyomatként. A Google a belépéskor a nevét és az e-mail-címét is elküldi; ezeket nem olvassuk ki és nem tároljuk.</p>
@@ -58,7 +58,7 @@
         <p>A név, a síterep helye, a nap és az, hogy melyik fiókból jött. Azt, hogy ki javasolta, másnak nem mutatjuk.</p>
         <p class="keep"><strong>Meddig:</strong> amíg el nem döntjük, felkerül-e a térképre, vagy nem törli a fiókját. Az elutasított nevet töröljük; az elfogadott a térképen marad, a fiókja nélkül.</p>
         <h3>Az üzemeltetők naplója</h3>
-        <p>Az üzemeltetők és szerkesztők lépései a térképen, időponttal és véletlen fiókazonosítóval. Ide kerül az is, ha valaki két belépési módot vagy két fiókot összekapcsol. Ebből látjuk, ki mit változtatott a térképen.</p>
+        <p>Az üzemeltetők és szerkesztők lépései a térképen, időponttal és véletlen fiókazonosítóval; ha a fióknak van neve, az üzemeltetők és a szerkesztők azt is látják mellette. Ide kerül az is, ha valaki két belépési módot vagy két fiókot összekapcsol. Ebből látjuk, ki mit változtatott a térképen.</p>
         <p class="keep"><strong>Meddig:</strong> nincs lejárata.</p>
         <h3>Értesítés</h3>
         <p>Csak ha kéri: a böngészője értesítési címe, a fiókjához kötve, legfeljebb 5 készüléké. Hogy miről szólt egy értesítés, legfeljebb egy napig marad meg.</p>
@@ -77,7 +77,7 @@
         <p class="keep"><strong>Meddig:</strong> amíg nem törli a böngészőben a siterkep.hu adatait.</p>
         <h2>3. Mi látszik a térképen a síelős napjából</h2>
         <p>A térképre csak a lesiklások kerülnek, a szezonnal együtt: dátum, pontos idő, név és fiók nélkül. A nap első és utolsó 300 méterét levágjuk, hogy ne látsszon, honnan indult és hova ért haza. Kivétel, ha a nap egy sífelvonónál vagy pályán kezdődik vagy végződik (a felvonó állomásától legfeljebb 50, a pálya vonalától legfeljebb 25 méterre): azt a végét nem vágjuk le. Ha a szállása ilyen közel van a felvonóhoz vagy a pályához, a lesiklás odáig látszhat. Ez a korábban hozzáadott napokra is érvényes. A nálunk őrzött GPX-fájl nem kerül nyilvánosságra.</p>
-        <p>Az egy naphoz tartozó lesiklások összetartoznak: bárki láthatja, melyek származnak ugyanabból a síelős napból, de azt nem, hogy kié. A síelés dátumát nem tesszük közzé, csak az üzemeltetők és a szerkesztők látják, amikor a felvételeket átnézik; aki figyeli a térkép változásait, abból, hogy a nap mikor jelent meg, következtethet rá. A lesiklás hossza és tartama megmarad, ezért a sebessége kiszámítható.</p>
+        <p>Az egy naphoz tartozó lesiklások összetartoznak: bárki láthatja, melyek származnak ugyanabból a síelős napból, de azt nem, hogy kié. A síelés dátumát nem tesszük közzé, csak az üzemeltetők és a szerkesztők látják, amikor a felvételeket átnézik. Ők azt is látják, mely napok tartoznak ugyanahhoz a fiókhoz: a nap mellett a fiókban megadott név áll, vagy ha nincs, a fiók azonosítójának utolsó hat karaktere. Aki figyeli a térkép változásait, abból, hogy a nap mikor jelent meg, következtethet rá. A lesiklás hossza és tartama megmarad, ezért a sebessége kiszámítható.</p>
         <p>Ezek a térképfájlok bárki számára letölthetők, és a mentett térképekben más készülékére is eljutnak.</p>
         <p>Ha egy napot levesz a térképről, a szerverünk a lesiklásai véletlen azonosítójának lenyomatát teszi közzé, hogy a többi készülék is elrejtse őket. Ebből nem derül ki, kié volt.</p>
         <p><strong>Régebbi felvételek:</strong> a térkép olyan felvételekből is készül, amelyeket nem fiókon keresztül adtak hozzá, hanem a készítőik beleegyezésével kerültek ide. Ezek lesiklásainál a nyilvános térképfájlokban a felvétel fájlneve és dátuma is szerepelhet. Ezek a fájlok korábban a projekt nyilvános GitHub-tárolójában is ott voltak. Onnan 2026 decemberében kikerültek, de a tároló régi változataiban továbbra is megtalálhatók, némelyik dátummal, pulzussal vagy a készítője nevével. Ha a sajátját szeretné levetetni, írjon nekünk.</p>
@@ -99,8 +99,8 @@
         <p><strong>A GitHub gyorsítótára:</strong> a lesiklások titkosított másolataiban a törölt nap addig marad meg, amíg a GitHub a régi másolatokat ki nem törli.</p>
         <h2>6. Az Ön jogai</h2>
         <p><strong>Törlés és elrejtés:</strong> a síelős napjait és a fiókját bármikor maga törölheti az alkalmazásban. Egy napját törlés nélkül is leveheti a nyilvános térképről.</p>
-        <p><strong>Hozzáférés, másolat, helyesbítés, korlátozás, tiltakozás:</strong> írjon az <a href="mailto:info@siterkep.hu">info@siterkep.hu</a> címre. Mivel a fiókjához nem tartozik név vagy e-mail-cím, ehhez be kell bizonyítania, hogy az Öné, például belépve.</p>
-        <p><strong>Jogalap:</strong> a fióknál, a síelős napoknál, a saját tempónál, a helymegosztásnál és az értesítésnél az Ön által kért szolgáltatás teljesítése (GDPR 6. cikk (1) bekezdés b) pont). A visszaélések elleni korlátoknál, a hibajelzéseknél, a javasolt neveknél, az alkalmazás hibáinál, a látogatások számlálásánál, az üzemeltetők naplójánál, a biztonsági másolatoknál és az Ön leveleinél a jogos érdek (f) pont): hogy az oldal működjön, a térkép helyes legyen, és válaszolni tudjunk.</p>
+        <p><strong>Hozzáférés, másolat, helyesbítés, korlátozás, tiltakozás:</strong> írjon az <a href="mailto:info@siterkep.hu">info@siterkep.hu</a> címre. Mivel a fiókjához nem tartozik e-mail-cím, és a megadott nevet nem ellenőrizzük, ehhez be kell bizonyítania, hogy az Öné, például belépve.</p>
+        <p><strong>Jogalap:</strong> a fióknál, a síelős napoknál, a saját tempónál, a helymegosztásnál és az értesítésnél az Ön által kért szolgáltatás teljesítése (GDPR 6. cikk (1) bekezdés b) pont). A visszaélések elleni korlátoknál, annál, hogy az üzemeltetők és a szerkesztők látják, melyik fiókhoz tartozik egy nap, a hibajelzéseknél, a javasolt neveknél, az alkalmazás hibáinál, a látogatások számlálásánál, az üzemeltetők naplójánál, a biztonsági másolatoknál és az Ön leveleinél a jogos érdek (f) pont): hogy az oldal működjön, a térkép helyes legyen, és válaszolni tudjunk.</p>
         <h2>7. Ha e-mailt ír nekünk</h2>
         <p>A nevét, az e-mail-címét és az üzenetét csak a válaszhoz használjuk, és addig őrizzük, amíg az ügyhöz szükség van rájuk. Adatbázist nem építünk belőlük, és a címét nem adjuk át másnak marketingcélra.</p>
         <h2>8. Panasz</h2>
@@ -119,7 +119,7 @@
         <p>Write to this email address with questions and requests.</p>
         <h2>2. What we keep, and how long</h2>
         <h3>Account</h3>
-        <p>A random id and the day it was made. We store no name and no email address.</p>
+        <p>A random id and the day it was made, and your name if you type one in your account. We store no email address. The name is optional, and you can change or delete it at any time. The app fills it in for you when you share your position with a group, and the owners and editors see it on your ski days.</p>
         <p class="keep"><strong>How long:</strong> until you delete your account.</p>
         <h3>Sign-in</h3>
         <p>With a passkey: the public half of the key and a counter. With Google: your Google id, only as a hash made with a secret key. At sign-in Google also sends your name and email address; we do not read them out or keep them.</p>
@@ -140,7 +140,7 @@
         <p>The name, where the ski area is, the day, and the account it came from. We show nobody who suggested it.</p>
         <p class="keep"><strong>How long:</strong> until we decide whether it goes on the map, or you delete your account. A rejected name is deleted; an accepted one stays on the map, without your account.</p>
         <h3>Staff action log</h3>
-        <p>What the site’s owners and editors did on the map, with the time and a random account id. Linking two ways to sign in, or two accounts, is written here too. It tells us who changed what on the map.</p>
+        <p>What the site’s owners and editors did on the map, with the time and a random account id; the owners and editors see the account’s name beside it, if it has one. Linking two ways to sign in, or two accounts, is written here too. It tells us who changed what on the map.</p>
         <p class="keep"><strong>How long:</strong> it has no end date.</p>
         <h3>Notification</h3>
         <p>Only if you ask for it: your browser’s notification address, tied to your account, for at most 5 devices. What a notification was about is kept for at most a day.</p>
@@ -159,7 +159,7 @@
         <p class="keep"><strong>How long:</strong> until you clear siterkep.hu’s data in your browser.</p>
         <h2>3. What the map shows of your ski day</h2>
         <p>Only the ski runs go on the map, with the season: no date, no clock time, no name and no account. The first and last 300 m of the day are cut off, so that nobody sees where you set out from and came home to. The exception is a day that starts or ends at a ski lift or on a slope (at most 50 m from a station of the lift, or 25 m from the line of the slope): that end is not cut. If the place you stay at is that close to a lift or a slope, a run may be visible all the way to it. This also holds for days added earlier. The GPX file we keep is never published.</p>
-        <p>The runs of one day belong together: anyone can see which ones come from the same ski day, but not whose it is. We do not publish the date of the ski day, only the owners and editors see it when they check the recordings; somebody who follows the map’s changes may work it out from when the day appeared. The length and duration of a run are kept, so its speed can be worked out.</p>
+        <p>The runs of one day belong together: anyone can see which ones come from the same ski day, but not whose it is. We do not publish the date of the ski day, only the owners and editors see it when they check the recordings. They also see which days belong to the same account: beside a day stands the name given in the account or, without one, the last six characters of the account’s id. Somebody who follows the map’s changes may work it out from when the day appeared. The length and duration of a run are kept, so its speed can be worked out.</p>
         <p>Anyone can download these map files, and saved maps carry them to other people’s devices.</p>
         <p>When you take a day off the map, our server publishes hashes of its runs’ random ids, so that other devices hide them too. They do not tell whose it was.</p>
         <p><strong>Older recordings:</strong> the map is also made from recordings that were not added through an account, but came here with the agreement of the people who made them. For their runs, the public map files may also hold the recording’s file name and date. These files used to be in the project’s public GitHub repository too. They were taken out in December 2026, but its old versions still hold them, some with dates, a heart rate or the name of the person who made them. If you want yours taken down, write to us.</p>
@@ -181,8 +181,8 @@
         <p><strong>GitHub’s cache:</strong> a deleted day stays in the encrypted copies of the runs until GitHub removes the old copies.</p>
         <h2>6. Your rights</h2>
         <p><strong>Delete and hide:</strong> you can delete your ski days and your account yourself in the app at any time. You can also take a day off the public map without deleting it.</p>
-        <p><strong>See, get a copy, correct, restrict, object:</strong> write to <a href="mailto:info@siterkep.hu">info@siterkep.hu</a>. As your account has no name or email address, you will need to show that it is yours, for example by signing in.</p>
-        <p><strong>Legal basis:</strong> for the account, ski days, your own speed, sharing a position and notifications, performing the service you asked for (GDPR Article 6(1)(b)). For the limits against abuse, reports, suggested names, mistakes in the app, counting visits, the staff action log, backups and your emails, legitimate interest (point (f)): that the site works, the map is right and we can answer you.</p>
+        <p><strong>See, get a copy, correct, restrict, object:</strong> write to <a href="mailto:info@siterkep.hu">info@siterkep.hu</a>. As your account has no email address and we do not check the name in it, you will need to show that it is yours, for example by signing in.</p>
+        <p><strong>Legal basis:</strong> for the account, ski days, your own speed, sharing a position and notifications, performing the service you asked for (GDPR Article 6(1)(b)). For the limits against abuse, showing the owners and editors which account a day belongs to, reports, suggested names, mistakes in the app, counting visits, the staff action log, backups and your emails, legitimate interest (point (f)): that the site works, the map is right and we can answer you.</p>
         <h2>7. If you write us an email</h2>
         <p>We use your name, email address and message only to answer, and keep them as long as the matter needs. We build no database from them, and do not pass your address on for marketing.</p>
         <h2>8. Complaints</h2>

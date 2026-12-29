@@ -1,6 +1,7 @@
 // The studio's calls to the day server (day/studio.py, day/tracks.py, day/decisions.py). The JSON
 // shapes mirror the server's rows exactly. A resort name goes in the query, never in the path.
 import type {Polygon, MultiPolygon} from 'geojson'
+import type {Person} from '../day/person'
 import {dayRequest, type DayResult, type ReportedItem} from '../day/client'
 
 export type Role = 'owner' | 'editor'
@@ -15,6 +16,8 @@ export interface TrackRow {
   label: string | null
   resort: string | null
   skier: string | null
+  /** whose ski day it is; null for an archive file, missing from an older server */
+  person?: Person | null
   date: string | null
   state: TrackState
   /** a person approved it */
@@ -78,6 +81,10 @@ export interface LogEntry {
   role: Role | 'visitor'
   /** the last six characters of the account id */
   who: string
+  /** the name of who did it, if they gave one; an older server does not say */
+  name?: string | null
+  /** whose ski day it was done to; null for anything else */
+  person?: Person | null
   action: string
   kind: string
   target: string

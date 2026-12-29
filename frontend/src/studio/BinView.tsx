@@ -44,7 +44,7 @@ export function BinListView({tracks, role, confirming, busy, problem, t: tProp, 
   const code = langProp ?? lang.lang
   return (
     <div className="mx-auto w-full max-w-2xl p-4">
-      <h1 className="m-0 mb-3 text-title text-ink">{t('studio.binTitle')}</h1>
+      <h1 className="m-0 mb-3 text-title font-bold text-ink">{t('studio.binTitle')}</h1>
       {problem && <p role="alert" className="m-0 mb-2 text-subhead text-danger">{t(problem)}</p>}
       {tracks.length === 0 && <p className="m-0 text-body text-ink-2">{t('studio.binEmpty')}</p>}
       <ul className="m-0 list-none p-0">

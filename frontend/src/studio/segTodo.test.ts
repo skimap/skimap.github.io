@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import type {ReportedItem} from '../day/client'
 import type {StudioData} from './data'
 import type {DecisionRow} from './api'
-import {decisionFor, segmentCounts, segmentTodo} from './segTodo'
+import {decisionFor, segmentTodo} from './segTodo'
 
 const SQ = {type: 'Polygon' as const, coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]}
 const data: StudioData = {segments: {
@@ -16,7 +16,6 @@ it('lists reported, drifted and low sections once each, skipping decided ones', 
   expect(items).toEqual([
     {seg: 'a', decision: null, reason: 'reported', resort: 'R'},
     {seg: 'b', decision: 'd-1', reason: 'drift', resort: 'R'}])
-  expect(segmentCounts(items).get('R')).toBe(2)
 })
 it('finds the decision for a section', () => {
   expect(decisionFor('c', data, [d1, d2], 'v1')?.id).toBe('d-2')

@@ -107,6 +107,17 @@ export function within(p: Padding, width: number, height: number, least = 80): P
   return {left: p.left * x, right: p.right * x, top: p.top * y, bottom: p.bottom * y}
 }
 
+/** A map of the studio. Its credits are at the top, as the card or the sheet lies over the bottom. */
+export function newStudioMap(container: HTMLElement, style: StyleSpecification): maplibregl.Map {
+  const map = new maplibregl.Map({container, style, center: [16.01, 47.85], zoom: 5, maxZoom: 18, dragRotate: false, pitchWithRotate: false, attributionControl: false})
+  map.addControl(new maplibregl.AttributionControl({compact: true}), 'top-right')
+  startCollapsed(map.getContainer(), close => {
+    for (const ev of ['dragstart', 'click'] as const) map.on(ev, close)
+    return () => { for (const ev of ['dragstart', 'click'] as const) map.off(ev, close) }
+  })
+  return map
+}
+
 export default function StudioMap(props: Props) {
   const container = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
@@ -125,17 +136,7 @@ export default function StudioMap(props: Props) {
 
   useEffect(() => {
     const p = latest.current
-    const map = new maplibregl.Map({
-      container: container.current!, style: studioStyle(p.manifest, p.lang, p.hiddenDescents, dataOf(p), p.hiddenSegments),
-      center: [16.01, 47.85], zoom: 5, maxZoom: 18, dragRotate: false, pitchWithRotate: false,
-      attributionControl: false,
-    })
-    // At the top: the card lies over the bottom of the map.
-    map.addControl(new maplibregl.AttributionControl({compact: true}), 'top-right')
-    startCollapsed(map.getContainer(), close => {
-      for (const ev of ['dragstart', 'click'] as const) map.on(ev, close)
-      return () => { for (const ev of ['dragstart', 'click'] as const) map.off(ev, close) }
-    })
+    const map = newStudioMap(container.current!, studioStyle(p.manifest, p.lang, p.hiddenDescents, dataOf(p), p.hiddenSegments))
     for (const type of ['dragstart', 'zoomstart'] as const) map.on(type, e => { if (e.originalEvent) moved.current = true })
     mapRef.current = map
     applied.current = [p.manifest, p.lang]

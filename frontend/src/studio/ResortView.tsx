@@ -48,6 +48,8 @@ interface Props {
   segItems: SegTodoItem[]
   builtIso: string
   resort: string | null
+  /** open the first thing to do at once (the Start button of the first page) */
+  start?: boolean
   /** every open report (the section's reasons come from here) */
   reports: StudioReport[]
   /** every resort name, for the details form */
@@ -99,7 +101,7 @@ const logOf = (data: unknown): number | undefined => {
 const NO_JUMPS: {from: number; to: number}[] = []
 const NO_DRAFT: Draft = {start: 0, end: 0, cutFrom: 0, cutTo: 0}
 
-export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, resortNames, towns, reports, onDecisions, onChanged, onBack}: Props) {
+export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, start, resortNames, towns, reports, onDecisions, onChanged, onBack}: Props) {
   const {t, lang} = useLang()
   const [loaded, setLoaded] = useState<ResortData | 'failed' | null>(null)
   const [stats, setStats] = useState<DescentStats[] | null>(null)
@@ -161,18 +163,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }, [manifest])
 
   const pending = rows ? rows.filter(r => isPending(r, builtIso)).length : 0
-
-  // The map opens on everything of the resort; a reload after a change leaves the view where it is.
-  const opened = useRef(false)
-  useEffect(() => {
-    if (!rows || opened.current) return
-    opened.current = true
-    setFit(boundsOf(rows, segItems.filter(i => i.resort === resort).flatMap(i => {
-      const s = i.seg !== null ? data.segments[i.seg]?.shape : decisions.find(d => d.id === i.decision)?.shape
-      return s ? [s] : []
-    })))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows])
 
   // The unpublished lines: points of the pending rows that need drawing, kept by row and change time.
   // Nothing is fetched while the stats load; if they fail, only edited rows can be told from the published map.
@@ -353,6 +343,25 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     onList(new Set(), null)
     show(item.seg !== null ? data.segments[item.seg]?.shape ?? null : decisions.find(d => d.id === item.decision)?.shape ?? null, item.seg)
   }
+  // The map opens on everything of the resort; a reload after a change leaves the view where it is.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (!rows || opened.current) return
+    opened.current = true
+    setFit(boundsOf(rows, segItems.filter(i => i.resort === resort).flatMap(i => {
+      const s = i.seg !== null ? data.segments[i.seg]?.shape : decisions.find(d => d.id === i.decision)?.shape
+      return s ? [s] : []
+    })))
+    // The list opens on what there is to do: new files, else reported ones, else all of them.
+    const to = (['new', 'reported'] as const).find(f => filterRows(listRows, f, '').length > 0) ?? 'all'
+    setFilter(to)
+    if (!start) return
+    const section = to === 'all' ? sectionItems.find(i => i.reason === 'reported' && i.seg !== null) : undefined
+    const id = visibleOrder(flatten(groupRows(filterRows(listRows, to, ''))))[0]
+    if (section) { setTab('sections'); openSection(section) } else if (id !== undefined && to !== 'all') onList(new Set([id]), id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows])
+
   const order = useMemo(() => visibleOrder(flatten(groupRows(filterRows(listRows, filter, query)))), [listRows, filter, query])
   /** J and K, and the card's arrows: the next or previous file in the order of the list. */
   const step = (by: 1 | -1) => {

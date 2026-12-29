@@ -44,10 +44,11 @@ beforeEach(() => {
 })
 afterEach(() => { published.current = {}; cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
-async function open() {
+async function open(p: {start?: boolean; reports?: object[]} = {}) {
+  if (p.reports) api.studioResort.mockImplementation(async () => ({ok: true, data: {tracks, reports: p.reports}}))
   const manifest = {version: 'v1', built: '2026-01-01T00:00:00Z', descents: 'd'} as any
   render(<LangProvider><ResortView token="t" manifest={manifest} data={{segments: sections, decisions: {}, exported: null}} decisions={[]} segItems={waiting}
-    builtIso="2026-01-01T00:00:00Z" resort="R" resortNames={['R']} towns={{} as any} reports={[]} onDecisions={() => {}} onChanged={() => {}} onBack={() => {}}/></LangProvider>)
+    builtIso="2026-01-01T00:00:00Z" resort="R" resortNames={['R']} towns={{} as any} reports={[]} start={p.start} onDecisions={() => {}} onChanged={() => {}} onBack={() => {}}/></LangProvider>)
   await screen.findAllByRole('option')
 }
 const pick = async (name: string) => {
@@ -136,4 +137,24 @@ it('sections are in the order of their names, 2 before 10', async () => {
   await open(); await key('s')
   await waitFor(() => expect(screen.getAllByRole('listitem').map(li => li.textContent)[0]).toMatch(/2/))
   expect(screen.getAllByRole('listitem')[1].textContent).toMatch(/10/)
+})
+it('Start opens the first file at once; without it the list waits', async () => {
+  await open({start: true}); await waitFor(() => expect(heading()).toBe('a.gpx'))
+  await key('Escape'); expect(heading()).toBeUndefined()
+})
+it('opens on the reported files when nothing is new, and on all when nothing waits', async () => {
+  tracks = [row('a', {checked: true}), row('b', {checked: true})]
+  await open({reports: [{kind: 'track', target: 'b', track: 'b', reasons: {}, hidden: false}]})
+  expect(screen.getAllByRole('option')).toHaveLength(1); expect(screen.getByRole('option', {name: /b.gpx/})).toBeTruthy()
+  cleanup()
+  await open({reports: []}); expect(screen.getAllByRole('option')).toHaveLength(2)
+})
+it('Start with only a reported slope section opens that section', async () => {
+  tracks = [row('a', {checked: true})]
+  waiting[1] = {...waiting[1], reason: 'reported'}
+  try {
+    vi.stubGlobal('navigator', {language: 'en'})
+    await open({start: true}).catch(() => {})
+    await waitFor(() => expect(heading()).toBeTruthy()); expect(mapProps.current.pick).toBe(false)
+  } finally { waiting[1] = {...waiting[1], reason: 'low'} }
 })

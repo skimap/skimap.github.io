@@ -39,7 +39,7 @@ interface ButtonProps {
 }
 export function DockButton({text, label, icon, chip, kind = 'soft', small, disabled, expanded, className = '', onClick}: ButtonProps) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-expanded={expanded}
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-expanded={expanded} aria-keyshortcuts={chip}
       className={`flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-btn border-0 ${text ? 'px-3.5' : 'px-3'} text-callout font-semibold active:opacity-70 disabled:opacity-40 md:text-subhead ${small ? 'min-h-[44px] md:min-h-[36px]' : 'min-h-[48px] md:min-h-[44px]'} ${expanded ? 'bg-accent-tint text-ink' : KIND[kind]} ${RING} ${className}`}>
       {icon}
       {text && <span>{text}</span>}
@@ -48,7 +48,7 @@ export function DockButton({text, label, icon, chip, kind = 'soft', small, disab
   )
 }
 const Chip = ({children, onColour}: {children: ReactNode; onColour?: boolean}) => (
-  <kbd className={`hidden min-w-[18px] rounded px-1 text-center font-sans text-caption font-semibold md:inline-block ${onColour ? 'bg-[color-mix(in_srgb,var(--on-accent)_24%,transparent)]' : 'bg-[color-mix(in_srgb,var(--ink)_9%,transparent)]'}`}>{children}</kbd>
+  <kbd aria-hidden="true" className={`hidden min-w-[18px] rounded px-1 text-center font-sans text-caption font-semibold md:inline-block ${onColour ? 'bg-[color-mix(in_srgb,var(--on-accent)_24%,transparent)]' : 'bg-[color-mix(in_srgb,var(--ink)_9%,transparent)]'}`}>{children}</kbd>
 )
 
 /** One line of the phone's "More" list. */
@@ -92,7 +92,7 @@ export function Notice({text, problem, busy, onUndo, onClose}: {text: string; pr
         <button type="button" disabled={busy} onClick={onUndo}
           className={`flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-btn border-0 bg-transparent px-2.5 text-subhead font-bold text-[#8cc3ff] active:opacity-70 disabled:opacity-40 ${RING}`}>
           {t('studio.act.undo')}
-          <kbd className="hidden rounded bg-[color-mix(in_srgb,var(--on-live)_18%,transparent)] px-1 font-sans text-caption font-semibold md:inline-block">Z</kbd>
+          <kbd aria-hidden="true" className="hidden rounded bg-[color-mix(in_srgb,var(--on-live)_18%,transparent)] px-1 font-sans text-caption font-semibold md:inline-block">Z</kbd>
         </button>
       )}
       <button type="button" onClick={onClose} aria-label={t('studio.card.close')} className={`grid h-11 w-9 shrink-0 place-items-center rounded-btn border-0 bg-transparent text-on-live-2 active:opacity-70 ${RING}`}><CloseIcon size={18}/></button>

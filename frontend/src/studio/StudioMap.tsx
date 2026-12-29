@@ -215,11 +215,11 @@ export default function StudioMap(props: Props) {
   useEffect(() => {
     moved.current = false
     fitTo(0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [props.fit])
   useEffect(() => {
     if (!moved.current) fitTo(250)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [props.refit])
   const fitTo = (duration: number) => {
     const map = mapRef.current, {fit, padding} = latest.current

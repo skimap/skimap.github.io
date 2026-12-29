@@ -43,7 +43,7 @@ import LinkSheet from './LinkSheet'
 import type {RoutePlaceActions} from './RouteHereButton'
 import RouteSheet, {liftsStopped, type AddPlace, type PlannedRoute, type RouteInitial, type Which} from './RouteSheet'
 import FollowLayer from './FollowLayer'
-import RouteBar from './RouteBar'
+import RouteBar, {ROUTE_BAR_PX, RouteBarFace} from './RouteBar'
 import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
@@ -931,7 +931,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
                                            following={following} onGo={go} fix={fix} add={add} onSay={showToast} wayTap={wayTap} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
-                                           wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace} status={reports}/>}
+                                           wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}
+                                           bar={planned && !following ? {face: <RouteBarFace route={planned.route}/>, height: ROUTE_BAR_PX, bottom: BOTTOM_BAR + 8 + (sunPanelShown ? panelHeight : 0)} : undefined} status={reports}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
                                        stopNames={planned?.stops} onReroute={(at, passed) => setFix({at, passed})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
                                        onProgress={p => { progress.current = p; }} pace={pace}/>}

@@ -38,21 +38,29 @@ interface BottomSheetProps {
     onBack?: () => void;
     /** Which page shows. One reached with an arrow starts at its top; the one it leads back to is where it was left. */
     page?: string;
+    /** Phones: closed, it turns into the bar that comes for it (useBarMotion), and opens out of it. */
+    folds?: boolean;
+    /** What that bar will look like and its place (px above the bottom), when the finger may pull the sheet into it. */
+    bar?: {face: ReactNode; height: number; bottom: number};
     children?: ReactNode;
 }
+
+/** The phone's own strip at the bottom of the screen, in px. */
+const safeBottom = () => typeof window === 'undefined' ? 0 : parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom')) || 0;
 
 /** Seen on its way out, but neither read nor used. */
 const hushed = {inert: '', 'aria-hidden': true} as HTMLAttributes<HTMLElement>;
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
-export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', small, shrink, footer, lift, memory, onBox, onBack, page, children}: BottomSheetProps) {
+export default function BottomSheet({open, onClose, title, subtitle, kind = 'info', cancelLabel, size = 'card', small, shrink, footer, lift, memory, onBox, onBack, page, folds = false, bar, children}: BottomSheetProps) {
     const {t} = useLang();
     const sheet = useRef<HTMLElement>(null);
     const line = useRef<HTMLDivElement>(null);
     const rest = useRef<HTMLDivElement>(null);
     const foot = useRef<HTMLDivElement>(null);
     const body = useRef<HTMLDivElement>(null);
+    const dark = useRef<HTMLDivElement>(null);
     const titleEl = useRef<HTMLHeadingElement>(null);
     const hasSmall = small !== undefined;
     const shrunk = useRef(shrink);
@@ -62,7 +70,8 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     const full = size === 'full';
     const lifted = lift !== undefined;
     const setBoth = useCallback((d: Detent) => { setDetent(d); remember(memory, {detent: d}); }, [memory]);
-    const {moving, go, still} = useSheetMotion({open, onClose, sheet, line, rest, body, footer: foot, detent, setDetent: setBoth, resizable, full, lifted, onBox});
+    const {moving, go, still} = useSheetMotion({open, onClose, sheet, line, rest, body, footer: foot, detent, setDetent: setBoth, resizable, full, lifted, onBox,
+        folds, dark, bar: bar && {height: bar.height, bottom: bar.bottom + safeBottom(), side: 8}});
     // While rendering, so that the sheet comes up at its size.
     const [was, setWas] = useState(open);
     if (was !== open) {
@@ -208,6 +217,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             </div>
             {footer && <div ref={foot} className={`shrink-0 relative z-[1] -mx-4 px-4 bg-surface ${pad}`}><div className="pt-3 border-t border-separator">{footer}</div></div>}
             </div>}
+            {bar && moving && <div ref={dark} {...hushed} data-dark="" className="sheet-dark sm:hidden"><div data-face="">{bar.face}</div></div>}
         </section>
     );
 }

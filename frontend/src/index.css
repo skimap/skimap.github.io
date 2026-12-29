@@ -15,6 +15,7 @@
     --separator: #dfe4ec;
     --field-border: #7d899c;
     --accent: #1d73d8;
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
     --accent-text: #0062ce;
     --accent-tint: rgba(29, 115, 216, .12);
     --danger: #b3261e;
@@ -72,6 +73,9 @@ body {
     }
 }
 /* The picture of a closed sheet on its way out (ui/sheetStage.ts). */
+/* Over a sheet that turns into its black bar (ui/fold.ts). */
+.sheet-dark { position: absolute; inset: 0; z-index: 3; background: var(--live); opacity: 0; pointer-events: none; }
+.sheet-dark > [data-face] { position: absolute; top: 0; left: 8px; right: 8px; opacity: 0; }
 .sheet-left { pointer-events: none; }
 .sheet-left * { animation: none !important; transition: none !important; }
 

@@ -44,9 +44,3 @@ export function segmentTodo(data: StudioData, decisions: DecisionRow[], reports:
   return [...items.values()].sort((a, b) =>
     ORDER[a.reason] - ORDER[b.reason] || (a.seg ?? '').localeCompare(b.seg ?? ''))
 }
-
-export function segmentCounts(items: SegTodoItem[]): Map<string | null, number> {
-  const out = new Map<string | null, number>()
-  for (const i of items) out.set(i.resort, (out.get(i.resort) ?? 0) + 1)
-  return out
-}

@@ -339,3 +339,15 @@ export const SignOutIcon = ({ size = 22 }: P) => (
         <path d="m15 8 4 4-4 4M19 12H9" />
     </Svg>
 );
+/** A list with ticks: what there is to do. */
+export const TodoIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10" />
+    </Svg>
+);
+/** A clock turning back. */
+export const HistoryIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M4 5v4.5h4.5M4.5 9.5A8.5 8.5 0 1 1 3.5 13M12 8v4.5l3 2" />
+    </Svg>
+);

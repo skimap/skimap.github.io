@@ -30,3 +30,10 @@
 - Ticking files opens the card for several files; a plain click opens the file. On a phone the list stays while files are ticked.
 - "Újra látszik" on a hidden file: `accept` for a ski day; the server has no such action for an archive file, so there it is `official` and, unless it was official, `unofficial` after it, undone together.
 - App only, the server does not change.
+
+**Details for step 2**
+
+- The first page has the same shape as a resort: the map, a panel on the left or a sheet from the bottom, and the tabs "Teendők", "Előzmények" and "Lomtár". The map shows the number of things to do at each resort.
+- What counts as something to do: new files, files not on the map, and reports, those of slope sections too. Uncertain sections do not count, as nearly every resort has them.
+- "Kezdés" opens the first resort and its first file. A resort opens on its new files, else on the reported ones, else on all.
+- "Előzmények" only gathers the map's version and the recent changes here; step 4 gives it its look. An editor sees the map's version there, as before on the first page.

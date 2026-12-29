@@ -1,5 +1,5 @@
-// The studio: a laptop-first page for reviewing ski tracks and slope sections. This file holds the
-// sign-in gate, loading and the header; the map and editing panes arrive with later tasks.
+// The studio: a page for reviewing ski tracks and slope sections, on a laptop and on a phone. This file holds the
+// sign-in gate, loading, and which view is open.
 import {useCallback, useEffect, useMemo, useState} from 'react'
 import {getToken, passkeyLogin, passkeyRegister, setToken, type AuthResult} from '../day/auth'
 import {logout, me, type ReportedItem} from '../day/client'
@@ -12,13 +12,14 @@ import {PasskeyIcon} from '../ui/icons'
 import {studioDecisions, studioReports, studioResorts, type DecisionRow, type ResortCount, type Role} from './api'
 import {builtIsoOf, loadStudioData, type StudioData} from './data'
 import {parseStudioHash, studioHash, type StudioRoute} from './hash'
-import {ResortListView, resortRows} from './ResortList'
+import {HomeView} from './HomeView'
+import {placesOf, ResortListView, resortRows} from './ResortList'
 import BinView from './BinView'
 import ChangesView from './ChangesView'
 import MapBuild from './MapBuild'
 import ResortView from './ResortView'
 import {loadTownSources, resortTowns} from './resortTowns'
-import {segmentCounts, segmentTodo} from './segTodo'
+import {segmentTodo} from './segTodo'
 
 export type GateState = 'signed_out' | 'not_staff' | 'failed'
 type Problem = ReturnType<typeof signInProblem>
@@ -26,7 +27,6 @@ type Problem = ReturnType<typeof signInProblem>
 const PROBLEM_TEXT = {
   unsupported: 'day.signIn.unsupported', offline: 'day.signIn.offline', failed: 'day.signIn.failed', noKey: 'day.signIn.noKey', notVerified: 'day.signIn.notVerified',
 } as const
-const ROLE_TEXT = {owner: 'studio.role.owner', editor: 'studio.role.editor'} as const
 
 interface GateProps {
   state: GateState
@@ -134,7 +134,6 @@ export async function endSession(token: string): Promise<void> {
 }
 
 export default function StudioApp() {
-  const {t} = useLang()
   const [token, setLocal] = useState<string | null>(getToken)
   const [session, setSession] = useState<Session>(() => token ? {phase: 'checking'} : {phase: 'signed_out'})
   const [attempt, setAttempt] = useState(0)
@@ -142,13 +141,10 @@ export default function StudioApp() {
   const [busy, setBusy] = useState(false)
   const [offerCreate, setOfferCreate] = useState(false)
   const [query, setQuery] = useState('')
+  /** the resort that was opened with Start */
+  const [started, setStarted] = useState<{resort: string | null} | null>(null)
   const [undoSentFor, setUndoSentFor] = useState<string | null>(null)
   const [route, go] = useHashRoute()
-
-  // The owner's list of changes is not for the editor: a pasted #changes link sends them to the list.
-  useEffect(() => {
-    if (session.phase === 'ready' && session.role !== 'owner' && route.view === 'changes') go({view: 'list'})
-  }, [session, route, go])
 
   useEffect(() => {
     if (!token) { setSession({phase: 'signed_out'}); return }
@@ -194,7 +190,7 @@ export default function StudioApp() {
     const builtIso = builtIsoOf(manifest, data)
     return {builtIso, items: segmentTodo(data, decisions, reports, builtIso, manifest.version, manifest.segments)}
   }, [ready])
-  const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, segmentCounts(todo.items)) : [], [ready, todo])
+  const rows = useMemo(() => ready && todo ? resortRows(ready.loaded.resorts, todo.items) : [], [ready, todo])
 
   const resortNames = useMemo(() => ready ? ready.loaded.resorts.flatMap(r => r.resort ? [r.resort] : []) : [], [ready])
   // The towns come after the studio is up: they only add to what the search finds.
@@ -207,6 +203,7 @@ export default function StudioApp() {
     return () => { live = false }
   }, [manifest])
   const towns = useMemo(() => resortTowns(rows.flatMap(r => r.resort ? [r.resort] : []), townSources?.centres ?? [], townSources?.areas ?? []), [rows, townSources])
+  const places = useMemo(() => placesOf(rows.flatMap(r => r.resort ? [r.resort] : []), townSources?.centres ?? [], townSources?.areas ?? []), [rows, townSources])
   /** After a change in a resort: the counts and the report list come from the server again. */
   const refreshCounts = async () => {
     if (!token) return
@@ -226,34 +223,30 @@ export default function StudioApp() {
     return <GateView state="failed" accountId="" problem={null} busy={false} onSignIn={() => setAttempt(n => n + 1)} onCreate={() => {}}/>
   }
 
+  const {loaded, role} = session
+  const open = (resort: string | null, start: boolean) => { setStarted(start ? {resort} : null); go({view: 'resort', resort}) }
   return (
     <div className="flex h-dvh flex-col bg-surface text-ink">
-      {/* An open resort has the whole window; its list leads back here. */}
-      {route.view !== 'resort' && <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-separator px-4 py-2">
-        <button type="button" onClick={() => go({view: 'list'})} className="min-h-[44px] text-title font-semibold text-ink">{t('studio.title')}</button>
-        <span className="text-subhead text-ink-2">{t(ROLE_TEXT[session.role])}</span>
-        <nav className="ml-auto flex flex-wrap items-center gap-2">
-          {session.role === 'owner' && <Button variant="plain" small onClick={() => go({view: 'changes'})}>{t('studio.changes')}</Button>}
-          <Button variant="plain" small onClick={() => go({view: 'bin'})}>{t('studio.binTitle')}</Button>
-          <Button variant="plain" small onClick={() => void signOut()}>{t('day.signOut')}</Button>
-        </nav>
-      </header>}
-      <main className={`flex min-h-0 flex-1 flex-col ${route.view === 'resort' ? 'overflow-hidden' : 'overflow-auto md:flex-row'}`}>
-        {route.view === 'list' && (
-          <div className="min-w-0 flex-1">
-            <MapBuild token={token!} manifest={session.loaded.manifest} sentFor={undoSentFor} onSent={setUndoSentFor}/>
-            <ResortListView rows={rows} towns={towns} query={query} onQuery={setQuery} onOpen={resort => go({view: 'resort', resort})}/>
-          </div>
-        )}
-        {route.view === 'resort' && todo && (
-          <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={session.loaded.manifest} data={session.loaded.data} decisions={session.loaded.decisions}
-            segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} resortNames={resortNames} towns={towns} reports={session.loaded.reports}
-            onDecisions={decisions => setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, decisions}} : s)}
-            onChanged={() => void refreshCounts()} onBack={() => go({view: 'list'})}/>
-        )}
-        {route.view === 'changes' && session.role === 'owner' && <ChangesView token={token!} onChanged={() => void refreshCounts()}/>}
-        {route.view === 'bin' && <BinView token={token!} role={session.role} onChanged={() => void refreshCounts()}/>}
-      </main>
+      {route.view === 'resort' ? todo && (
+        <ResortView key={route.resort ?? '\u0000unknown'} token={token!} manifest={loaded.manifest} data={loaded.data} decisions={loaded.decisions}
+          segItems={todo.items} builtIso={todo.builtIso} resort={route.resort} start={started !== null && started.resort === route.resort}
+          resortNames={resortNames} towns={towns} reports={loaded.reports}
+          onDecisions={decisions => setSession(s => s.phase === 'ready' ? {...s, loaded: {...s.loaded, decisions}} : s)}
+          onChanged={() => void refreshCounts()} onBack={() => { setStarted(null); go({view: 'list'}) }}/>
+      ) : (
+        <HomeView manifest={loaded.manifest} role={role} view={route.view} rows={rows} places={places} tall={route.view === 'list' && query !== ''}
+          onView={view => go({view})} onOpen={resort => open(resort, false)} onSignOut={() => void signOut()}>
+          {route.view === 'list' && <ResortListView rows={rows} towns={towns} query={query} onQuery={setQuery} onOpen={resort => open(resort, false)} onStart={resort => open(resort, true)}/>}
+          {route.view === 'changes' && (
+            <>
+              <MapBuild token={token!} manifest={loaded.manifest} sentFor={undoSentFor} onSent={setUndoSentFor}/>
+              {/* The list of changes is the owner's. */}
+              {role === 'owner' && <ChangesView token={token!} onChanged={() => void refreshCounts()}/>}
+            </>
+          )}
+          {route.view === 'bin' && <BinView token={token!} role={role} onChanged={() => void refreshCounts()}/>}
+        </HomeView>
+      )}
     </div>
   )
 }

@@ -7,6 +7,10 @@ export function textScaleFrom(px: number): number {
     return Math.min(2, Math.max(1, px / BASE_PX));
 }
 
+/** The scale in use, for sizes that are computed in script. */
+export const currentTextScale = (): number =>
+    typeof document === 'undefined' ? 1 : parseFloat(document.documentElement.style.getPropertyValue('--ts')) || 1;
+
 /** Set --ts on the root from a hidden probe styled `font: -apple-system-body`; re-read when the page becomes visible. */
 export function installTextScale(doc: Document): () => void {
     const probe = doc.createElement('div');

@@ -1,62 +1,74 @@
-// The resort's files: filter chips with counts, a search box, season and day groups, and 32 px rows
-// that only exist for what is on screen. Click selects, shift-click ranges, ctrl/cmd-click toggles.
+// The files of a resort: three chips with counts, a search, the waiting files in two groups (what needs a look, and what
+// has nothing wrong, with one button to approve it all) or the others by day. Only the rows on screen exist.
+// Click opens, the box ticks, shift-click ranges, ctrl/cmd-click adds.
 import {useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
-import {format, useLang, type StringKey} from '../i18n'
-import {decimal} from '../ui/num'
+import {useLang, type StringKey} from '../i18n'
 import {formatDate} from '../map/descents'
+import {fieldClass} from '../ui/field'
+import {CheckIcon, HideIcon, StarIcon} from '../ui/icons'
+import {decimal} from '../ui/num'
+import {currentTextScale} from '../ui/textScale'
+import {DockButton} from './dock'
 import {
-  clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, trackName, visibleOrder, windowRows,
-  type Filter, type Item, type Row,
+  cleanRows, clickSelect, filterCounts, filterRows, flatten, groupFiles, isTypingTarget, moveSelection, needsLook, offsetsOf, selectAllFiltered, selectRange, shortDate,
+  timeOf, trackName, visibleOrder, waits, windowRows, FILTERS, type Filter, type Group, type Item, type Row,
 } from './listModel'
 
 export interface TrackListProps {
   rows: Row[]
   filter: Filter
   query: string
+  /** the ticked files */
   selected: ReadonlySet<string>
-  /** the row the panel shows, and where a shift-click starts */
+  /** files that stay in the list although a change took them out of the chip */
+  keep?: ReadonlySet<string>
+  /** the row the card shows, and where a shift-click starts */
   current: string | null
+  wide: boolean
+  busy: boolean
   onFilter: (f: Filter) => void
   onQuery: (q: string) => void
   /** `several`: files are being ticked, rather than one opened */
   onSelect: (ids: Set<string>, current: string | null, several: boolean) => void
+  onApproveAll: (ids: string[]) => void
+  /** back to the first page, once nothing is left to do here */
+  onBack: () => void
 }
 
-const FILTER_KEY = {
-  new: 'studio.list.filter.new', reported: 'studio.list.filter.reported', warnings: 'studio.list.filter.warnings',
-  approved: 'studio.list.filter.approved', official: 'studio.list.filter.official', all: 'studio.list.filter.all',
-} as const satisfies Record<Filter, StringKey>
-const WARN_KEY = {jump: 'studio.list.warn.jump', fast: 'studio.list.warn.fast', outside: 'studio.list.warn.outside'} as const satisfies Record<string, StringKey>
+const FILTER_KEY = {todo: 'studio.list.filter.todo', done: 'studio.list.filter.done', all: 'studio.list.filter.all'} as const satisfies Record<Filter, StringKey>
+const WARN_KEY = {jump: 'studio.list.warn.jump', fast: 'studio.card.warn.fast', outside: 'studio.card.warn.outside'} as const satisfies Record<string, StringKey>
 const WARN_ORDER = ['jump', 'fast', 'outside'] as const
 const FIRST_VIEWPORT = 640
 
-export function TrackList({rows, filter, query, selected, current, onFilter, onQuery, onSelect}: TrackListProps) {
+/** Whether a row has a third line, which says why the file waits. */
+const hasReason = (r: Row) => waits(r) && needsLook(r)
+/** The heights of the list's lines in px, which follow the phone's text size: the rows are placed by these. */
+const heightOf = (item: Item, wide: boolean, ts: number): number => item.kind === 'head' ? Math.max(wide ? 40 : 44, Math.ceil(20 * ts + 16))
+  : Math.max(wide ? 54 : 60, Math.ceil(39 * ts + 14)) + (hasReason(item.row) ? Math.ceil(18 * ts) : 0)
+
+export function TrackList({rows, filter, query, selected, keep, current, wide, busy, onFilter, onQuery, onSelect, onApproveAll, onBack}: TrackListProps) {
   const {t, lang} = useLang()
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportH, setViewportH] = useState(FIRST_VIEWPORT)
+  const [ts, setTs] = useState(currentTextScale)
   const scroller = useRef<HTMLDivElement>(null)
+  /** the rows begin here: on a phone the search box scrolls away above them */
+  const list = useRef<HTMLDivElement>(null)
   // Where Shift+Arrow ranges start while the focus (`current`) moves; every selection change not made by an arrow key resets it.
   const anchorRef = useRef<{anchor: string; focus: string} | null>(null)
 
   const counts = useMemo(() => filterCounts(rows), [rows])
-  const filtered = useMemo(() => filterRows(rows, filter, query), [rows, filter, query])
-  const flat = useMemo(() => flatten(groupRows(filtered), collapsed), [filtered, collapsed])
+  const filtered = useMemo(() => filterRows(rows, filter, query, keep), [rows, filter, query, keep])
+  const flat = useMemo(() => flatten(groupFiles(filtered, filter)), [filtered, filter])
   const order = useMemo(() => visibleOrder(flat), [flat])
-  const win = windowRows(flat, scrollTop, viewportH)
-
-  // ResortView prunes the selection to the visible rows on a chip or search change; this only guards a stale prop.
-  const hiddenSelected = useMemo(() => {
-    const shown = new Set(filtered.map(r => r.id))
-    let n = 0
-    for (const id of selected) if (!shown.has(id)) n++
-    return n
-  }, [filtered, selected])
+  const heights = useMemo(() => flat.map(i => heightOf(i, wide, ts)), [flat, wide, ts])
+  const offsets = useMemo(() => offsetsOf(heights), [heights])
+  const win = windowRows(offsets, scrollTop - (list.current?.offsetTop ?? 0), viewportH)
 
   useEffect(() => {
     const el = scroller.current
     if (!el) return
-    const measure = () => setViewportH(el.clientHeight || FIRST_VIEWPORT)
+    const measure = () => { setViewportH(el.clientHeight || FIRST_VIEWPORT); setTs(currentTextScale()) }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(measure)
@@ -64,42 +76,37 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     return () => ro.disconnect()
   }, [])
 
-  // A track picked on the map brings its row into view.
-  const flatRef = useRef(flat)
-  flatRef.current = flat
-  useEffect(() => {
+  const reveal = (id: string | null) => {
     const el = scroller.current
-    const at = current === null ? -1 : flatRef.current.findIndex(i => i.kind === 'row' && i.row.id === current)
+    const at = id === null ? -1 : flat.findIndex(i => i.kind === 'row' && i.row.id === id)
     if (!el || at < 0) return
-    const y = at * ROW_H
+    const y = (list.current?.offsetTop ?? 0) + offsets[at]
     if (y < el.scrollTop) el.scrollTop = y
-    else if (y + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H - el.clientHeight
-  }, [current])
+    else if (y + heights[at] > el.scrollTop + el.clientHeight) el.scrollTop = y + heights[at] - el.clientHeight
+  }
+  // A track picked on the map, or the next one of the queue, brings its row into view.
+  const latest = useRef(reveal)
+  latest.current = reveal
+  useEffect(() => latest.current(current), [current])
 
-  const toggleGroup = (key: string) => setCollapsed(prev => {
-    const next = new Set(prev)
-    if (!next.delete(key)) next.add(key)
-    return next
-  })
   const selectAll = () => { const r = selectAllFiltered(filtered, current); anchorRef.current = null; onSelect(r.ids, r.current, true) }
-  const clear = () => { anchorRef.current = null; onSelect(new Set(), null, false) }
   const pick = (id: string, mod: {shift: boolean; toggle: boolean}) => {
     const r = clickSelect(order, current, id, selected, mod)
     anchorRef.current = r.anchor !== null && r.current !== null ? {anchor: r.anchor, focus: r.current} : null
     onSelect(r.ids, r.current, mod.shift || mod.toggle)
   }
-  const onRowClick = (id: string) => (e: MouseEvent) => pick(id, {shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey})
-
+  /** The box of a row: only the boxes count, so the open file is not ticked along. */
+  const tick = (id: string) => {
+    anchorRef.current = {anchor: id, focus: id}
+    onSelect(selectRange(order, null, id, selected, 'toggle'), id, true)
+  }
   const move = (step: number, extend: boolean) => {
     const a = anchorRef.current
     const r = moveSelection(order, a && a.focus === current ? a.anchor : current, current, step, extend)
     if (!r) return
     anchorRef.current = {anchor: r.anchor, focus: r.current}
     onSelect(r.ids, r.current, extend)
-    const el = scroller.current
-    const y = flat.findIndex(i => i.kind === 'row' && i.row.id === r.current) * ROW_H
-    if (el && y < el.scrollTop) el.scrollTop = y
-    else if (el && y + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = y + ROW_H - el.clientHeight
+    reveal(r.current)
   }
   // Keys typed into the search box (or any field) belong to it, not to the list.
   const onKeyDown = (e: KeyboardEvent) => {
@@ -108,83 +115,100 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey) }
   }
 
-  const dayLabel = (label: string | null) => label === null ? t('studio.list.noDate') : formatDate(label, lang) ?? label
-
-  const renderItem = (item: Item) => {
-    if (item.kind === 'row') return <RowView key={item.key} row={item.row} selected={selected.has(item.row.id)}
-      current={item.row.id === current} onClick={onRowClick(item.row.id)} onCheck={() => pick(item.row.id, {shift: false, toggle: true})}/>
-    const title = item.kind === 'season' ? item.season ?? t('studio.list.noDate') : dayLabel(item.label)
+  const allDone = filter === 'todo' && query === '' && flat.length === 0
+  const search = !allDone && (
+    <input type="search" value={query} placeholder={t('studio.list.search')} aria-label={t('studio.list.search')}
+      onChange={e => onQuery(e.target.value)}
+      onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onQuery('') }} className={fieldClass}/>
+  )
+  const renderHead = (g: Group, height: number) => {
+    const clean = g.kind === 'clean' ? cleanRows(g.rows) : []
+    const title = g.kind === 'look' ? t('studio.list.look') : g.kind === 'clean' ? t('studio.list.clean')
+      : g.label === null ? t('studio.list.noDate') : formatDate(g.label, lang) ?? g.label
     return (
-      <button key={item.key} type="button" onClick={() => toggleGroup(item.key)} aria-expanded={!item.collapsed}
-        title={t(item.collapsed ? 'studio.list.expand' : 'studio.list.collapse')}
-        className={`flex h-8 w-full items-center gap-2 border-0 px-2 text-left text-footnote text-ink ${item.kind === 'season'
-          ? 'bg-surface-2 font-semibold' : 'bg-transparent pl-4 font-medium'}`}>
-        <span aria-hidden="true" className="w-3 text-ink-2">{item.collapsed ? '▸' : '▾'}</span>
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <span className="tabular-nums text-ink-2">{item.count}</span>
-      </button>
+      <div key={g.key} style={{height}} className="box-border flex items-center justify-between gap-2 border-0 border-t border-solid border-separator bg-surface-2 pl-4 pr-1">
+        <h2 className="m-0 min-w-0 truncate text-subhead font-semibold text-ink">{title} <span className="font-medium tabular-nums text-ink-2">{g.rows.length}</span></h2>
+        {clean.length > 0 && (
+          <button type="button" disabled={busy} onClick={() => onApproveAll(clean.map(r => r.id))}
+            className="h-full shrink-0 whitespace-nowrap rounded-btn border-0 bg-transparent px-3 text-subhead font-semibold text-accent-text active:opacity-70 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text">
+            {t('studio.list.approveAll')}
+          </button>
+        )}
+      </div>
     )
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col" onKeyDown={onKeyDown}>
-      <div className="shrink-0 border-b border-separator p-2">
+      <div className="flex shrink-0 flex-col gap-2 px-4 pb-2 md:pb-3">
         <div role="group" aria-label={t('studio.list.filters')} className="flex flex-wrap gap-1">
           {FILTERS.map(f => (
             <button key={f} type="button" onClick={() => onFilter(f)} aria-pressed={f === filter}
-              className={`min-h-[32px] rounded-btn border-0 px-2 text-footnote text-ink ${f === filter ? 'bg-accent-tint font-semibold' : 'bg-surface-2'}`}>
-              {t(FILTER_KEY[f])} <span className="tabular-nums text-ink-2">{counts[f]}</span>
+              className={`min-h-[44px] rounded-full border-0 px-3.5 text-subhead font-semibold tabular-nums active:opacity-70 md:min-h-[36px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${f === filter ? 'bg-accent-tint text-accent-text' : 'bg-transparent text-ink-2'}`}>
+              {t(FILTER_KEY[f])} {counts[f]}
             </button>
           ))}
         </div>
-        <input type="search" value={query} placeholder={t('studio.list.search')} aria-label={t('studio.list.search')}
-          onChange={e => onQuery(e.target.value)}
-          onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') onQuery('') }}
-          className="mt-2 box-border min-h-[36px] w-full rounded-btn border border-field-border bg-surface px-2 text-body text-ink"/>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-footnote text-ink-2">
-          {filtered.length > 0 && (
-            <button type="button" onClick={selectAll} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent-text underline">
-              {format(t('studio.list.selectAll'), {n: filtered.length})}
-            </button>
-          )}
-          {selected.size > 0 && (
-            <>
-              <span className="tabular-nums">{format(t('studio.list.selected'), {n: selected.size})}</span>
-              {hiddenSelected > 0 && <span className="tabular-nums">{format(t('studio.list.hiddenSel'), {n: hiddenSelected})}</span>}
-              <button type="button" onClick={clear} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent-text underline">
-                {t('studio.list.clear')}
-              </button>
-            </>
-          )}
-        </div>
+        {wide && search}
       </div>
-      <div ref={scroller} onScroll={e => setScrollTop(e.currentTarget.scrollTop)} role="listbox" aria-multiselectable="true"
-        aria-label={t('studio.list.files')} tabIndex={0} className="min-h-0 flex-1 overflow-y-auto">
-        {flat.length === 0
-          ? <p className="m-0 p-3 text-subhead text-ink-2">{t('studio.list.empty')}</p>
-          : (
-            <div style={{paddingTop: win.padTop, paddingBottom: win.padBottom}}>
-              {flat.slice(win.start, win.end).map(renderItem)}
-            </div>
-          )}
+      <div ref={scroller} onScroll={e => setScrollTop(e.currentTarget.scrollTop)} className="relative min-h-0 flex-1 overflow-y-auto">
+        {!wide && search && <div className="px-4 pb-3">{search}</div>}
+        {allDone ? (
+          <div className="flex flex-col items-start gap-3 px-4 py-5">
+            <p role="status" className="m-0 text-body font-semibold text-ink">{t('studio.list.allDone')}</p>
+            <DockButton kind="main" text={t('studio.list.toHome')} onClick={onBack}/>
+          </div>
+        ) : flat.length === 0 ? <p className="m-0 px-4 py-3 text-callout text-ink-2">{t('studio.list.empty')}</p> : (
+          <div ref={list} role="listbox" aria-multiselectable="true" aria-label={t('studio.list.files')} tabIndex={0}
+            className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-text" style={{paddingTop: win.padTop, paddingBottom: win.padBottom}}>
+            {flat.slice(win.start, win.end).map((item, i) => {
+              const height = heights[win.start + i]
+              return item.kind === 'head' ? renderHead(item.group, height) : (
+                <RowView key={item.key} row={item.row} height={height} dated={filter === 'todo'} ticked={selected.has(item.row.id)}
+                  current={selected.size === 0 && item.row.id === current}
+                  onClick={e => pick(item.row.id, {shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey})} onTick={() => tick(item.row.id)}/>
+              )
+            })}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
-function RowView({row, selected, current, onClick, onCheck}: {row: Row; selected: boolean; current: boolean; onClick: (e: MouseEvent) => void; onCheck: () => void}) {
+interface RowProps {
+  row: Row
+  height: number
+  /** the row says its day, because its group does not */
+  dated: boolean
+  ticked: boolean
+  current: boolean
+  onClick: (e: MouseEvent) => void
+  onTick: () => void
+}
+function RowView({row, height, dated, ticked, current, onClick, onTick}: RowProps) {
   const {t, lang} = useLang()
   const name = trackName(row, t)
-  const warns = WARN_ORDER.filter(w => row.warnings?.includes(w))
+  const date = shortDate(row.date, lang) ?? t('studio.list.noDate')
+  const about = [dated && date, timeOf(row), typeof row.km === 'number' && `${decimal(row.km, 1, lang)}\u00a0km`, row.state === 'unsorted' && t('studio.card.offMap')].filter(Boolean).join(' · ')
+  const wrong = [row.reported && t('studio.list.reported'), ...WARN_ORDER.map(w => row.warnings?.includes(w) && t(WARN_KEY[w]))].filter(Boolean).join(', ')
   return (
-    <div role="option" aria-selected={selected} aria-current={current ? 'true' : undefined} onClick={onClick}
-      className={`flex h-8 cursor-default select-none items-center gap-2 pl-6 pr-2 text-footnote text-ink ${selected ? 'bg-accent-tint' : ''} ${current ? 'font-semibold' : ''}`}>
-      <input type="checkbox" checked={selected} onChange={onCheck} onClick={e => e.stopPropagation()}
-        aria-label={name} className="m-0 h-4 w-4 shrink-0"/>
-      <span className="w-10 shrink-0 tabular-nums text-ink-2">{timeOf(row)}</span>
-      <span className="min-w-0 flex-1 truncate" title={row.label ?? row.id}>{name}</span>
-      {warns.map(w => <span key={w} className="shrink-0 rounded-btn bg-surface-2 px-1 text-danger">{t(WARN_KEY[w])}</span>)}
-      <span className="w-14 shrink-0 text-right tabular-nums text-ink-2">{typeof row.km === 'number' ? decimal(row.km, 1, lang) : ''}</span>
+    <div role="option" aria-selected={ticked} aria-current={current ? 'true' : undefined} onClick={onClick} style={{height}}
+      className={`box-border flex cursor-default select-none border-0 border-t border-solid border-separator text-ink ${ticked || current ? 'bg-accent-tint' : 'active:bg-surface-2'}`}>
+      <label onClick={e => e.stopPropagation()} className="relative grid w-12 shrink-0 place-items-center">
+        <input type="checkbox" checked={ticked} onChange={onTick} aria-label={name}
+          className="peer m-0 h-[22px] w-[22px] appearance-none rounded-[7px] border-2 border-solid border-field-border bg-surface checked:border-accent checked:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"/>
+        <span aria-hidden="true" className="pointer-events-none absolute hidden text-on-accent peer-checked:block"><CheckIcon size={16}/></span>
+      </label>
+      <div className="flex min-w-0 flex-1 flex-col justify-center pr-3">
+        <span className="flex items-center gap-1.5">
+          <span className={`min-w-0 truncate text-callout ${current ? 'font-bold' : 'font-semibold'}`} title={row.label ?? row.id}>{name}</span>
+          {row.official && <span role="img" aria-label={t('studio.do.official')} title={t('studio.do.official')} className="shrink-0 text-warn"><StarIcon size={16}/></span>}
+          {row.hidden && <span role="img" aria-label={t('studio.card.hidden')} title={t('studio.card.hidden')} className="shrink-0 text-ink-2"><HideIcon size={16}/></span>}
+        </span>
+        <span className="truncate text-footnote tabular-nums text-ink-2">{about || date}</span>
+        {hasReason(row) && <span className={`truncate text-footnote ${wrong ? 'font-semibold text-danger' : 'text-ink-2'}`}>{wrong || t('studio.list.edited')}</span>}
+      </div>
     </div>
   )
 }

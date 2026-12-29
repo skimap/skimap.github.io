@@ -37,3 +37,10 @@
 - What counts as something to do: new files, files not on the map, and reports, those of slope sections too. Uncertain sections do not count, as nearly every resort has them.
 - "Kezdés" opens the first resort and its first file. A resort opens on its new files, else on the reported ones, else on all.
 - "Előzmények" only gathers the map's version and the recent changes here; step 4 gives it its look. An editor sees the map's version there, as before on the first page.
+
+**Details for step 3**
+
+- A file waits while nobody decided about it, or while a report about it is open. Hiding is a decision, so a hidden file is done. The chips are "Teendő", "Kész" and "Mind"; the tab counts what waits.
+- "Nézd meg" holds the waiting files with a warning, a report or a trim nobody approved, and says which. All others are under "Nincs velük gond". "Mind jóváhagyása" takes only what the list shows, so a search narrows it. More than 500 files go in several calls with one Undo.
+- The open file is tinted, not ticked; it stays in its place while it is open, even when a change settles it.
+- The first page counted hidden files too. The server leaves them out now (`studio_resorts`); without the server's update only that number stays higher.

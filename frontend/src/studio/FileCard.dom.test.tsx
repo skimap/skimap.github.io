@@ -95,7 +95,7 @@ it('the arrows stop at the ends of the list; a file outside the list has no plac
 it('several files: approve, bin, hide and the mark at once, off only when all have it', () => {
   vi.stubGlobal('navigator', {language: 'en'})
   const onAction = vi.fn(), onClear = vi.fn()
-  const show = (rows: Row[]) => render(<LangProvider><SeveralCard rows={rows} wide busy={false} onAction={onAction} onClear={onClear}/></LangProvider>)
+  const show = (rows: Row[]) => render(<LangProvider><SeveralCard rows={rows} wide busy={false} total={rows.length} onAll={() => {}} onAction={onAction} onClear={onClear}/></LangProvider>)
   show([row({checked: true, official: true}), row({id: 'b', checked: true})])
   expect(document.body.textContent).toContain('2 selected')
   expect((button('Approve') as HTMLButtonElement).disabled).toBe(true)

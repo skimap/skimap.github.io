@@ -13,7 +13,7 @@ export default function AccountButton({signedIn, initial, onClick, size = 'lapto
     const look = signedIn ? 'bg-accent text-on-accent' : 'bg-surface-2 text-ink';
     return (
         <button type="button" aria-label={t('account.open')} title={t('account.open')} data-testid="account-button" onClick={onClick}
-                className={`${size === 'phone' ? 'w-11 h-11' : 'w-9 h-9'} shrink-0 rounded-full flex items-center justify-center text-subhead font-semibold active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${look}`}>
+                className={`${size === 'phone' ? 'w-11 h-11' : 'w-9 h-9'} press shrink-0 rounded-full flex items-center justify-center text-subhead font-semibold active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${look}`}>
             {signedIn && initial ? initial : <PersonIcon size={20}/>}
         </button>
     );

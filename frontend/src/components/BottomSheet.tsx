@@ -197,7 +197,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                     ) : full ? (
                         <>
                             {onBack && <button type="button" aria-label={t('sheet.back')} onClick={onBack}
-                                               className="shrink-0 w-11 h-11 -ml-3 grid place-items-center rounded-btn bg-transparent text-accent-text active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text"><BackIcon/></button>}
+                                               className="press shrink-0 w-11 h-11 -ml-3 grid place-items-center rounded-btn bg-transparent text-accent-text active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text"><BackIcon/></button>}
                             <div className="flex-1 min-w-0 pt-2">{heading}</div>
                             <button type="button" onClick={onClose} className={`${buttonClass('plain', {small: true})} shrink-0 -mr-3`}>
                                 {t('sheet.done')}

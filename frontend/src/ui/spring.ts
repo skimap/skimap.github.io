@@ -7,6 +7,12 @@ const SETTLE_S = .42;
 /** Damping: 1 comes to rest without going past its goal, less goes a little past it. */
 export const LIVELY = .82;
 export const CALM = 1;
+/** Switches, choices and buttons. */
+export const SMALL = {r: .35, z: .784};
+/** Lists and messages. */
+export const POP = {r: .42, z: .808};
+/** Fades, in ms. */
+export const FADE_MS = 350;
 
 export interface Spring {
     /** Place and speed (per second) at `s` seconds. */
@@ -15,8 +21,8 @@ export interface Spring {
     end: number;
 }
 
-export function spring({from, to, v = 0, z = LIVELY}: {from: number; to: number; v?: number; z?: number}): Spring {
-    const w = 2 * Math.PI / SETTLE_S, d = from - to, a = z * w;
+export function spring({from, to, v = 0, z = LIVELY, r = SETTLE_S}: {from: number; to: number; v?: number; z?: number; r?: number}): Spring {
+    const w = 2 * Math.PI / r, d = from - to, a = z * w;
     const wd = w * Math.sqrt(Math.max(0, 1 - z * z));
     const free = wd > 0
         ? (s: number) => {
@@ -39,4 +45,11 @@ export function spring({from, to, v = 0, z = LIVELY}: {from: number; to: number;
 export function frames<T>(s: Spring, each: (x: number) => T): T[] {
     const n = Math.max(1, Math.ceil(s.end * 60));
     return Array.from({length: n + 1}, (_, i) => each(s.at(s.end * i / n).x));
+}
+
+/** A spring from 0 to 1 for a CSS transition: its duration and its `linear()` curve. */
+export function curve(feel: {r: number; z: number}): {ms: number; easing: string} {
+    const s = spring({from: 0, to: 100, ...feel}), n = 24;
+    const at = (i: number) => String(Number((s.at(s.end * i / n).x / 100).toFixed(3)));
+    return {ms: Math.round(s.end * 1000), easing: `linear(${Array.from({length: n + 1}, (_, i) => at(i)).join(', ')})`};
 }

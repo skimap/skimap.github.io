@@ -6,6 +6,7 @@ import {type Sky, type SkiDay, skiDays, weatherPlace} from '../resort/weather'
 import {loadForecast} from '../sun/forecast'
 import {forecastAge, minus} from '../sun/hints'
 import {forecastDeps, openCache} from '../sun/sources'
+import {Fold} from '../ui/Fold'
 import {SkyIcon} from '../ui/icons'
 import {WithOwnWeather} from './OwnWeather'
 
@@ -49,7 +50,7 @@ export function WeatherTile({days, elev, ageMs, own, onOwnWeather}: CardWeather 
     const age = ageMs > HOUR ? forecastAge(ageMs) : null
     const note = format(t('resort.weatherNote'), {m: elev.toLocaleString(locale(lang))}) + (age ? ` · ${format(t(age.key), age.params ?? {})}` : '')
     return (
-        <section className={TILE} data-testid="resort-weather" aria-label={t('resort.weather')}>
+        <section className={`${TILE} fades-in`} data-testid="resort-weather" aria-label={t('resort.weather')}>
             <ul className="list-none m-0 p-0 grid grid-flow-col auto-cols-fr">
                 {days.map(d => {
                     const cm = Math.round(d.snow)
@@ -73,9 +74,28 @@ export function WeatherTile({days, elev, ageMs, own, onOwnWeather}: CardWeather 
     )
 }
 
-/** Holds the tile's place while the forecast is on its way, so that nothing moves under a finger. */
+const BONE = 'bone block scale-y-[.7] rounded-full';
+/** The tile without words, line by line as tall as it. */
+function Bones() {
+    return (
+        <div aria-hidden="true" data-testid="resort-weather-wait" className={TILE}>
+            <div className="grid grid-flow-col auto-cols-fr">
+                {[0, 1, 2, 3, 4].map(i => (
+                    <div key={i} className="flex flex-col items-center gap-0.5">
+                        <span className={`${BONE} w-7 text-subhead`}>&nbsp;</span>
+                        <span className="bone block w-7 h-7 rounded-full"/>
+                        <span className={`${BONE} w-9 text-body`}>&nbsp;</span>
+                        <span className={`${BONE} w-9 text-subhead`}>&nbsp;</span>
+                    </div>
+                ))}
+            </div>
+            <span className={`${BONE} mt-1.5 mx-auto w-3/5 text-footnote`}>&nbsp;</span>
+        </div>
+    )
+}
+
+/** Holds the tile's place while the forecast is on its way, so that nothing moves under a finger; without one it folds away. */
 export default function ResortWeather({resort, urls, onOwnWeather}: {resort: Resort; urls: WeatherUrls} & OnOwnWeather) {
     const weather = useCardWeather(resort, urls)
-    if (weather === null) return null
-    return weather ? <WeatherTile {...weather} onOwnWeather={onOwnWeather}/> : <div aria-hidden="true" data-testid="resort-weather-wait" className={`${TILE} h-[142px]`}/>
+    return <Fold open={weather !== null}>{weather ? <WeatherTile {...weather} onOwnWeather={onOwnWeather}/> : <Bones/>}</Fold>
 }

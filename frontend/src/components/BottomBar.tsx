@@ -25,7 +25,7 @@ export default function BottomBar({visible, onRoute, onDay, onGroup, onMore, sha
     if (!visible) return null;
     const tab = (key: StringKey, icon: ReactNode, onClick: () => void, testId: string, badge?: ReactNode) => (
         <button key={testId} type="button" data-testid={testId} onClick={onClick}
-                className={`flex-1 min-w-0 min-h-[44px] px-1 py-1 flex flex-col items-center justify-center gap-0.5 text-footnote font-semibold text-ink active:bg-surface-2 ${FOCUS}`}>
+                className={`press-in flex-1 min-w-0 min-h-[44px] px-1 py-1 flex flex-col items-center justify-center gap-0.5 text-footnote font-semibold text-ink active:bg-surface-2 ${FOCUS}`}>
             <span className="relative flex">{icon}{badge}</span>
             <span className="max-w-full truncate">{t(key)}</span>
         </button>

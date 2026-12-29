@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest'
-import {CALM, LIVELY, spring} from './spring'
+import {readProjectFile} from '../testSupport'
+import {CALM, curve, FADE_MS, LIVELY, POP, SMALL, spring} from './spring'
 
 const samples = (s: ReturnType<typeof spring>) => Array.from({length: 200}, (_, i) => s.at(s.end * i / 199));
 
@@ -30,5 +31,23 @@ describe('spring', () => {
         expect(s.end).toBeGreaterThan(.35);
         expect(s.end).toBeLessThan(.75);
         expect(spring({from: 5, to: 5}).end).toBe(0);
+    });
+});
+
+describe('curve', () => {
+    it('is the spring that index.css plays for buttons, switches and arrows', () => {
+        const css = readProjectFile('src/index.css'), {ms, easing} = curve(SMALL);
+        expect(css).toContain(`--small-ms: ${ms}ms;`);
+        expect(css).toContain(`--small: ${easing};`);
+        expect(css).toContain(`--fade-ms: ${FADE_MS}ms;`);
+    });
+    it('goes from 0 to 1 and a little past it', () => {
+        const at = curve(SMALL).easing.slice(7, -1).split(', ').map(Number);
+        expect([at[0], at[at.length - 1]]).toEqual([0, 1]);
+        expect(Math.max(...at)).toBeGreaterThan(1.01);
+        expect(Math.max(...at)).toBeLessThan(1.05);
+    });
+    it('settles sooner for small things than for lists', () => {
+        expect(spring({from: 0, to: 300, ...SMALL}).end).toBeLessThan(spring({from: 0, to: 300, ...POP}).end);
     });
 });

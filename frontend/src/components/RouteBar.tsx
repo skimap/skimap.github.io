@@ -16,7 +16,7 @@ interface RouteBarProps {
 }
 
 const RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-on-live';
-const BUTTON = `shrink-0 min-h-[44px] rounded-full bg-[color-mix(in_srgb,var(--on-live)_15%,transparent)] border-none text-on-live text-body font-semibold cursor-pointer active:bg-[color-mix(in_srgb,var(--on-live)_30%,transparent)] ${RING}`;
+const BUTTON = `press shrink-0 min-h-[44px] rounded-full bg-[color-mix(in_srgb,var(--on-live)_15%,transparent)] border-none text-on-live text-body font-semibold cursor-pointer active:bg-[color-mix(in_srgb,var(--on-live)_30%,transparent)] ${RING}`;
 const FACE = 'flex items-center gap-2 rounded-sheet bg-live text-on-live pl-4 pr-1 py-1';
 /** Its height in px, for the sheet that turns into it before it is there: a button and the padding. */
 export const ROUTE_BAR_PX = 52;

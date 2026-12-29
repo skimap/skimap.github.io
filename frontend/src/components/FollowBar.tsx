@@ -87,7 +87,7 @@ export default function FollowBar({info, after = null, stop = null, noWay, onOpe
                 <span className="block min-h-7 text-body text-on-live-2">{second}</span>
             </button>
             <button type="button" onClick={onStop} aria-label={t('follow.stop')} title={t('follow.stop')}
-                    className={`absolute right-1 bottom-1 w-12 h-12 rounded-full bg-[color-mix(in_srgb,var(--on-live)_15%,transparent)] border-none cursor-pointer grid place-items-center text-on-live active:bg-[color-mix(in_srgb,var(--on-live)_30%,transparent)] ${ring}`}>
+                    className={`press absolute right-1 bottom-1 w-12 h-12 rounded-full bg-[color-mix(in_srgb,var(--on-live)_15%,transparent)] border-none cursor-pointer grid place-items-center text-on-live active:bg-[color-mix(in_srgb,var(--on-live)_30%,transparent)] ${ring}`}>
                 <StopIcon size={20}/>
             </button>
         </div>

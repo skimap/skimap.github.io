@@ -26,7 +26,7 @@ describe('shared parts', () => {
         expect(html).toContain('role="radiogroup"');
         expect(html.match(/role="radio"/g)).toHaveLength(3);
         expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
-        expect(html).toMatch(/aria-checked="true"[^>]*>B</);
+        expect(html).toMatch(/aria-checked="true"[^>]*><span data-mark[^>]*><\/span><span[^>]*>B</);
     });
     it('SwitchRow exposes switch state', () => {
         const html = renderToStaticMarkup(<SwitchRow label="x" checked onChange={() => {}} />);
@@ -61,8 +61,8 @@ describe('shared parts', () => {
     });
     it('unselected segment and switch have pressed states', () => {
         const seg = renderToStaticMarkup(<Segmented label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);
-        expect(seg).toMatch(/aria-checked="false"[^>]*class="[^"]*active:/);
-        expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toContain('active:opacity-70');
+        expect(seg).toMatch(/aria-checked="false"[^>]*class="press-in /);
+        expect(renderToStaticMarkup(<SwitchRow label="x" checked={false} onChange={() => {}} />)).toMatch(/class="[^"]*\bswitch\b/);
     });
     it('a truncating Segmented never widens past its container', () => {
         const seg = renderToStaticMarkup(<Segmented truncate label="L" value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]} />);

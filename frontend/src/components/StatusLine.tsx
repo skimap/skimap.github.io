@@ -1,9 +1,10 @@
-import type {ReactNode} from 'react'
+import {useRef, type ReactNode} from 'react'
 import {countKey, format, useLang, type StringKey} from '../i18n'
 import {placeName} from '../resort/places'
 import {knownRuns, type Resort} from '../resort/resorts'
 import {shortName} from '../map/resortNames'
 import {ChevronIcon, CloseIcon} from '../ui/icons'
+import {useLine} from './lineMotion'
 
 export type Toast = {key: StringKey; vars?: Record<string, string | number>};
 
@@ -30,8 +31,14 @@ export function pickStatus(s: {toast: Toast | null; meet: boolean; invite: boole
  * 56 px short of the right edge. The caller passes the body that matches `item`. */
 export default function StatusLine({item, children}: {item: StatusItem | null; children?: ReactNode}) {
     if (!item) return null;
+    return <Line key={item.kind === 'toast' ? JSON.stringify(item) : item.kind} kind={item.kind}>{children}</Line>;
+}
+
+function Line({kind, children}: {kind: StatusItem['kind']; children?: ReactNode}) {
+    const line = useRef<HTMLDivElement>(null);
+    useLine(line, kind === 'toast');
     return (
-        <div data-testid="status-line" data-kind={item.kind}
+        <div ref={line} data-testid="status-line" data-kind={kind}
              className="pointer-events-auto glass rounded-btn shadow-control min-h-[44px] min-w-0 max-w-[calc(100%-56px)] sm:max-w-[420px] flex items-center overflow-hidden">
             {children}
         </div>

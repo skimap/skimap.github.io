@@ -286,13 +286,18 @@ export function useSheetMotion(o: Options) {
         if (!m.moving) report(el.offsetHeight);
         const gone = () => { m.watched = false; m.box = null; now.current.onBox?.(null); };
         if (typeof ResizeObserver === 'undefined') return gone;
+        let told = 0;
         const ro = new ResizeObserver(() => {
             const h = el.offsetHeight, by = h - m.h, turned = room() !== m.room;
             m.h = h;
             m.room = room();
-            if (!m.moving) report(h);
+            // A list unfolds in it: the sheet is as tall as that at each moment, and where it lies is told at the end.
+            const folds = !m.flight && !m.held && el.querySelector('[data-folding]');
+            window.clearTimeout(told);
+            if (folds) told = window.setTimeout(() => { if (!m.moving && sheet.current === el) report(el.offsetHeight); }, 100);
+            else if (!m.moving) report(h);
             if (turned) { if (m.flight) { stop(); settle(); } return; }
-            if (Math.abs(by) < 2 || !moves() || isWide()) return;
+            if (folds || Math.abs(by) < 2 || !moves() || isWide()) return;
             const {x, v} = at(), goal = m.flight?.goal;
             stop();
             measure();
@@ -301,7 +306,7 @@ export function useSheetMotion(o: Options) {
         });
         ro.observe(el);
         if (el.offsetParent) ro.observe(el.offsetParent); // a turned phone moves a sheet that keeps its size
-        return () => { ro.disconnect(); gone(); };
+        return () => { window.clearTimeout(told); ro.disconnect(); gone(); };
     }, [open, !!onBox]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // The finger (phones).

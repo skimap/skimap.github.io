@@ -44,3 +44,11 @@
 - "Nézd meg" holds the waiting files with a warning, a report or a trim nobody approved, and says which. All others are under "Nincs velük gond". "Mind jóváhagyása" takes only what the list shows, so a search narrows it. More than 500 files go in several calls with one Undo.
 - The open file is tinted, not ticked; it stays in its place while it is open, even when a change settles it.
 - The first page counted hidden files too. The server leaves them out now (`studio_resorts`); without the server's update only that number stays higher.
+
+**Details for step 4**
+
+- The live map stands in a card at the top; the changes follow by day ("Ma", "Tegnap", then the date), each with what happened, to what, when and by whom.
+- An action on several files says how many, and on one file which one. The day server sends this (`files` in the log); without its update the line says "Több fájl" as before.
+- After Undo the line stays where it is and says "Visszavonva". An error stands at its line.
+- The words of the log are those of the buttons ("Jóváhagyva", not "Ellenőrzöttnek jelölve").
+- The bin's rows look like the file list's: name, then date, resort and since when it is there.

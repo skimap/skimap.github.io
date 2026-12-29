@@ -21,7 +21,7 @@ export function Card({children, label}: {children: ReactNode; label: string}) {
 }
 
 const KIND = {
-  main: 'bg-accent text-on-accent', soft: 'bg-surface-2 text-ink', bad: 'bg-surface-2 text-danger', cut: 'bg-danger text-on-danger', plain: 'bg-transparent text-accent-text',
+  main: 'bg-accent text-on-accent', soft: 'bg-surface-2 text-ink', bad: 'bg-surface-2 text-danger', cut: 'bg-danger text-on-danger', raised: 'bg-surface text-accent-text', plain: 'bg-transparent text-accent-text',
 }
 interface ButtonProps {
   text?: string
@@ -91,7 +91,7 @@ export function Notice({text, problem, busy, onUndo, onClose}: {text: string; pr
       {onUndo && (
         <button type="button" disabled={busy} onClick={onUndo}
           className={`flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-btn border-0 bg-transparent px-2.5 text-subhead font-bold text-[#8cc3ff] active:opacity-70 disabled:opacity-40 ${RING}`}>
-          {t('studio.act.undo')}
+          {t('studio.undo')}
           <kbd aria-hidden="true" className="hidden rounded bg-[color-mix(in_srgb,var(--on-live)_18%,transparent)] px-1 font-sans text-caption font-semibold md:inline-block">Z</kbd>
         </button>
       )}

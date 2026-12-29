@@ -79,13 +79,18 @@ class StudioMixin:
             args = ((before,) if before is not None else ()) + (limit + 1,)
             rows = self._db.execute(sql, args).fetchall()
             names = {account: self.person_name(account) for account in {r[2] for r in rows}}
-            people = {r[0]: self._person_of(r[5], r[6]) for r in rows}
+            people = {r[0]: self._person_of(r[5], r[6]) for r in rows if r[5] != "tracks"}
+            read = [(*r[:7], json.loads(r[7]) if r[7] else None, json.loads(r[8]) if r[8] else None, *r[9:])
+                    for r in rows[:limit]]
+            alone = {r[0]: next(iter(r[7])) for r in read if r[5] == "tracks" and r[7] and len(r[7]) == 1}
+            people |= {i: self._person_of("track", t) for i, t in alone.items()}
         entries = []
-        for i, at, account, role, action, kind, target, b, a, undone, note in rows[:limit]:
-            b, a = (json.loads(b) if b else None), (json.loads(a) if a else None)
+        for i, at, account, role, action, kind, target, b, a, undone, note in read:
             entries.append({"id": i, "at": at, "role": role, "who": account[-6:],
-                            "name": names[account], "person": people[i], "action": action,
-                            "kind": kind, "target": target, "undone": bool(undone),
+                            "name": names[account], "person": people.get(i), "action": action,
+                            "kind": kind, "target": alone.get(i, target),
+                            "files": len(b) if kind == "tracks" and b else None,  # a batch: how many
+                            "undone": bool(undone),
                             "undoable": self._undoable(action, kind, b, a, note)})
         return {"entries": entries, "more": len(rows) > limit}
 

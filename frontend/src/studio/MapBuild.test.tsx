@@ -22,13 +22,13 @@ describe('versionTime', () => {
 describe('MapBuildView', () => {
   it('says when the map is from and offers the previous one', () => {
     const h = view(MAP)
-    expect(h).toContain(`Map from ${dateTime(new Date(BUILT), 'en')}`)
+    expect(h).toContain('The current map'); expect(h).toContain(dateTime(new Date(BUILT), 'en'))
     expect(h).toContain('Back to the previous map')
     expect(h).not.toContain('Automatic updates are paused')
   })
   it('has no button without a previous map', () => {
     const h = view({...MAP, previous: undefined})
-    expect(h).toContain('Map from ')
+    expect(h).toContain('The current map')
     expect(h).not.toContain('<button')
   })
   it('names the time of the map it goes back to before doing it', () => {
@@ -39,7 +39,7 @@ describe('MapBuildView', () => {
     expect(h).not.toContain('>Back to the previous map<')
   })
   it('cannot be pressed twice while it is being sent', () => {
-    expect(view(MAP, {step: 'busy'})).toMatch(/disabled=""[^>]*data-testid="map-undo-yes"|data-testid="map-undo-yes"[^>]*disabled=""/)
+    expect(view(MAP, {step: 'busy'})).toMatch(/disabled=""[^>]*><span>Put it back/)
   })
   it('says it is coming and takes the button away once sent', () => {
     const h = view(MAP, {sent: true})

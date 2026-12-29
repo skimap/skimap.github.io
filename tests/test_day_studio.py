@@ -643,6 +643,16 @@ def test_batch_accept_applies_all_and_logs_one_row(store):
     assert set(json.loads(row[0])) == set(ids) == set(json.loads(row[1]))
 
 
+def test_the_log_says_how_many_files_a_batch_had_and_which_when_it_was_one(store):
+    ids = _days(store, 3)
+    store.track_actions("editor1", ids, "accept", {})
+    store.undo("owner1", store.track_actions("editor1", ids[:1], "hide", {})["log"])
+    store.track_action("editor1", ids[1], "bin", {})
+    got = [(e["action"], e["files"], e["target"], e["person"] is not None) for e in store.log_entries()["entries"]]
+    assert got == [("bin", None, ids[1], True), ("undo", 1, ids[0], True), ("batch:hide", 1, ids[0], True),
+                   ("batch:accept", 3, "", False)]
+
+
 def test_batch_skips_binned_and_unknown_ids_and_reports_them(store):
     a, b = _days(store, 2)
     store.track_action("editor1", b, "bin", {})

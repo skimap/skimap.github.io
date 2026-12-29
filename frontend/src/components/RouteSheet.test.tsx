@@ -390,7 +390,7 @@ describe('RouteSheet on a laptop: the left panel', () => {
             expect(h).toContain('aria-label="Swap start and destination"');
             expect(h.match(/role="radio"/g)).toHaveLength(3);
             expect(h).toContain('data-testid="route-chips"');
-            expect(h).not.toContain('sheet-enter');
+            expect(h).not.toContain('bottom-sheet');
             expect(h).not.toContain('data-testid="route-card"');
         } finally { vi.unstubAllGlobals(); }
     });
@@ -445,7 +445,7 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
             expect(h.match(/role="radio"/g)).toHaveLength(3);
             expect(h).toContain('role="dialog" aria-label="Plan a route"');
             expect(h).not.toContain('<aside');
-            expect(h.indexOf('route-card')).toBeLessThan(h.indexOf('sheet-enter'));
+            expect(h.indexOf('route-card')).toBeLessThan(h.indexOf('bottom-sheet'));
         } finally { vi.unstubAllGlobals(); }
     });
     it('keeps the From and To fields, chips and swap out of the sheet, and the card clear of the steps', () => {
@@ -456,7 +456,7 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
         expect(card).not.toContain('18 min');
         expect(card).not.toContain('Share route');
         const sheet = phone();
-        expect(sheet.split('data-testid="route-card"')[1].split('sheet-enter')[1] ?? '').not.toContain('role="radio"');
+        expect(sheet.split('data-testid="route-card"')[1].split('bottom-sheet')[1] ?? '').not.toContain('role="radio"');
     });
     it('leaves the room to the map while a place is chosen: no chips and no hint to tap, which the bar below says', () => {
         const card = renderToStaticMarkup(<RouteCard {...base} noLocation="hint" onBack={noop} picker={<i>picker</i>}/>);

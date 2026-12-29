@@ -357,7 +357,7 @@ function RouteAnswer(p: StepsProps) {
             )}
             {r && r.ok && (
                 <div className="mt-3">
-                    {!!p.ways?.length && <div className="mb-3"><WayBoxes lang={p.lang} ways={p.ways} chosen={p.way ?? 0} onChoose={i => p.onWay?.(i)}/></div>}
+                    {!!p.ways?.length && <div data-shared className="mb-3"><WayBoxes lang={p.lang} ways={p.ways} chosen={p.way ?? 0} onChoose={i => p.onWay?.(i)}/></div>}
                     {(p.departs === 'stopped' || p.departs === 'chosen') && (
                         <p data-testid="route-leaves" className="m-0 text-subhead text-ink-2">
                             {p.departs === 'stopped' && `${t('route.stopped')} `}
@@ -929,7 +929,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
                     <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox}
                                  small={goable && computed?.result.ok ? {
-                                     above: infos.length > 0 && <div className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
+                                     above: infos.length > 0 && <div data-shared className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
                                      text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed, shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
                                      action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
                                  } : undefined} shrink={plan}>

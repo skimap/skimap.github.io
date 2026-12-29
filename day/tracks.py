@@ -21,10 +21,11 @@ from .edits import EditError, apply_edits, normalize_edits, pieces_to_gpx
 from .errors import StoreError
 from .gpx import GpxError, parse_points
 from .people import as_person
+from .removed import much_lost, with_span, MAX_RESTORED
 from .resorts import RESORT_KM, bbox_of, guess_resort
 
 STATES = ("map", "unsorted", "bin")
-ACTIONS = ("accept", "bin", "restore", "meta", "edits")
+ACTIONS = ("accept", "bin", "restore", "meta", "edits", "put_back")
 BATCH_ACTIONS = ("accept", "bin", "hide", "official", "unofficial")
 BATCH_MAX = 500
 JUMP_MS = 55.0  # a step faster than this is a jump (nobody skis it)
@@ -48,7 +49,8 @@ ROW_SQL = (
     "case when t.source='day' then coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) "
     "else t.checked end, "
     "case when t.source='day' then coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
-    "else exists(select 1 from hidden_tracks h where h.name=t.id) end, t.official, o.account, a.name "
+    "else exists(select 1 from hidden_tracks h where h.name=t.id) end, t.official, o.account, a.name, "
+    "o.restored, o.cleaned "
     "from tracks t left join uploads o on t.source='day' and o.id=t.orig left join accounts a on a.id=o.account ")
 
 
@@ -157,6 +159,8 @@ class TracksMixin:
             if k == "parts" and visitor:
                 out[k] = [[r[0], r[1]] for r in db.execute(
                     "select hidden, official from parts where upload=? order by n", (upload,))]
+            elif k == "restored" and visitor:
+                (out[k],) = db.execute("select restored from uploads where id=?", (upload,)).fetchone()
             elif k == "hidden" and not visitor:
                 out[k] = bool(db.execute("select 1 from hidden_tracks where name=?", (name,)).fetchone())
             elif k == "open":
@@ -183,6 +187,8 @@ class TracksMixin:
         db = self._db
         visitor = target.startswith("day-")
         name = target
+        if "restored" in fields and visitor:  # first: the flags and edits below are about the runs this brings back
+            self._rebuild(target[4:], json.loads(fields["restored"]) if fields["restored"] else [])
         if "parts" in fields and visitor:
             for n, (hidden, official) in enumerate(fields["parts"]):
                 db.execute("update parts set hidden=?, official=? where upload=? and n=?",
@@ -217,14 +223,18 @@ class TracksMixin:
 
     def _row_of(self, r):
         (tid, source, path, resort, skier, date, state, _checked, edits, points, bbox, added, changed,
-         parts, checked, hidden, official, account, name) = r
+         parts, checked, hidden, official, account, name, restored, cleaned) = r
+        numbers = json.loads(cleaned) if cleaned else None
         return {"id": tid, "source": source, "label": path if source == "archive" else None,
                 "resort": resort, "skier": skier, "date": date, "state": state, "checked": bool(checked),
                 "official": bool(official),
                 "edits": json.loads(edits) if edits else None, "points": points, "parts": parts,
                 "hidden": bool(hidden), "added": added, "changed": changed,
                 "bbox": json.loads(bbox) if bbox else None,
-                "person": as_person(account, name)}
+                "person": as_person(account, name),
+                "restored": bool(restored),  # an editor put a removed part back
+                "recorded": numbers[0] if numbers else None,  # metres, lifts included
+                "warnings": ["cleaned"] if much_lost(numbers) else []}
 
     def track_row(self, track_id):
         with self._lock:
@@ -441,7 +451,8 @@ class TracksMixin:
             tracks = [self._row_of(r) for r in rows]
             with self._db:
                 for t in tracks:
-                    t["warnings"], t["km"] = self._warnings(t["id"], t["source"], self._core(t["id"])[1], t["resort"])
+                    found, t["km"] = self._warnings(t["id"], t["source"], self._core(t["id"])[1], t["resort"])
+                    t["warnings"] = found + t["warnings"]
             ids = {t["id"] for t in tracks}
             reports = []
             for item, tid in self._open_report_items():
@@ -593,6 +604,18 @@ class TracksMixin:
                 self._db.execute("update tracks set edits=?, warn=null where id=?", (text, track_id))
                 stamp()
             keys = ("edits",)
+        elif action == "put_back":
+            if source != "day":
+                raise StoreError(400, "bad_action")
+            span = self._span_of(body)
+            restored = with_span(self._restored(orig), span)
+            if len(restored) > MAX_RESTORED:
+                raise StoreError(409, "cannot_put_back")
+
+            def apply():
+                self._rebuild(orig, restored, span)
+                stamp()
+            keys = ("restored", "parts", "edits")
         else:
             fields = self._meta_fields(source, body)
 

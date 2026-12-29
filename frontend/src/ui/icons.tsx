@@ -283,6 +283,12 @@ export const HideIcon = ({ size = 22 }: P) => (
         <path d="m3 3 18 18M10.6 6.1A10 10 0 0 1 12 6c5 0 8.5 4 9.5 6a14 14 0 0 1-2.7 3.5M6.5 7.6A14 14 0 0 0 2.5 12c1 2 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1" />
     </Svg>
 );
+/** A line with a piece missing: what the cleaning took out. */
+export const RemovedIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M3 18c3 0 3.5-4 6-6M15 9c2-2 3-4 6-4M11.4 10.6h.01M13.2 9.6h.01" />
+    </Svg>
+);
 export const ShowIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M2.5 12c1-2 4.5-6 9.5-6s8.5 4 9.5 6c-1 2-4.5 6-9.5 6s-8.5-4-9.5-6Z" />

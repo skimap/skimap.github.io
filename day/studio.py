@@ -116,13 +116,18 @@ class StudioMixin:
             current = self._fields_read(kind, target, keys)
             if current is None:
                 raise StoreError(409, "gone")
-            if current != a:
+            if current != a or ("edits" in a and self._put_back_since(entry_id, target)):
                 raise StoreError(409, "changed_since")
 
             def put_back():
                 self._fields_write(kind, target, b)
                 self._db.execute("update log set undone=1 where id=?", (entry_id,))
             self._act(account, "undo", kind, target, keys, put_back)
+
+    def _put_back_since(self, entry_id, target) -> bool:
+        """A removed part was put back after this row: its edits count over points that are others now. Lock held."""
+        return self._db.execute("select 1 from log where id>? and action='put_back' and target=? and undone=0",
+                                (entry_id, target)).fetchone() is not None
 
     def _undo_batch(self, account, entry_id, before, after):
         """Undo of a batch row (`before`/`after`: track id -> fields): every track goes back, or none does

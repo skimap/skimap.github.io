@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, trackName, visibleOrder, windowRows, flatten,
+  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, shortDate, trackName, visibleOrder, windowRows, flatten,
   type Row,
 } from './listModel'
 
@@ -205,4 +205,12 @@ describe('whose ski day', () => {
   it('is found by name and by the end of the id', () => {
     for (const q of ['arvai', '4F2A']) expect(filterRows([day, ...rows], 'all', q).map(r => r.id)).toEqual(['day-1'])
   })
+})
+it('writes a date short, with the year only when it is not from the last months', () => {
+  const now = new Date('2026-12-29T12:00:00')
+  expect(shortDate('2026-12-27', 'hu', now)).toBe('dec. 27.')
+  expect(shortDate('2026-12-27', 'en', now)).toBe('27 Dec')
+  expect(shortDate('2025-02-08', 'hu', now)).toBe('2025. febr. 8.')
+  expect(shortDate('2025-02-08', 'en', now)).toBe('8 Feb 2025')
+  expect(shortDate(null, 'hu', now)).toBeNull(); expect(shortDate('x', 'hu', now)).toBeNull()
 })

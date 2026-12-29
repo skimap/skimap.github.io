@@ -18,7 +18,8 @@ export interface TrackListProps {
   current: string | null
   onFilter: (f: Filter) => void
   onQuery: (q: string) => void
-  onSelect: (ids: Set<string>, current: string | null) => void
+  /** `several`: files are being ticked, rather than one opened */
+  onSelect: (ids: Set<string>, current: string | null, several: boolean) => void
 }
 
 const FILTER_KEY = {
@@ -80,12 +81,12 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     if (!next.delete(key)) next.add(key)
     return next
   })
-  const selectAll = () => { const r = selectAllFiltered(filtered, current); anchorRef.current = null; onSelect(r.ids, r.current) }
-  const clear = () => { anchorRef.current = null; onSelect(new Set(), null) }
+  const selectAll = () => { const r = selectAllFiltered(filtered, current); anchorRef.current = null; onSelect(r.ids, r.current, true) }
+  const clear = () => { anchorRef.current = null; onSelect(new Set(), null, false) }
   const pick = (id: string, mod: {shift: boolean; toggle: boolean}) => {
     const r = clickSelect(order, current, id, selected, mod)
     anchorRef.current = r.anchor !== null && r.current !== null ? {anchor: r.anchor, focus: r.current} : null
-    onSelect(r.ids, r.current)
+    onSelect(r.ids, r.current, mod.shift || mod.toggle)
   }
   const onRowClick = (id: string) => (e: MouseEvent) => pick(id, {shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey})
 
@@ -94,7 +95,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     const r = moveSelection(order, a && a.focus === current ? a.anchor : current, current, step, extend)
     if (!r) return
     anchorRef.current = {anchor: r.anchor, focus: r.current}
-    onSelect(r.ids, r.current)
+    onSelect(r.ids, r.current, extend)
     const el = scroller.current
     const y = flat.findIndex(i => i.kind === 'row' && i.row.id === r.current) * ROW_H
     if (el && y < el.scrollTop) el.scrollTop = y
@@ -104,7 +105,6 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
   const onKeyDown = (e: KeyboardEvent) => {
     if (isTypingTarget(e.target as HTMLInputElement)) return
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll() }
-    else if (e.key === 'Escape') clear()
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); move(e.key === 'ArrowDown' ? 1 : -1, e.shiftKey) }
   }
 
@@ -143,7 +143,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
           className="mt-2 box-border min-h-[36px] w-full rounded-btn border border-field-border bg-surface px-2 text-body text-ink"/>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-footnote text-ink-2">
           {filtered.length > 0 && (
-            <button type="button" onClick={selectAll} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent underline">
+            <button type="button" onClick={selectAll} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent-text underline">
               {format(t('studio.list.selectAll'), {n: filtered.length})}
             </button>
           )}
@@ -151,7 +151,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
             <>
               <span className="tabular-nums">{format(t('studio.list.selected'), {n: selected.size})}</span>
               {hiddenSelected > 0 && <span className="tabular-nums">{format(t('studio.list.hiddenSel'), {n: hiddenSelected})}</span>}
-              <button type="button" onClick={clear} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent underline">
+              <button type="button" onClick={clear} className="min-h-[32px] border-0 bg-transparent p-0 text-footnote text-accent-text underline">
                 {t('studio.list.clear')}
               </button>
             </>

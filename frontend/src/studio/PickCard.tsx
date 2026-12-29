@@ -15,7 +15,7 @@ export function PickCard({rows, current, onChoose, onHover}: Props) {
   const {t, lang} = useLang()
   return (
     <div role="dialog" aria-label={format(t('studio.pick.title'), {n: rows.length})}
-      className="absolute left-3 top-3 z-10 flex max-h-[60%] w-[240px] max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-tile border border-separator bg-surface shadow-lg">
+      className="absolute left-3 top-3 z-10 md:left-[408px] md:top-4 flex max-h-[60%] w-[240px] max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-tile border border-separator bg-surface shadow-lg">
       <p className="m-0 shrink-0 border-b border-separator px-3 py-2 text-subhead font-semibold text-ink">
         {format(t('studio.pick.title'), {n: rows.length})}
       </p>
@@ -27,7 +27,7 @@ export function PickCard({rows, current, onChoose, onHover}: Props) {
             <li key={r.id}>
               <button type="button" onClick={() => onChoose(r.id)} onMouseEnter={() => onHover(r.id)} onFocus={() => onHover(r.id)} onBlur={() => onHover(null)}
                 aria-current={r.id === current ? 'true' : undefined}
-                className={`flex min-h-[36px] w-full flex-col items-start border-0 px-3 py-1 text-left text-footnote text-ink ${r.id === current ? 'bg-accent-tint font-semibold' : 'bg-transparent'}`}>
+                className={`flex min-h-[44px] w-full md:min-h-[36px] flex-col items-start border-0 px-3 py-1 text-left text-footnote text-ink ${r.id === current ? 'bg-accent-tint font-semibold' : 'bg-transparent'}`}>
                 <span className="w-full truncate">{name}</span>
                 {when && <span className="text-ink-2">{when}</span>}
               </button>

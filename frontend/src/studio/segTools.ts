@@ -1,11 +1,10 @@
 // The pure parts of the slope section panel: a section's state, the body of a decision, the shapes the
 // map draws for sections changed since the build, and the edit form's values.
 import type {MultiPolygon, Polygon} from 'geojson'
-import type {StringKey} from '../i18n'
+import {format, type StringKey} from '../i18n'
 import type {DecideBody, DecisionRow, Level} from './api'
 import type {StudioData, StudioSegment} from './data'
-import {decisionFor} from './segTodo'
-
+import {decisionFor, type SegTodoItem} from './segTodo'
 import type {SegmentStats} from '../map/segments'
 import {ofShownSections} from '../map/manifest'
 
@@ -82,3 +81,30 @@ export function formChange(runName: string, colour: string, grade: string): Pick
   const run = runName.trim() === '' ? null : runName.trim()
   return {run, signed: run === null ? null : levelOf(colour), grade: levelOf(grade)}
 }
+
+/** Which one of its run's sections each section is, for the runs that have several in the resort (in the order of
+ *  their ids, so that the numbers stay the same from one look to the next). */
+export function sectionParts(data: StudioData, published: Record<string, SegmentStats> | null, resort: string | null): Map<string, number> {
+  const byRun = new Map<string, string[]>()
+  for (const [seg, entry] of Object.entries(data.segments)) {
+    const run = entry.resort === resort ? statsFor(published, seg, entry)?.run : null
+    if (run) byRun.set(run, [...(byRun.get(run) ?? []), seg])
+  }
+  const out = new Map<string, number>()
+  for (const segs of byRun.values()) {
+    if (segs.length > 1) segs.sort((a, b) => a.localeCompare(b, 'en', {numeric: true})).forEach((seg, i) => out.set(seg, i + 1))
+  }
+  return out
+}
+
+/** "10. pálya, 3. szakasz": a section by its run, never by its raw id. */
+export function sectionName(run: string | null | undefined, part: number | undefined, t: (k: StringKey) => string): string {
+  if (!run) return t('studio.sec.unnamed')
+  const name = /^\d+$/.test(run) ? format(t('studio.sec.number'), {run}) : /^\d+[a-z]{1,2}$/i.test(run) ? format(t('studio.sec.code'), {run}) : run
+  return part === undefined ? name : format(t('studio.sec.part'), {name, n: part})
+}
+
+/** A section's state in the to-do list as words; the reason it waits. */
+export const REASON_TEXT = {
+  reported: 'studio.reason.reported', drift: 'studio.reason.drift', low: 'studio.reason.low',
+} as const satisfies Record<SegTodoItem['reason'], StringKey>

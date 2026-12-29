@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import type {TrackRow} from './api'
 import type {StudioReport} from './api'
-import {actionProblem, cutDraftEdits, cutEdits, draftFor, metaFields, moveHandle, nearestIndex, reportActions, splitKept, trackButtons, trimEdits} from './trackTools'
+import {actionProblem, cutDraftEdits, cutEdits, draftFor, metaFields, nearestIndex, reportActions, splitKept, trackButtons, trimEdits} from './trackTools'
 
 const P = [[[47, 12, 0, 0], [47, 12.001, 0, 1]], [[47.01, 12, 0, 2], [47.02, 12, 0, 3]]]
 it('picks the nearest point across pieces', () => expect(nearestIndex(P, [12, 47.0199])).toBe(3))
@@ -47,13 +47,6 @@ describe('edit bodies follow normalize_edits', () => {
 it('starts the draft from the edits or the whole track', () => {
   expect(draftFor(null, 10)).toEqual({start: 0, end: 9, cutFrom: 4, cutTo: 4})
   expect(draftFor({keep: [2, 7], cuts: []}, 10)).toEqual({start: 2, end: 7, cutFrom: 4, cutTo: 4})
-})
-it('moves the nearest handle to the clicked point', () => {
-  const d = {start: 0, end: 9, cutFrom: 4, cutTo: 5}
-  expect(moveHandle(d, 1)).toEqual({...d, start: 1})
-  expect(moveHandle(d, 8)).toEqual({...d, end: 8})
-  expect(moveHandle(d, 3)).toEqual({...d, cutFrom: 3})
-  expect(moveHandle({...d, cutFrom: 4, cutTo: 4}, 6)).toEqual({...d, cutFrom: 4, cutTo: 6})
 })
 it('splits a track into the kept and the removed lines, as [lon, lat]', () => {
   const pieces = [[[10, 1], [20, 2], [30, 3], [40, 4], [50, 5]]]

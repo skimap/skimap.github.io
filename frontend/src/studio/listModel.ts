@@ -1,7 +1,8 @@
 // The studio's file list, as pure logic: which rows a chip and a search keep, how they group by
 // season and day, how clicks change the selection and which rows are drawn for a scroll position.
-import type {StringKey} from '../i18n'
+import type {Lang, StringKey} from '../i18n'
 import {personLabel} from '../day/person'
+import {formatDate} from '../map/descents'
 import type {TrackRow} from './api'
 
 /** A listing row. `reported` is set by the caller from the resort's open reports; `km` is the track's length when known. */
@@ -68,12 +69,21 @@ export function seasonOf(date: string | null): string | null {
 
 export interface Group { key: string; label: string | null; season: string | null; rows: Row[]; collapsed: boolean }
 
-/** The time of day a ski day was added, "HH:MM", or '' when the row has none. */
 /** The last part of an archive file's path. */
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 /** What a file is called everywhere in the studio: an archive file by its name, a ski day by its skier. */
 export const trackName = (r: TrackRow, t: (k: StringKey) => string): string =>
   r.source === 'archive' ? baseName(r.label ?? r.id) : personLabel(r.person, t) ?? r.skier ?? t('studio.skiDay')
+const RECENT_MS = 270 * 24 * 3600_000
+/** A date in few letters: "dec. 27.", with the year when it is not from the last months. */
+export function shortDate(date: string | null, lang: Lang, now = new Date()): string | null {
+  if (formatDate(date, lang) === null) return null
+  const d = new Date(`${date}T12:00:00`)
+  const age = now.getTime() - d.getTime()
+  return d.toLocaleDateString(lang === 'hu' ? 'hu-HU' : 'en-GB',
+    {month: 'short', day: 'numeric', ...(age > RECENT_MS || age < -RECENT_MS ? {year: 'numeric'} : {})})
+}
+/** The time of day a ski day was added, "HH:MM", or '' when the row has none. */
 export const timeOf = (r: Row): string => /T(\d\d:\d\d)/.exec(r.added ?? '')?.[1] ?? ''
 const byTime = (a: Row, b: Row) => timeOf(a).localeCompare(timeOf(b)) || (a.label ?? a.id).localeCompare(b.label ?? b.id)
 

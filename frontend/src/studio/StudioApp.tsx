@@ -228,7 +228,8 @@ export default function StudioApp() {
 
   return (
     <div className="flex h-dvh flex-col bg-surface text-ink">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-separator px-4 py-2">
+      {/* An open resort has the whole window; its list leads back here. */}
+      {route.view !== 'resort' && <header className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-separator px-4 py-2">
         <button type="button" onClick={() => go({view: 'list'})} className="min-h-[44px] text-title font-semibold text-ink">{t('studio.title')}</button>
         <span className="text-subhead text-ink-2">{t(ROLE_TEXT[session.role])}</span>
         <nav className="ml-auto flex flex-wrap items-center gap-2">
@@ -236,9 +237,8 @@ export default function StudioApp() {
           <Button variant="plain" small onClick={() => go({view: 'bin'})}>{t('studio.binTitle')}</Button>
           <Button variant="plain" small onClick={() => void signOut()}>{t('day.signOut')}</Button>
         </nav>
-      </header>
-      {/* Panes sit side by side from 768 px and stack in one column below it. */}
-      <main className={`flex min-h-0 flex-1 flex-col md:flex-row ${route.view === 'resort' ? 'overflow-auto md:overflow-hidden' : 'overflow-auto'}`}>
+      </header>}
+      <main className={`flex min-h-0 flex-1 flex-col ${route.view === 'resort' ? 'overflow-hidden' : 'overflow-auto md:flex-row'}`}>
         {route.view === 'list' && (
           <div className="min-w-0 flex-1">
             <MapBuild token={token!} manifest={session.loaded.manifest} sentFor={undoSentFor} onSent={setUndoSentFor}/>

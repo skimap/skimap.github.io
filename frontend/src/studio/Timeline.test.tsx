@@ -9,35 +9,20 @@ const timed = (steps: number[]): TrackPoint[] => {
   let lat = 47, t = 1000
   return [[lat, 16, 1000, t], ...steps.map(m => [lat += m * M, 16, 1000, t += 1])]
 }
-const untimed = timed([10, 10, 10, 10]).map(p => [p[0], p[1], p[2], null])
+const points = timed([10, 10, 300, 10])
 const draft = {start: 0, end: 4, cutFrom: 2, cutTo: 2}
 const render = (p: Partial<Parameters<typeof Timeline>[0]> = {}) => renderToStaticMarkup(
-  <LangProvider><Timeline points={timed([10, 10, 300, 10])} jumpList={jumps(p.points ?? timed([10, 10, 300, 10]))} draft={draft} editable onDraft={() => {}} onScrub={() => {}} onCutJump={() => {}} {...p}/></LangProvider>)
+  <LangProvider><Timeline points={points} jumpList={jumps(points)} draft={draft} editable onDraft={() => {}} onEnd={() => {}} onScrub={() => {}} {...p}/></LangProvider>)
 
-it('shows a quiet placeholder and no lane when nothing is selected', () => {
+it('draws an empty lane while the points are on their way', () => {
   const h = render({points: []})
-  expect(h).toContain('Pick a file')
-  expect(h).not.toContain('data-jump')
-  expect(h).not.toContain('data-handle')
+  expect(h).toContain('data-track'); expect(h).not.toContain('data-handle')
 })
-it('draws one red marker per jump and no cut button until a jump is current', () => {
-  const h = render()
-  expect(h.match(/data-jump=/g)).toHaveLength(1)
-  expect(h).not.toContain('Cut this jump')
+it('draws one mark per jump', () => {
+  expect(render().match(/data-jump=/g)).toHaveLength(1)
+  expect(render({jumpList: []})).not.toContain('data-jump')
 })
-it('offers "Cut this jump" for the current jump', () => {
-  expect(render({jump: 2})).toContain('Cut this jump')
-  expect(render({scrub: 3})).toContain('Cut this jump')   // the scrub line is on the jump's points
-  const long = timed([...Array(40).fill(10), 300, 10])
-  expect(render({points: long, scrub: 41})).toContain('Cut this jump')
-  expect(render({points: long, scrub: 3})).not.toContain('Cut this jump')
-})
-it('draws what the saved edits take away, grey, and no marker for a jump that is gone', () => {
-  const h = render({removed: [[0, 1], [3, 4]], jumpList: []})
-  expect(h.match(/data-removed/g)).toHaveLength(2)
-  expect(h).not.toContain('data-jump')
-})
-it('has trim handles at both ends, and the selected range only when there is one', () => {
+it('has handles at both ends, and the marked part only when there is one', () => {
   const h = render()
   expect(h.match(/data-handle="(start|end)"/g)).toHaveLength(2)
   expect(h).not.toContain('data-range')
@@ -45,15 +30,7 @@ it('has trim handles at both ends, and the selected range only when there is one
   expect(r).toContain('data-range')
   expect(r.match(/data-handle="cut(From|To)"/g)).toHaveLength(2)
 })
-it('shows the scrub line with its time label', () => {
-  expect(render({scrub: 2})).toContain('0:02 · 36 km/h')
-  expect(render()).not.toContain('km/h')
-})
-it('labels a track with no times', () => {
-  expect(render({points: untimed})).toContain('no times')
-  expect(render()).not.toContain('no times')
-  expect(render({points: untimed}).match(/data-jump=/g)).toBeNull()
-})
-it('a file you cannot edit has no draggable handles', () => {
+it('shows the scrub line, and no handles on a file that cannot be edited', () => {
+  expect(render({scrub: 2})).toContain('data-scrub'); expect(render()).not.toContain('data-scrub')
   expect(render({editable: false})).not.toContain('data-handle')
 })

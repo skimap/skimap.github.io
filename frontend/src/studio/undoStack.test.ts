@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {afterUndo, pushUndo} from './undoStack'
+import {afterUndo, pushUndo, type UndoEntry} from './undoStack'
 import {actionProblem} from './trackTools'
 
 it('pushes only the log rows this editor got back, newest last', () => {
@@ -11,7 +11,7 @@ it('keeps the newest fifty', () => {
   expect(pushUndo(s, 99)).toHaveLength(50); expect(pushUndo(s, 99)[49]).toBe(99); expect(pushUndo(s, 99)[0]).toBe(1)
 })
 it('repeated undo walks back through the own changes', () => {
-  let s = [1, 2, 3]
+  let s: UndoEntry[] = [1, 2, 3]
   s = afterUndo(s, 'ok'); expect(s).toEqual([1, 2])
   s = afterUndo(s, 'ok'); expect(s).toEqual([1])
 })
@@ -25,4 +25,8 @@ it('a network failure keeps the stack; an undone or gone row leaves it', () => {
 })
 it('says in words why a 409 changed_since undo changed nothing', () => {
   expect(actionProblem('changed_since')).toBe('studio.err.changed_since')
+})
+it('a change of several log rows is one entry; one with no row at all is none', () => {
+  expect(pushUndo([1], [4, 5])).toEqual([1, [4, 5]]); expect(pushUndo([1], [4])).toEqual([1, 4]); expect(pushUndo([1], [])).toEqual([1])
+  expect(afterUndo([1, [4, 5]], 'ok')).toEqual([1])
 })

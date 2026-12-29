@@ -266,3 +266,36 @@ export const CompassIcon = ({ size = 22 }: P) => (
         <path d="M12 22 8 12h8Z" />
     </Svg>
 );
+/** A bin. */
+export const BinIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+    </Svg>
+);
+export const StarIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" />
+    </Svg>
+);
+/** An eye struck through: hidden from the map. */
+export const HideIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m3 3 18 18M10.6 6.1A10 10 0 0 1 12 6c5 0 8.5 4 9.5 6a14 14 0 0 1-2.7 3.5M6.5 7.6A14 14 0 0 0 2.5 12c1 2 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1" />
+    </Svg>
+);
+export const ShowIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M2.5 12c1-2 4.5-6 9.5-6s8.5 4 9.5 6c-1 2-4.5 6-9.5 6s-8.5-4-9.5-6Z" />
+        <circle cx="12" cy="12" r="2.5" />
+    </Svg>
+);
+export const PenIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m4 20 1-4L16.5 4.5l3 3L8 19z" />
+    </Svg>
+);
+export const WarnIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 4 2.8 19.5h18.4zM12 10v4M12 17h.01" />
+    </Svg>
+);

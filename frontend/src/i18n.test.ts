@@ -144,7 +144,6 @@ describe('names (UX sequences naming pass)', () => {
     ['seg.of', 'Slope section {k} of {n}', '{k}. pályaszakasz / {n}'],
     ['legend.tapSegment', 'Tap a slope section for its numbers', 'Koppints egy pályaszakaszra a részletekért'],
     ['seg.signed', 'Marked grade', 'Kitáblázott'],
-    ['seg.measured', 'Measured', 'Mért'],
     ['seg.within', 'Matches its marked colour', 'Megfelel a kitáblázott színének'],
     ['seg.edge', 'On the edge of its marked colour', 'A kitáblázott színe határán van'],
     ['seg.easier', 'Easier than marked', 'Könnyebb a kitáblázottnál'],

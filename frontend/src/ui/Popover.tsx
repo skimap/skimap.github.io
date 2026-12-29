@@ -1,9 +1,10 @@
-import {ReactNode, useEffect, useRef} from 'react'
+import {ReactNode, RefObject, useEffect, useRef} from 'react'
 import {useLang} from '../i18n'
 import {useBackClose} from '../components/useBackClose'
 import {IconButton} from './Button'
 import {CloseIcon} from './icons'
 import {useWindowFocus} from './useWindowFocus'
+import {SMALL_WINDOW, useWindowMotion} from './windows'
 
 const WIDTH = 420;
 const MARGIN = 8;
@@ -37,7 +38,6 @@ interface PopoverProps {
 
 /** A 420 px card under its anchor (from 640 px). Esc or a click outside closes it. */
 export default function Popover({open, anchor, onClose, title, children}: PopoverProps) {
-    const {t} = useLang();
     const card = useRef<HTMLDivElement>(null);
     const shown = open && anchor !== null;
     useBackClose(shown, onClose);
@@ -48,12 +48,17 @@ export default function Popover({open, anchor, onClose, title, children}: Popove
         document.addEventListener('pointerdown', down);
         return () => document.removeEventListener('pointerdown', down);
     }, [shown, onClose]);
-    if (!shown || !anchor) return null;
+    return shown ? <Card card={card} anchor={anchor} onClose={onClose} title={title}>{children}</Card> : null;
+}
+
+function Card({card, anchor, onClose, title, children}: {card: RefObject<HTMLDivElement>; anchor: DOMRect; onClose: () => void; title: string; children?: ReactNode}) {
+    const {t} = useLang();
+    useWindowMotion(card, SMALL_WINDOW);
     const vw = typeof window === 'undefined' ? {width: 1280, height: 800} : {width: window.innerWidth, height: window.innerHeight};
     const {left, top} = popoverPosition(anchor, vw, WIDTH);
     return (
         <div role="dialog" aria-label={title} ref={card} tabIndex={-1}
-             style={{position: 'fixed', left, top, width: WIDTH, maxWidth: `calc(100vw - ${2 * MARGIN}px)`, maxHeight: `calc(100dvh - ${top + MARGIN}px)`}}
+             style={{position: 'fixed', left, top, width: WIDTH, maxWidth: `calc(100vw - ${2 * MARGIN}px)`, maxHeight: `calc(100dvh - ${top + MARGIN}px)`, transformOrigin: `${(anchor.left + anchor.right) / 2 - left}px 0`}}
              className="z-[1150] flex flex-col bg-surface text-ink rounded-sheet shadow-sheet outline-none">
             <div className="shrink-0 flex items-center gap-2 pl-4 pr-2 py-2">
                 <h2 className="flex-1 min-w-0 m-0 text-headline font-bold break-words">{title}</h2>

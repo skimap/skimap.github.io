@@ -1,8 +1,9 @@
-import type {ReactNode, RefObject} from 'react'
+import {useRef, type ReactNode, type RefObject} from 'react'
 import {format, useLang} from '../i18n'
 import {IconButton} from '../ui/Button'
 import {GroupIcon, MoreIcon, UploadIcon} from '../ui/icons'
 import AccountButton from './AccountButton'
+import {useGlide} from './useGlide'
 
 interface ToolbarProps {
     /** Left out when the site has no day server, no live group or no account. */
@@ -47,8 +48,10 @@ export default function Toolbar({onDay, onGroup, onAccount, onMore, locate, comp
             <span>{sharing.count}</span>
         </span>
     );
+    const row = useRef<HTMLDivElement>(null);
+    useGlide(row, 'right');
     return (
-        <div data-testid="toolbar" data-popover-bar="" style={{...(offset > 0 ? {right: offset} : {}), maxWidth: `calc(100% - ${offset + (searchHidden ? 16 : 316)}px)`}}
+        <div ref={row} data-testid="toolbar" data-popover-bar="" style={{...(offset > 0 ? {right: offset} : {}), maxWidth: `calc(100% - ${offset + (searchHidden ? 16 : 316)}px)`}}
              className="pointer-events-auto absolute z-[1000] top-[calc(0.5rem+env(safe-area-inset-top))] right-2 glass rounded-btn shadow-control flex items-center gap-1 p-1">
             {onDay && label(t('more.day'), <UploadIcon size={20}/>, () => onDay(), 'toolbar-day')}
             {onGroup && label(t('live.title'), <GroupIcon size={20}/>, onGroup, 'toolbar-group', dot,

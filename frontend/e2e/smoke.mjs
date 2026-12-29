@@ -1484,7 +1484,38 @@ async function cardsScenario(browser) {
     }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
+    await windowsOfALaptop(browser);
     console.log('OK cards');
+}
+
+/** On a laptop the route panel slides in from the left and out to it, and pushes the map key along. */
+async function windowsOfALaptop(browser) {
+    if (!manifest.routes) return;
+    step('cards: the route panel of a laptop');
+    const {context, page, errors} = await freshContext(browser, {width: 1180, height: 760}, false);
+    await page.goto(`${SITE}/?from=${WAYS.from}&to=${WAYS.to}&mode=fastest#14/${WAYS.to[0]}/${WAYS.to[1]}`);
+    const panel = page.getByRole('dialog', {name: 'Plan a route'}), key = page.getByTestId('legend');
+    await panel.getByTestId('go').waitFor({timeout: 20000});
+    await page.waitForTimeout(900);
+    const place = async () => (await key.boundingBox()).x, pushed = await place();
+    // What the browser was given to play: the map draws too slowly here to see each step of it.
+    const slides = async (button, from, to) => {
+        const xs = await button.evaluate(async b => {
+            b.click();
+            await new Promise(done => setTimeout(done));
+            const key = document.querySelector('aside')?.getAnimations()[0]?.effect.getKeyframes() ?? [];
+            return key.map(k => Math.round(parseFloat(k.transform.slice('translateX('.length))));
+        });
+        check(xs.length > 15 && xs[0] === from && xs.at(-1) === to && largestStep(xs) < 90, `the panel goes from ${from} to ${to} in small steps (got ${xs})`);
+        await page.waitForTimeout(1200);
+    };
+    await slides(panel.getByRole('button', {name: 'Close'}), 0, -450);
+    check(await page.locator('.sheet-left').count() === 0, 'nothing of the panel is left behind');
+    check(pushed > 400 && await place() < 20, `the key is back at the edge (from ${pushed})`);
+    await slides(page.getByTestId('route-bar').getByRole('button', {name: 'Open'}), -450, 0);
+    check(await place() === pushed && Math.round((await panel.boundingBox()).x) === 0, 'panel and key are in place');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
 }
 
 /** A slope section shows only its steepness colours and height lines: a ground covers the recorded lines behind it,

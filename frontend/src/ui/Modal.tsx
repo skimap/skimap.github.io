@@ -1,10 +1,13 @@
-import {Fragment, ReactNode, useRef} from 'react'
+import {Fragment, ReactNode, RefObject, useLayoutEffect, useRef} from 'react'
 import {useLang} from '../i18n'
 import {useBackClose} from '../components/useBackClose'
 import {IconButton} from './Button'
 import {CloseIcon} from './icons'
 import {VALUE_TONE, type RowTone} from './List'
+import {moves} from './sheetStage'
+import {useMark} from './useMark'
 import {useWindowFocus} from './useWindowFocus'
+import {BIG_WINDOW, useWindowMotion} from './windows'
 
 export interface ModalTab {
     id: string;
@@ -35,12 +38,29 @@ const TAB = 'w-full min-h-[44px] px-3 py-1 flex items-center gap-3 rounded-btn t
 
 /** A window over a dim scrim (from 640 px): 1200x800 clamped to the viewport. Focus is trapped
  * in it; Esc, Back, the X and a click on the scrim close it. */
-export default function Modal({open, onClose, title, tabs, tabsFooter, activeTab, onTab, children, testId}: ModalProps) {
-    const {t} = useLang();
+export default function Modal({open, ...p}: ModalProps) {
     const win = useRef<HTMLDivElement>(null);
-    useBackClose(open, onClose);
-    useWindowFocus(open, win, onClose, true);
-    if (!open) return null;
+    useBackClose(open, p.onClose);
+    useWindowFocus(open, win, p.onClose, true);
+    return open ? <Window {...p} win={win}/> : null;
+}
+
+/** Another tab's content comes up a little as it fades in. */
+function useNewPane(pane: RefObject<HTMLElement>, tab: string | undefined): void {
+    const last = useRef(tab);
+    useLayoutEffect(() => {
+        if (last.current === tab) return;
+        last.current = tab;
+        if (moves()) pane.current?.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: 'ease-out'});
+    }, [pane, tab]);
+}
+
+function Window({win, onClose, title, tabs, tabsFooter, activeTab, onTab, children, testId}: Omit<ModalProps, 'open'> & {win: RefObject<HTMLDivElement>}) {
+    const {t} = useLang();
+    const all = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null), pane = useRef<HTMLDivElement>(null);
+    useWindowMotion(all, BIG_WINDOW);
+    useMark(list, activeTab ?? null);
+    useNewPane(pane, activeTab);
     const shown = tabs?.find(tab => tab.id === activeTab);
     const tabRow = (tab: ModalTab) => {
         const on = tab.id === activeTab;
@@ -57,13 +77,14 @@ export default function Modal({open, onClose, title, tabs, tabsFooter, activeTab
             ? <a href={tab.href} target="_blank" rel="noopener" className={`${TAB} bg-transparent text-ink active:bg-surface-2`}>{inner}</a>
             : (
                 <button type="button" role="tab" aria-selected={on} onClick={() => onTab?.(tab.id)}
-                        className={`${TAB} ${on ? 'bg-accent-tint text-accent-text font-semibold' : 'bg-transparent text-ink active:bg-surface-2'}`}>
+                        className={`relative ${TAB} bg-transparent ${on ? 'text-accent-text font-semibold' : 'text-ink active:bg-surface-2'}`}>
+                    {on && <span data-mark="" aria-hidden="true" className="absolute inset-0 -z-10 rounded-btn bg-accent-tint"/>}
                     {inner}
                 </button>
             );
     };
     return (
-        <div className="absolute inset-0 z-[1200] grid place-items-center">
+        <div ref={all} className="absolute inset-0 z-[1200] grid place-items-center">
             <div data-testid={`${testId}-scrim`} onClick={onClose} className="absolute inset-0 bg-scrim" aria-hidden="true"/>
             <div role="dialog" aria-modal="true" aria-label={title} data-testid={testId} ref={win} tabIndex={-1}
                  style={{width: 'min(1200px, 100vw - 64px)', height: 'min(800px, 100dvh - 64px)'}}
@@ -71,7 +92,7 @@ export default function Modal({open, onClose, title, tabs, tabsFooter, activeTab
                 {tabs && tabs.length > 0 && (
                     <div className="shrink-0 w-[220px] lg:w-[288px] flex flex-col border-r border-separator">
                         <h2 className="shrink-0 m-0 px-5 pt-4 pb-3 text-title font-bold break-words">{title}</h2>
-                        <div role="tablist" aria-label={title} aria-orientation="vertical" className="flex-1 min-h-0 px-2 pb-2 flex flex-col gap-1 overflow-y-auto">
+                        <div ref={list} role="tablist" aria-label={title} aria-orientation="vertical" className="relative isolate flex-1 min-h-0 px-2 pb-2 flex flex-col gap-1 overflow-y-auto">
                             {tabs.map((tab, i) => (
                                 <Fragment key={tab.id}>
                                     {tab.group && tab.group !== tabs[i - 1]?.group && <div role="presentation" className="px-3 pt-4 pb-1 text-footnote font-semibold text-ink-2">{tab.group}</div>}
@@ -87,7 +108,7 @@ export default function Modal({open, onClose, title, tabs, tabsFooter, activeTab
                         {shown ? <h3 className="flex-1 min-w-0 m-0 text-title font-bold break-words">{shown.label}</h3> : <h2 className="flex-1 min-w-0 m-0 text-title font-bold break-words">{title}</h2>}
                         <IconButton label={t('sheet.close')} onClick={onClose}><CloseIcon/></IconButton>
                     </div>
-                    <div key={activeTab} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 ${shown ? 'pt-2 lg:px-8' : ''}`}>{children}</div>
+                    <div key={activeTab} ref={pane} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 ${shown ? 'pt-2 lg:px-8' : ''}`}>{children}</div>
                 </div>
             </div>
         </div>

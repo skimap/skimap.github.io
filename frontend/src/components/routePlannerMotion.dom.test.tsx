@@ -248,7 +248,8 @@ describe('the planner and its bar', () => {
             anims = [];
             fireEvent.click(screen.getByText('open'));
             await flush();
-            expect(anims.filter(a => a.el !== dialog())).toHaveLength(0);
+            // On a laptop the bar only sinks a little and fades.
+            expect(anims.filter(a => a.el !== dialog() && !(wide && a.el.classList.contains('sheet-left')))).toHaveLength(0);
             expect(document.querySelector('.fold-black')).toBeNull();
             fireEvent.click(screen.getByText('toggle'));
             await flush();
@@ -279,6 +280,26 @@ describe('what glides', () => {
         top = 300;
         vi.stubGlobal('innerWidth', 900);
         rerender(<Row n={4}/>);
+        expect(anims).toHaveLength(0);
+    });
+    it('goes along sideways with a panel on a laptop, and not up or down', () => {
+        wide = true;
+        let left = 8;
+        Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {configurable: true, get(this: HTMLElement) { return this.dataset.testid === 'glides' ? left : 0; }});
+        function Key({n}: {n: number}) {
+            const el = useRef<HTMLDivElement>(null);
+            useGlide(el, 'left');
+            return <div><div ref={el} data-testid="glides">{n}</div></div>;
+        }
+        const {rerender} = render(<Key n={1}/>);
+        left = 444;
+        top = 300;
+        rerender(<Key n={2}/>);
+        expect(anims).toHaveLength(1);
+        expect([anims[0].frames[0].transform, anims[0].frames[anims[0].frames.length - 1].transform]).toEqual(['translateX(-436px)', 'translateX(0px)']);
+        delete (HTMLElement.prototype as {offsetLeft?: number}).offsetLeft;
+        anims = [];
+        rerender(<Row n={3}/>);
         expect(anims).toHaveLength(0);
     });
 });

@@ -387,6 +387,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     useEffect(() => { setSheets(s => settleRoute(s, planned !== null)); }, [sheets, planned]);
     const underSearch = useRef<HTMLDivElement>(null);
     useGlide(underSearch);
+    const statusBox = useRef<HTMLDivElement>(null);
+    useGlide(statusBox, 'left');
     const minimised = routeMinimised(sheets) && planned !== null;
     const barShown = followBarShown || minimised;
     useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
@@ -830,7 +832,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}
                 <div ref={underSearch} className="flex items-start justify-between gap-2 sm:contents">
-                    <div className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
+                    <div ref={statusBox} className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})} onClose={closeToast}/>}
                         {status?.kind === 'meet' && live.meet && banner &&

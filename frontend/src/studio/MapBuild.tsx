@@ -1,10 +1,10 @@
-// Above the studio's resort list: how old the map is, and putting the previous one back.
+// At the top of the history: which map is live, and putting the previous one back.
 import {useEffect, useState} from 'react'
 import {format, useLang, type Lang, type StringKey} from '../i18n'
 import {loadManifest, type Manifest} from '../map/manifest'
-import {Button} from '../ui/Button'
 import type {DayResult} from '../day/client'
 import {undoMap} from './api'
+import {DockButton} from './dock'
 
 export type UndoStep = 'idle' | 'confirm' | 'busy'
 
@@ -42,21 +42,21 @@ export function MapBuildView({manifest, step, sent, problem, onAsk, onCancel, on
   const built = new Date(manifest.built)
   const back = manifest.previous ? versionTime(manifest.previous) : null
   return (
-    <section data-testid="map-build" className="mx-auto flex w-full max-w-3xl flex-col gap-2 px-4 pt-4">
-      {!Number.isNaN(built.getTime()) && <p className="m-0 text-body text-ink">{format(t('studio.map.from'), {time: dateTime(built, lang)})}</p>}
+    <section aria-label={t('studio.map.now')} className="mx-4 mt-4 flex flex-col items-start gap-2.5 rounded-tile bg-surface-2 p-3.5">
+      <p className="m-0 text-footnote text-ink-2">{t('studio.map.now')}
+        {!Number.isNaN(built.getTime()) && <span className="block text-headline font-bold tabular-nums text-ink">{dateTime(built, lang)}</span>}
+      </p>
       {manifest.paused && <p className="m-0 text-subhead text-ink-2">{t('studio.map.paused')}</p>}
       {sent && <p role="status" className="m-0 text-subhead text-ink">{t('studio.map.sent')}</p>}
-      {!sent && back && step === 'idle' && (
-        <Button variant="secondary" className="self-start" data-testid="map-undo" onClick={onAsk}>{t('studio.map.back')}</Button>
-      )}
+      {!sent && back && step === 'idle' && <DockButton kind="raised" text={t('studio.map.back')} onClick={onAsk}/>}
       {!sent && back && step !== 'idle' && (
-        <div role="alert" className="flex flex-col gap-2">
-          <p className="m-0 text-subhead text-ink">{format(t('studio.map.confirm'), {time: dateTime(back, lang)})}</p>
+        <>
+          <p role="alert" className="m-0 text-subhead text-ink">{format(t('studio.map.confirm'), {time: dateTime(back, lang)})}</p>
           <div className="flex flex-wrap gap-2">
-            <Button data-testid="map-undo-yes" disabled={step === 'busy'} onClick={onConfirm}>{t('studio.map.yes')}</Button>
-            <Button variant="plain" disabled={step === 'busy'} onClick={onCancel}>{t('studio.cancel')}</Button>
+            <DockButton kind="main" text={t('studio.map.yes')} disabled={step === 'busy'} onClick={onConfirm}/>
+            <DockButton kind="plain" text={t('studio.cancel')} disabled={step === 'busy'} onClick={onCancel}/>
           </div>
-        </div>
+        </>
       )}
       {problem && <p role="alert" className="m-0 text-subhead text-danger">{t(problem)}</p>}
     </section>

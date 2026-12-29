@@ -1,48 +1,46 @@
-import {expect, it} from 'vitest'
-import {renderToStaticMarkup} from 'react-dom/server'
-import {STRINGS} from '../i18n'
+// @vitest-environment jsdom
+import {act, cleanup, fireEvent, render, screen} from '@testing-library/react'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {LangProvider, STRINGS} from '../i18n'
 import type {Role, TrackRow} from './api'
-import {BinListView} from './BinView'
 
-const en = (k: keyof typeof STRINGS.en) => STRINGS.en[k]
-const noop = () => {}
-const row = {id: 'day-1', source: 'day', state: 'bin', resort: 'Mátra', date: '2026-12-01', label: null} as unknown as TrackRow
-const row2 = {id: 'Mátra 5', source: 'archive', state: 'bin', resort: 'Mátra', date: null, label: 'a/b.gpx'} as unknown as TrackRow
-function bin(p: {role: Role; tracks: TrackRow[]; confirming?: boolean; problem?: string; lang?: 'en' | 'hu'}) {
-  return renderToStaticMarkup(
-    <BinListView tracks={p.tracks} role={p.role} confirming={p.confirming ?? false} busy={false} problem={p.problem ? p.problem as never : null}
-      t={en} lang={p.lang ?? 'en'} onRestore={noop} onEmpty={noop} onConfirm={noop} onCancel={noop}/>)
+const api = vi.hoisted(() => ({studioBin: vi.fn(), emptyBin: vi.fn(), trackAction: vi.fn()}))
+vi.mock('./api', () => api)
+import BinView from './BinView'
+
+const day = {id: 'day-1', source: 'day', state: 'bin', resort: 'Mátra', date: '2026-12-01', label: null, person: {id: '4f2a1c', name: 'Anna'}, changed: Date.UTC(2026, 11, 3, 10) / 1000} as unknown as TrackRow
+const file = {id: 'Mátra 5', source: 'archive', state: 'bin', resort: null, date: null, label: 'a/Mátra 5.gpx', changed: null} as unknown as TrackRow
+const onChanged = vi.fn()
+async function bin(role: Role, tracks: TrackRow[] | null) {
+  api.studioBin.mockResolvedValue(tracks ? {ok: true, data: {tracks}} : {ok: false})
+  await act(async () => { render(<LangProvider><BinView token="t" role={role} onChanged={onChanged}/></LangProvider>) })
 }
+const press = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole('button', {name})) }) }
+beforeEach(() => { vi.stubGlobal('navigator', {language: 'en'}); vi.useFakeTimers({toFake: ['Date'], now: new Date('2026-12-19T12:00:00')}) })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetAllMocks() })
 
-it('lets an editor restore but only the owner empty the bin', () => {
-  expect(bin({role: 'editor', tracks: [row]})).toContain('Restore')
-  expect(bin({role: 'editor', tracks: [row]})).not.toContain('Empty the bin')
-  expect(bin({role: 'owner', tracks: [row, row2], confirming: true})).toContain('Delete everything in the bin for good?')
-  expect(bin({role: 'owner', tracks: []})).toContain('The bin is empty')
+it('names what is in the bin, with its day, its resort and since when it is there', async () => {
+  await bin('owner', [day, file])
+  expect(screen.getAllByRole('listitem').map(li => li.textContent?.replace(/\u00a0/g, ' '))).toEqual([
+    expect.stringContaining('Anna1 Dec · Mátra · In the bin since 3 Dec'), expect.stringContaining('Mátra 5.gpxNo date')])
 })
-it('names the lines and keeps the confirmation inline', () => {
-  const h = bin({role: 'owner', tracks: [row, row2]})
-  expect(h).toContain('Ski day'); expect(h).toContain('Mátra 5'); expect(h).toContain('Empty the bin'); expect(h).not.toContain('Delete for good')
-  const c = bin({role: 'owner', tracks: [row], confirming: true})
-  expect(c).toContain('Delete for good'); expect(c).toContain('Cancel')
-  expect(bin({role: 'owner', tracks: [], problem: 'studio.failed'})).toContain('That did not work')
+it('puts a file back', async () => {
+  await bin('editor', [day]); api.trackAction.mockResolvedValue({ok: true}); api.studioBin.mockResolvedValue({ok: true, data: {tracks: []}})
+  await press('Restore: Anna')
+  expect(api.trackAction).toHaveBeenCalledWith('day-1', 'restore', {}, 't'); expect(onChanged).toHaveBeenCalled()
+  expect(screen.getByText('The bin is empty')).toBeTruthy()
 })
-
-it('tells binned ski days apart by the day they went into the bin', () => {
-  const a = {...row, id: 'day-a', date: null, changed: Date.UTC(2026, 11, 3, 10) / 1000} as unknown as TrackRow
-  const b = {...row, id: 'day-b', date: null, changed: Date.UTC(2026, 11, 5, 10) / 1000} as unknown as TrackRow
-  const h = bin({role: 'owner', tracks: [a, b]})
-  expect(h).toContain('3 December 2026'); expect(h).toContain('5 December 2026')
-  expect(h).toContain('In the bin since 3 December 2026')
-  expect(bin({role: 'owner', tracks: [a], lang: 'hu'})).toContain('In the bin since 2026. december 3.')  // the date follows lang, the words follow t
-  expect(STRINGS.hu['studio.bin.since']).toBe('Lomtárban {date} óta')
-  expect(bin({role: 'owner', tracks: [{...row2, changed: Date.UTC(2026, 11, 3) / 1000} as unknown as TrackRow]})).not.toContain('December')
+it('only the owner empties it, after a second press', async () => {
+  await bin('editor', [day]); expect(screen.queryByRole('button', {name: 'Empty the bin'})).toBeNull(); cleanup()
+  await bin('owner', [day, file]); api.emptyBin.mockResolvedValue({ok: true, data: {removed: 2}})
+  await press('Empty the bin'); expect(api.emptyBin).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toContain('Delete everything in the bin for good? (2 in the bin)')
+  await press('Cancel'); expect(screen.queryByRole('alert')).toBeNull()
+  await press('Empty the bin'); await press('Delete for good'); expect(api.emptyBin).toHaveBeenCalledWith('t')
 })
-it('words the empty confirmation for anything in the bin and keeps the count', () => {
-  const h = bin({role: 'owner', tracks: [row, row2], confirming: true})
-  expect(h).toContain('2'); expect(h).not.toContain('ski days')
-  expect(STRINGS.hu['studio.emptyConfirm']).toContain('lomtár teljes tartalmát')
+it('does not call the bin empty when it could not be read', async () => {
+  await bin('owner', null)
+  expect(screen.getByRole('alert').textContent).toContain('That did not work'); expect(screen.queryByText('The bin is empty')).toBeNull()
+  api.studioBin.mockResolvedValue({ok: true, data: {tracks: [day]}}); await press('Try again'); expect(screen.getByText('Anna')).toBeTruthy()
 })
-it('names a binned ski day by its skier', () => {
-  expect(bin({role: 'owner', tracks: [{...row, person: {id: '4f2a1c', name: 'Anna'}}]})).toContain('Anna · 2026-12-01 · Mátra')
-})
+it('words the empty confirmation for anything in the bin', () => { expect(STRINGS.hu['studio.emptyConfirm']).not.toContain('nap') })

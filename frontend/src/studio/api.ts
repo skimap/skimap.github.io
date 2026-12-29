@@ -85,6 +85,8 @@ export interface LogEntry {
   name?: string | null
   /** whose ski day it was done to; null for anything else */
   person?: Person | null
+  /** how many files an action on several was on (one: `target` says which); an older server does not say */
+  files?: number | null
   action: string
   kind: string
   target: string

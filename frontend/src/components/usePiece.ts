@@ -8,11 +8,11 @@ export const BOTTOM: PieceKind = {name: 'bottom', away: 100, fades: false};
 export const SUN: PieceKind = {name: 'sun', away: 260, fades: false};
 export const POINTS: PieceKind = {name: 'points', away: -190, fades: true, planner: true};
 
-/** Phones: what is in `ref` comes in from its side and leaves to it (ui/pieces.ts). */
+/** What is in `ref` comes in from its side and leaves to it (ui/pieces.ts). On a laptop only the search does. */
 export function usePiece(ref: RefObject<HTMLElement>, kind: PieceKind, shown = true): void {
     useLayoutEffect(() => {
         const el = ref.current, parent = el?.parentElement;
-        if (!shown || !el || !parent || isWide()) return;
+        if (!shown || !el || !parent || (isWide() && kind !== SEARCH)) return;
         pieceCame(kind, el);
         return () => {
             const row = el.offsetParent as HTMLElement | null;

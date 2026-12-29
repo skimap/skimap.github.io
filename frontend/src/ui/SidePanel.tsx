@@ -1,9 +1,10 @@
-import {ReactNode, useRef} from 'react'
+import {ReactNode, RefObject, useRef} from 'react'
 import {useLang} from '../i18n'
 import {useBackClose} from '../components/useBackClose'
 import {IconButton} from './Button'
 import {CloseIcon} from './icons'
 import {useWindowFocus} from './useWindowFocus'
+import {LEFT_PANEL, RIGHT_PANEL, useWindowMotion} from './windows'
 
 interface SidePanelProps {
     open: boolean;
@@ -27,13 +28,17 @@ interface SidePanelProps {
 
 /** A 420 px panel on the left or right edge (from 640 px), full height under the safe area. The
  * map stays usable beside it, so focus is not trapped. */
-export default function SidePanel({open, side, title, onClose, children, footer, width = 420, back = open, onBack, actions}: SidePanelProps) {
-    const {t} = useLang();
+export default function SidePanel({open, back = open, ...p}: SidePanelProps) {
     const panel = useRef<HTMLElement>(null);
-    const leave = onBack ?? onClose;
+    const leave = p.onBack ?? p.onClose;
     useBackClose(open && back, leave);
     useWindowFocus(open, panel, leave as () => void);
-    if (!open) return null;
+    return open ? <Panel {...p} panel={panel}/> : null;
+}
+
+function Panel({panel, side, title, onClose, children, footer, width = 420, actions}: Omit<SidePanelProps, 'open' | 'back' | 'onBack'> & {panel: RefObject<HTMLElement>}) {
+    const {t} = useLang();
+    useWindowMotion(panel, side === 'left' ? LEFT_PANEL : RIGHT_PANEL);
     return (
         <aside role="dialog" aria-label={title} ref={panel} tabIndex={-1} style={{width}}
                className={`absolute z-[1100] top-[env(safe-area-inset-top)] bottom-0 ${side === 'left' ? 'left-0 border-r' : 'right-0 border-l'} max-w-full flex flex-col bg-surface text-ink border-separator shadow-sheet outline-none`}>

@@ -7,7 +7,7 @@ import {isWide} from './useSheetMotion'
 
 const boxOf = (el: HTMLElement): BarBox => ({bottom: ((el.offsetParent as HTMLElement | null)?.clientHeight ?? 0) - el.offsetTop - el.offsetHeight, height: el.offsetHeight, side: el.offsetLeft});
 
-/** Phones: how the bar in `ref` comes and goes, and that a pull up on it opens what it stands for, under the same finger. */
+/** How the bar in `ref` comes and goes, and, on phones, that a pull up on it opens what it stands for, under the same finger. */
 export function useBarMotion(ref: RefObject<HTMLElement>, shown: boolean, onOpen: () => void): void {
     const open = useRef(onOpen);
     open.current = onOpen;
@@ -18,7 +18,7 @@ export function useBarMotion(ref: RefObject<HTMLElement>, shown: boolean, onOpen
     useLayoutEffect(() => { if (ref.current) { box.current = Object.assign(box.current ?? {}, boxOf(ref.current)); parent.current = ref.current.parentElement; } });
     useLayoutEffect(() => {
         const el = ref.current;
-        if (!shown || !el || isWide()) return;
+        if (!shown || !el) return;
         const now = () => ({el, parent: parent.current ?? el.parentElement!, box: box.current ?? boxOf(el)});
         barOpened(now());
         return () => barLeft(now());

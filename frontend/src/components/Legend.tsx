@@ -12,6 +12,7 @@ import {SWATCH_RING} from '../ui/StatTile'
 import {SwitchRow} from '../ui/SwitchRow'
 import {drawsNames, NAMES_ON, NamesShown} from '../map/names'
 import {ChevronIcon, InfoIcon} from '../ui/icons'
+import {Grown, useGrowing} from '../ui/Growing'
 
 interface LayerProps {
     layer: LayerId;
@@ -272,7 +273,9 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
     const {t} = useLang();
     const layers = availableLayers(hasHeat, hasSun);
     const bar = useRef<HTMLButtonElement>(null);
-    useGlide(bar);
+    useGlide(bar, 'left');
+    const card = useGrowing(open ? layer : null);
+    useGlide(card.box, 'left');
     const drawn = {layer, hasNames, names, onNames, hasHuts, huts, onHuts, faint, onFaint};
 
     if (legendForm(wide, viewportWidth, layersOffset, rightOffset, !open) === 'bar') {
@@ -287,7 +290,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
     }
 
     return (
-        <div data-testid="legend" style={layersOffset > 0 ? {left: 8 + layersOffset} : undefined}
+        <div ref={card.box} data-testid="legend" style={layersOffset > 0 ? {left: 8 + layersOffset} : undefined}
              className="absolute bottom-8 left-2 z-[1000] max-w-[calc(100vw-1rem)] glass rounded-btn shadow-control text-subhead text-ink">
             <div className="flex items-center gap-1 p-1">
                 {layers.length > 1 && <div className="min-w-[200px]"><LayerSwitch layer={layer} layers={layers} onLayerChange={onLayerChange}/></div>}
@@ -298,7 +301,7 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
             </div>
             {/* The piste key scrolls on a short screen (a phone held sideways), so the panel's top stays on it. */}
             {open && layer === 'piste' && (
-                <div className="px-3 pb-3 space-y-2 max-h-[calc(100dvh-10rem)] overflow-y-auto">
+                <Grown key="piste" card={card} className="px-3 pb-3 space-y-2 max-h-[calc(100dvh-10rem)] overflow-y-auto">
                     {PISTE_LEGEND.map(group => (
                         <div key={group.name} className="flex items-center gap-3">
                             <div className="w-32 shrink-0 text-footnote font-semibold text-ink-2">{t(group.name)}</div>
@@ -323,10 +326,10 @@ export default function Legend({layer, onLayerChange, hasHeat, hasSun = false, h
                     <DrawnSwitches {...drawn} two>
                         <RecordedSwitch layer={layer} hasSurface={hasSurface} hasNames={hasNames} recorded={recorded} onRecorded={onRecorded}/>
                     </DrawnSwitches>
-                </div>
+                </Grown>
             )}
-            {open && layer === 'heat' && <div className="px-3 pb-3 w-56"><HeatKey/><DrawnSwitches {...drawn}/></div>}
-            {open && layer === 'sun' && <div className="px-3 pb-3"><SunKey/><DrawnSwitches {...drawn} two/></div>}
+            {open && layer === 'heat' && <Grown key="heat" card={card} className="px-3 pb-3 w-56"><HeatKey/><DrawnSwitches {...drawn}/></Grown>}
+            {open && layer === 'sun' && <Grown key="sun" card={card} className="px-3 pb-3"><SunKey/><DrawnSwitches {...drawn} two/></Grown>}
         </div>
     )
 }

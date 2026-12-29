@@ -55,7 +55,8 @@ def clean_real(segments):
 def test_fixture_set_is_complete():
     assert set(NAMES) >= {"one_run", "lift_and_runs", "car_road", "gps_jump", "gap_split", "flat_walk", "two_days",
                           "resort_base", "rise_in_run", "long_climb", "magic_carpet", "drag_lift", "run_out",
-                          "hole_in_recording", "door_in_resort", "open_ends", "open_start"}
+                          "hole_in_recording", "door_in_resort", "open_ends", "open_start",
+                          "slow_recording", "uneven_recording"}
 
 
 @pytest.mark.parametrize("name", NAMES)

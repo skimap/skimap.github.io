@@ -141,7 +141,9 @@ function analyse(pts: Seg): {cum: number[]; grad: number[]; speed: number[]} {
     while (pts[a][3] < pts[i][3] - half) a++
     if (b < i) b = i
     while (b + 1 < n && pts[b + 1][3] <= pts[i][3] + half) b++
-    speed[i] = b > a ? (cum[b] - cum[a]) / (pts[b][3] - pts[a][3]) : 0.0
+    // no other point so near in time: the neighbours
+    const [lo, hi] = b > a ? [a, b] : [Math.max(i - 1, 0), Math.min(i + 1, n - 1)]
+    speed[i] = hi > lo ? (cum[hi] - cum[lo]) / (pts[hi][3] - pts[lo][3]) : 0.0
   }
   return {cum, grad, speed}
 }

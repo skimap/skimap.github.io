@@ -53,6 +53,7 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
    with cum[k] - cum[i] >= GRAD_HALF_WINDOW_M (or the last index); span = cum[k] - cum[j];
    grad = (ele[k] - ele[j]) / span if span > 1 else 0 (negative is downhill). Speed: a = lowest
    index with t[a] >= t[i] - SPEED_WINDOW_S/2, b = highest index with t[b] <= t[i] + SPEED_WINDOW_S/2;
+   when b == a (a recording with a point every 10 s or more) a = max(i - 1, 0) and b = min(i + 1, last index);
    speed = (cum[b] - cum[a]) / (t[b] - t[a]) if b > a else 0. A point is downhill when
    grad <= -DOWN_GRAD and MIN_SPEED <= speed <= MAX_SPEED.
 5. Merge. Maximal runs of consecutive downhill points [s, e]. A run is merged into the previous
@@ -248,7 +249,8 @@ def _analyse(pts):
             b = i
         while b + 1 < n and pts[b + 1][3] <= pts[i][3] + half:
             b += 1
-        speed[i] = (cum[b] - cum[a]) / (pts[b][3] - pts[a][3]) if b > a else 0.0
+        lo, hi = (a, b) if b > a else (max(i - 1, 0), min(i + 1, n - 1))  # no other point so near in time: the neighbours
+        speed[i] = (cum[hi] - cum[lo]) / (pts[hi][3] - pts[lo][3]) if hi > lo else 0.0
     return cum, grad, speed
 
 

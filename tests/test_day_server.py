@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import socket
 import threading
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
+import day.store as store_module
 from day.clean import clean_day
 from day.google import KeyCache
 from day.gpx import parse_gpx
@@ -695,6 +697,38 @@ def test_view_an_upload_track(env, ec_k):
     assert api.call("GET", f"/day/uploads/{up['id']}", token=t2)[0] == 403
     assert api.call("GET", f"/day/uploads/{up['id']}")[0] == 401
     assert api.call("GET", "/day/uploads/no.pe", token=t1)[0] == 404
+
+
+def test_the_stops_of_the_own_day(env, ec_k, monkeypatch):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    up = api.call("POST", "/day/uploads", token=t1, raw=GPX, headers={"Content-Type": "application/gpx+xml"})[1]
+    path = f"/day/uploads/{up['id']}/stops"
+    read = []
+    monkeypatch.setattr(store_module, "stops_of", lambda gpx: read.append(gpx) or [{"kind": "hut", "s": 1500, "name": "Hütte"}])
+    want = {"stops": [{"kind": "hut", "s": 1500, "name": "Hütte"}]}
+    assert api.call("GET", path, token=t1)[:2] == (200, want)
+    assert api.call("GET", path, token=t1)[:2] == (200, want)
+    assert len(read) == 1 and b"<trkpt" in read[0]  # worked out once, from the whole recording
+    monkeypatch.setattr(store_module, "STOPS_VERSION", 99)  # a new rule: once more
+    api.call("GET", path, token=t1)
+    assert len(read) == 2
+    assert "Hütte" not in repr((store.export(), store.uploads_of(api.call("GET", "/day/me", token=t1)[1]["id"])))
+    t2 = signed_in(api, ec.generate_private_key(ec.SECP256R1()), b"cred-two")
+    assert api.call("GET", path, token=t2)[0] == 403
+    assert api.call("GET", path)[0] == 401
+    assert api.call("GET", "/day/uploads/nope/stops", token=t1)[0] == 404
+
+
+def test_no_stops_without_the_recording(env, ec_k):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    up = api.call("POST", "/day/uploads", token=t1, raw=GPX, headers={"Content-Type": "application/gpx+xml"})[1]
+    path = f"/day/uploads/{up['id']}/stops"
+    assert isinstance(api.call("GET", path, token=t1)[1]["stops"], list)  # the real rules on a real file
+    store._db.execute("update uploads set stops=null")
+    os.remove(store._original_path(up["id"]))
+    assert api.call("GET", path, token=t1)[:2] == (200, {"stops": None})
 
 
 def test_track_report_and_owner_decision(env, ec_k):

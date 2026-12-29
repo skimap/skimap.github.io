@@ -55,7 +55,7 @@ A build only reads these files in `tools/`; each program says at its top what it
 | File | What it is for | Program |
 |---|---|---|
 | `status_names.tsv.gz` | the names and measures by which the reports on lifts and slopes find their lines, and the hours of lifts in South Tyrol. Make it again when a resort shows a list but nothing turns faint | `python -m tools.status_names KEEP_DIR` |
-| `huts.tsv.gz` | the huts, bars and toilets | `python -m tools.huts` |
+| `huts.tsv.gz` | the huts, bars and toilets. It writes a second copy, `day/huts.tsv.gz`, for the day server: commit both, then update the server | `python -m tools.huts` |
 | `hut_info.tsv.gz` | their hours, websites and phones, after `huts.tsv.gz` | `python -m tools.hut_info WORK_DIR` |
 
 ## Going back

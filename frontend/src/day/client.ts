@@ -103,6 +103,13 @@ export const myUploads = (token: string) => dayRequest<{uploads: MyUpload[]}>('/
 export interface UploadTrack { id: string; added: string; season: string; parts: {points: number[][]}[] }
 export const uploadTrack = (id: string, token: string) => dayRequest<UploadTrack>(`/day/uploads/${encodeURIComponent(id)}`, {}, token)
 
+/** One stop of a day, without its place and time of day. `s`: seconds; `name`: of the hut, where it is known. */
+export interface DayStop { kind: 'lift' | 'hut' | 'toilet' | 'wait' | 'other'; s: number; name?: string }
+/** The stops of an own day, null when its recording is gone. An older day server answers 404. The first time the server
+ *  reads the whole recording, so it may take a few seconds. */
+export const dayStops = (id: string, token: string) =>
+  dayRequest<{stops: DayStop[] | null}>(`/day/uploads/${encodeURIComponent(id)}/stops`, {}, token, 20_000)
+
 export const deleteUpload = (id: string, token: string) =>
   dayRequest<void>(`/day/uploads/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)
 

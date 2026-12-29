@@ -17,4 +17,14 @@ The model was trained on 140 archive days that are not among the 16.
 - The rules had 37 right before a fault was mended with the answers in sight: a joined stay was judged by its last part.
 - More rounds of learning from its own answers made the model worse: short stops became huts.
 
+The app uses `day/stops.py`: these rules with three changes made after the answers were in, so its 43 of 47 (all 15 huts,
+15 of 16 lift waits, 3 false ones) flatters it:
+
+- from 15 minutes on, a hut counts up to 150 m away;
+- 4 minutes within 50 m of a hut, bar or toilet that is nearer than any lift station are a visit too. The person asked
+  for it (the toilet), but only one of the marked stops was such a one;
+- a stop of up to 10 minutes on a slope or at a lift is "waiting for others". A rest alone looks the same.
+
+`stays.py` keeps the rules as they were compared here.
+
 The recordings and the marked places are not in this repository. Needs numpy.

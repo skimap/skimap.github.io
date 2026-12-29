@@ -15,7 +15,7 @@
 - "Hivatalos" is one switch. On also approves, off keeps the approval. The file stays open. An official file shows only that mark.
 - The numbers of a slope section explain themselves: pointing at one (a tap on a phone) says what it means; otherwise the line says why the section waits.
 - A ski day is named after the skier (`trackName`, from the optional usernames), never by the raw id.
-- Phones: map on top, list or card as a bottom sheet. Laptops: the list floats on the left, the card at the bottom, the map fills the rest. Dark mode too.
+- Phones: map on top, list or card as a bottom sheet. A sheet takes half of the screen at most and only what its content needs; it pulls down to its head (a card: its head and main buttons) and a list up to 85 %. A card stays small from one file to the next. Laptops: the list floats on the left, the card at the bottom, the map fills the rest. Dark mode too.
 - Keys for approve, bin, hide, official, undo, next, previous and the jumps stay. V, T, X go with the tools; S switches between files and sections.
 
 **Approaches**

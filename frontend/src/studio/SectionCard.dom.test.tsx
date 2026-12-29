@@ -11,7 +11,7 @@ const stats = {avg: 22.4, max: 31, rough: false, passes: 7, run: '2', signed: 1,
 function card(p: Partial<SectionCardProps> = {}) {
   vi.stubGlobal('navigator', {language: 'en'})
   const f = {onDecide: vi.fn(), onDismissReport: vi.fn(), onClose: vi.fn()}
-  render(<LangProvider><SectionCard seg="k-1" name="Run 2, section 3" stats={stats} reason="low" decision={null} reported={null} wide busy={false} {...f} {...p}/></LangProvider>)
+  render(<LangProvider><SectionCard seg="k-1" name="Run 2, section 3" stats={stats} reason="low" decision={null} reported={null} wide busy={false} pull={{size: 'medium', onSize: () => {}}} {...f} {...p}/></LangProvider>)
   return f
 }
 const text = () => document.body.textContent

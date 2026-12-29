@@ -13,10 +13,11 @@ const row = (p: Partial<Row> = {}) => ({id: 'day-AbCdEf', source: 'day', label: 
   state: 'map', checked: false, official: false, hidden: false, edits: null, km: 31.42, warnings: [], ...p}) as unknown as Row
 const points = Array.from({length: 50}, (_, i) => [47 - i * 1e-4, 16, 1000 - i * 3, i])
 
+const pull = {size: 'medium' as const, onSize: vi.fn()}
 function card(p: Partial<FileCardProps> = {}) {
   vi.stubGlobal('navigator', {language: 'en'})
   const f = {onAction: vi.fn(), onReport: vi.fn(), onMeta: vi.fn(), onCut: vi.fn(), onDropCut: vi.fn(), onCutJump: vi.fn(), onReset: vi.fn(), onPrev: vi.fn(), onNext: vi.fn(), onClose: vi.fn(), onDraft: vi.fn(), onEnd: vi.fn(), onScrub: vi.fn()}
-  render(<LangProvider><FileCard row={row()} place={{n: 1, of: 8}} wide busy={false} reports={[]} resorts={[]} points={points} jumpList={[]} draft={draftFor(null, 50)}
+  render(<LangProvider><FileCard row={row()} place={{n: 1, of: 8}} wide busy={false} pull={pull} reports={[]} resorts={[]} points={points} jumpList={[]} draft={draftFor(null, 50)}
     editable scrub={null} jump={null} {...f} {...p}/></LangProvider>)
   return f
 }
@@ -103,4 +104,15 @@ it('several files: approve, bin, hide and the mark at once, off only when all ha
   click('Clear'); expect(onClear).toHaveBeenCalled(); cleanup()
   show([row({official: true}), row({id: 'b', official: true})])
   fireEvent.click(screen.getByRole('switch', {checked: true})); expect(onAction).toHaveBeenLastCalledWith('unofficial')
+})
+
+it('small on a phone it keeps the name, the arrows, Bin and Approve; More and a marked part open it', () => {
+  pull.onSize.mockClear()
+  const small = {wide: false, pull: {...pull, size: 'small' as const}}
+  card(small)
+  expect(button('Next')).toBeTruthy(); expect(button('Approve')).toBeTruthy(); expect(button('Bin')).toBeTruthy()
+  expect(screen.getByTestId('lane').closest('.invisible')).toBeTruthy(); expect(pull.onSize).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', {name: en['studio.card.more']})); expect(pull.onSize).toHaveBeenLastCalledWith('medium')
+  cleanup(); pull.onSize.mockClear()
+  card({...small, draft: {...draftFor(null, 50), cutFrom: 10, cutTo: 20}}); expect(pull.onSize).toHaveBeenLastCalledWith('medium')
 })

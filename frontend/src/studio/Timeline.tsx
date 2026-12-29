@@ -120,7 +120,7 @@ export function Timeline({points, jumpList, cuts = NONE, draft, editable, busy =
   const nearEnd = (i: number) => indexToX(Math.min(Math.abs(i - draft.start), Math.abs(i - draft.end)), 100, n) < 1
 
   return (
-    <div role="group" aria-label={t('studio.timeline')} data-testid="lane" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
+    <div role="group" aria-label={t('studio.timeline')} data-testid="lane" data-own-drag="" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}
       onPointerLeave={() => { if (!drag.current) scrubTo(null) }}
       className={`relative touch-none select-none px-2.5 py-1 ${live ? 'cursor-crosshair' : ''}`}>
       <div ref={track} data-track className="relative h-[72px] md:h-[76px]">

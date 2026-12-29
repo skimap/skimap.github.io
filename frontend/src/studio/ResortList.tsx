@@ -9,6 +9,7 @@ import type {ResortCount} from './api'
 import {DockButton} from './dock'
 import {byTown, type ResortTowns} from './resortTowns'
 import type {SegTodoItem} from './segTodo'
+import {useWide} from './useWide'
 
 /** `reports` counts the reported slope sections too; `segments` is every section to review, those included. */
 export interface ResortRow { resort: string | null; new: number; reports: number; unsorted: number; segments: number }
@@ -67,11 +68,13 @@ interface Props {
 
 export function ResortListView({rows, towns = NO_TOWNS, query, onQuery, onOpen, onStart}: Props) {
   const {t} = useLang()
+  const wide = useWide()
   const [unfolded, setUnfolded] = useState(false)
   const all = splitRows(rows), searching = query.trim() !== ''
   const {waiting, rest} = searching ? splitFound(findRows(rows, towns, query)) : all
   const n = all.waiting.reduce((sum, r) => sum + waitingIn(r), 0), m = all.waiting.length
-  const open = unfolded || searching || m === 0
+  // On a phone the sheet stays small when nothing waits, so that the map is seen.
+  const open = unfolded || searching || (m === 0 && wide)
   const nameOf = (resort: string | null) => resort ?? t('studio.unknownResort')
   const first = waiting[0] ?? rest[0]
 
@@ -114,7 +117,7 @@ export function ResortListView({rows, towns = NO_TOWNS, query, onQuery, onOpen, 
       {rest.length > 0 && (
         <>
           {/* Nothing to unfold while searching, or when these are all there is. */}
-          {searching || m === 0 ? null : (
+          {searching || (m === 0 && wide) ? null : (
             <button type="button" aria-expanded={open} onClick={() => setUnfolded(u => !u)}
               className="flex min-h-[48px] w-full items-center justify-between gap-2 border-0 border-t border-solid border-separator bg-surface-2 px-4 text-left text-subhead font-semibold text-ink-2 active:opacity-70">
               <span>{format(t('studio.home.rest'), {n: rest.length})}</span>

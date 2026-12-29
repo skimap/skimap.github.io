@@ -161,7 +161,7 @@ export function useSheetMotion(o: Options) {
         const from = at().x;
         stop();
         report(shown);
-        const s = spring({from, to: h - shown, v, z: now.current.full ? CALM : LIVELY});
+        const s = spring({from, to: h - shown, v, z: now.current.full || now.current.lifted ? CALM : LIVELY});
         if (!moves() || s.end === 0) { place(h - shown); settle(); return; }
         const parts = looks();
         place(h - shown);
@@ -352,7 +352,7 @@ export function useSheetMotion(o: Options) {
             speed.add(y, e.timeStamp);
             const raw = g.base + y - g.y0, b = now.current.body.current;
             if (g.onBody && b) b.scrollTop = g.scroll + (over(raw) ? -raw : 0);
-            place(raw >= 0 ? raw : over(raw) || now.current.full ? 0 : -stretch(-raw));
+            place(raw >= 0 ? raw : over(raw) || now.current.full || now.current.lifted ? 0 : -stretch(-raw));
         };
         const onEnd = (e: Event) => {
             if (!g) return;

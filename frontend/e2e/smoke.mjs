@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -545,7 +545,7 @@ async function offlineScenario(browser, name, size, phone) {
         check(pair, 'routes.json has a pair to plan');
         await view(page, 14, KAPRUN[0], KAPRUN[1]);
         const sheet = await planRoute(page, phone, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(sheet);
         await page.screenshot({path: path.join(out, `${name}-offline-route.png`)});
         await page.goBack(); // the sheet's back entry
         await sheet.waitFor({state: 'detached', timeout: 5000});
@@ -618,7 +618,7 @@ async function offlineWithoutTracks(page, name, phone, area) {
         // the open legend would lie over the start
         if (!phone) await page.getByRole('button', {name: 'Hide legend', exact: true}).click();
         const sheet = await planRoute(page, phone, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(sheet);
         await page.screenshot({path: path.join(out, `${name}-offline-no-tracks-route.png`)});
         await page.goBack();
         await sheet.waitFor({state: 'detached', timeout: 5000});
@@ -679,6 +679,11 @@ function routePair(file = manifest.routes, centre = KAPRUN) {
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
 const ROUTE_SUMMARY = /\d+ min · (\d+ lifts? · )?arrive \d\d:\d\d/;
+/** The route is there and its sheet is at rest: on its way to another size it holds its small and its full content. */
+async function planned(sheet, timeout = 15000) {
+    await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout});
+    await sheet.locator('[inert]').first().waitFor({state: 'detached', timeout: 5000});
+}
 // the minimised bar leaves the arrival out: it would go stale
 const BAR_SUMMARY = /^\d+ min( · \d+ lifts?)?$/;
 
@@ -735,6 +740,7 @@ const putRouteAway = async page => page.getByRole('button', {name: await isPhone
 async function pullUpRoute(page) {
     const line = page.getByRole('dialog', {name: 'Plan a route'}).locator('h2 button');
     if (await line.count()) await line.click();
+    await planned(page.getByRole('dialog', {name: 'Plan a route'}));
 }
 
 /** The tapped slope stays in sight: the map slides it clear of its card, once, and never against the person. */
@@ -860,7 +866,7 @@ async function routeViewScenario(browser) {
     await mapReady(page);
     step('route view: reopening keeps the view');
     const sheet = await planRoute(page, true, pair);
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await planned(sheet);
     await page.waitForTimeout(1000); // the fit animation
     const free = await sheet.evaluate(el => el.getBoundingClientRect().top - document.querySelector('[data-testid=route-card]').getBoundingClientRect().bottom);
     check(free > 844 / 2, `a planned route leaves the map more than half of the screen (${free} px)`);
@@ -877,7 +883,7 @@ async function routeViewScenario(browser) {
     check(await page.evaluate(async () => (await window.__map.getSource('route').getData()).features.length) > 0,
         'the route line stays drawn after the sheet closes');
     await page.getByTestId('route-bar-open').click();
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await planned(sheet);
     await page.waitForTimeout(1200);
     const v = await page.evaluate(() => ({c: window.__map.getCenter(), z: window.__map.getZoom()}));
     check(Math.abs(v.c.lng - 12.60) < 1e-4 && Math.abs(v.c.lat - 47.16) < 1e-4 && Math.abs(v.z - 13) < 1e-3,
@@ -978,7 +984,7 @@ async function sequencesScenario(browser) {
         await open();
         step('sequences: the route stays after its sheet closes');
         const sheet = await planRoute(page, true, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(sheet);
         await page.keyboard.press('Escape');
         await sheet.waitFor({state: 'detached', timeout: 5000});
         // Closing the route window leaves the bar.
@@ -1080,7 +1086,7 @@ async function routingScenario(browser, name, size, phone) {
     step('route by taps');
     let {context, page, errors} = await open(`${SITE}/#14/${KAPRUN[0]}/${KAPRUN[1]}`);
     let sheet = await planRoute(page, phone, pair);
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await planned(sheet);
     const features = await page.evaluate(async () => {
         const s = window.__map.getSource('route');
         return s ? (await s.getData()).features.length : -1;
@@ -1185,7 +1191,7 @@ async function routingScenario(browser, name, size, phone) {
     await page.screenshot({path: path.join(out, `${name}-pin.png`)});
     await card.getByRole('button', {name: 'Route here'}).click();
     sheet = page.getByRole('dialog', {name: 'Plan a route'});
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await planned(sheet);
     await page.screenshot({path: path.join(out, `${name}-pin-route.png`)});
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
@@ -1226,7 +1232,7 @@ async function routingScenario(browser, name, size, phone) {
         await pg.goto(`${SITE}/?from=${fla},${flo}&to=${tla},${tlo}&mode=fastest#15/${tla}/${tlo}`);
         await mapReady(pg);
         const linkSheet = pg.getByRole('dialog', {name: 'Plan a route'});
-        await linkSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(linkSheet);
         check(await pg.evaluate(() => location.search) === '', 'the address has no query while the shared route is open');
         await putRouteAway(pg);
         await linkSheet.waitFor({state: 'hidden'});
@@ -1300,7 +1306,7 @@ async function followScenario(browser, name, size, phone, shot) {
 
     step(`follow ${name}: Go`);
     const sheet = await planRoute(page, phone, pair);
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+    await planned(sheet);
     await sheet.getByTestId('go').click();
     await bar.waitFor({timeout: 10000});
     await barName().waitFor({timeout: 15000}); // the first fix plans from the skier; then the bar names the step
@@ -1414,6 +1420,52 @@ async function followScenario(browser, name, size, phone, shot) {
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);
     await context.close();
     console.log(`OK follow ${name}`);
+}
+
+/** Where the top edge of the open card, or of the picture of a closed one, was painted on each frame while `act` ran. */
+async function topEdges(page, act, which = 'section[role=dialog]') {
+    await page.evaluate(sel => {
+        const tops = window.__tops = [], after = new MessageChannel();
+        after.port1.onmessage = () => { const e = document.querySelector(sel); if (e) tops.push(e.getBoundingClientRect().top); };
+        const frame = () => { after.port2.postMessage(0); if (window.__tops === tops) requestAnimationFrame(frame); };
+        requestAnimationFrame(frame);
+    }, which);
+    await act();
+    await page.waitForTimeout(900);
+    return page.evaluate(() => { const t = window.__tops; window.__tops = null; return t; });
+}
+const largestStep = tops => Math.max(0, ...tops.slice(1).map((y, i) => Math.abs(y - tops[i])));
+
+/** Cards on a phone go with the finger and slide on from there: no jump on any frame. */
+async function cardsScenario(browser) {
+    const {context, page, errors} = await freshContext(browser, {width: 375, height: 812}, true);
+    const card = name => page.getByRole('dialog', {name, exact: true});
+    const smooth = (tops, what) => check(tops.length > 15 && largestStep(tops) < 110, `${what} in small steps (largest ${Math.round(largestStep(tops))} px, ${tops.length} frames)`);
+    step('cards: one opens over another');
+    await view(page, 13, KAPRUN[0], KAPRUN[1]);
+    await page.getByRole('button', {name: 'More', exact: true}).click();
+    await card('More').waitFor({timeout: 5000});
+    await page.waitForTimeout(700);
+    smooth(await topEdges(page, () => card('More').getByRole('button', {name: /^About/}).click(), 'section[role=dialog][aria-label^=About]'), 'About comes up');
+    check(await page.locator('.sheet-left').count() === 0, 'nothing of More is left behind');
+    const about = page.getByRole('dialog', {name: 'About siterkep.hu'});
+    const top = () => about.evaluate(e => e.getBoundingClientRect().top);
+    const medium = await top();
+    step('cards: pulled up and down');
+    const up = await topEdges(page, () => touchDrag(page, 187, medium + 20, -200, 250));
+    smooth(up, 'the card goes up');
+    check(await top() < medium - 200, `it is at its large size (${await top()})`);
+    smooth(await topEdges(page, () => touchDrag(page, 187, 142, 240, 250)), 'the card goes down');
+    check(Math.abs(await top() - medium) < 1, 'and is back at medium');
+    step('cards: a pull on the content');
+    smooth(await topEdges(page, () => touchDrag(page, 187, 700, -450, 400)), 'a pull on the content takes the card up');
+    check(await about.locator('.overflow-y-auto').evaluate(e => e.scrollTop) > 50, 'and then scrolls the content');
+    step('cards: closing');
+    smooth(await topEdges(page, () => about.getByRole('button', {name: 'Close'}).click(), '.sheet-left'), 'a closed card slides out');
+    check(await card('More').count() === 1 && await page.locator('.sheet-left').count() === 0, 'More is back and nothing is left behind');
+    check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
+    await context.close();
+    console.log('OK cards');
 }
 
 /** A slope section shows only its steepness colours and height lines: a ground covers the recorded lines behind it,
@@ -2576,7 +2628,7 @@ async function lookScenario(browser) {
     await page.waitForTimeout(300);
     if (pair) {
         const sheet = await planRoute(page, true, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(sheet);
         await page.waitForTimeout(400);
         const m = await sheet.evaluate(el => {
             const h = el.querySelector('h2'), hb = h.getBoundingClientRect(), box = el.getBoundingClientRect();
@@ -3144,7 +3196,7 @@ async function sunnyScenario(browser) {
 
     step('sunny: a shared link turns it on');
     await page.goto(`${SITE}/${query}&sun=1`);
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 30000});
+    await planned(sheet, 30000);
     await pullUpRoute(page);
     check(await sw.getAttribute('aria-checked') === 'true', 'the switch is on for a link with sun=1');
     await line.filter({hasText: /≈\d+% in the sun.* · estimate$/}).waitFor({timeout: 15000});
@@ -3163,7 +3215,7 @@ async function sunnyScenario(browser) {
     check(await page.evaluate(() => localStorage.getItem('skimap.sunny')) === '1', 'the choice is kept on the phone');
     await page.goto('about:blank');
     await page.goto(`${SITE}/${query}`);
-    await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 30000});
+    await planned(sheet, 30000);
     await pullUpRoute(page);
     check(await sw.getAttribute('aria-checked') === 'false', 'a link without sun=1 shows the plain route');
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
@@ -3211,7 +3263,7 @@ async function waysScenario(browser, name, size, phone) {
 
     step(`ways ${name}: to choose from`);
     await page.goto(`${SITE}/${query}`);
-    await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout: 30000});
+    await planned(sheet, 30000);
     await settled('a plain route');
     await idle(page);
     const drawn = async () => JSON.stringify((await holds('route')).map(f => f.pts));
@@ -3247,7 +3299,7 @@ async function waysScenario(browser, name, size, phone) {
     await page.getByText('Stop: Tap the map').waitFor();
     check(await page.getByTestId('way-mark').count() === 0, 'the other ways are out of the way while a place is chosen');
     await tapAt(WAYS.stop);
-    await sheet.getByText(ROUTE_SUMMARY).first().waitFor();
+    await planned(sheet);
     await page.waitForFunction(async () => (await window.__map.getSource('pins').getData()).features.some(f => f.properties.label === '1'), null, {timeout: 5000})
         .catch(() => check(false, 'the stop has its number on the map'));
     // The number is on the map before the way is planned again.
@@ -3300,7 +3352,7 @@ async function waysScenario(browser, name, size, phone) {
     step(`ways ${name}: a link carries them`);
     await page.goto('about:blank');
     await page.goto(`${SITE}/${query}&via=${WAYS.stop}&avoid=${WAYS.avoid},s`);
-    await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout: 30000});
+    await planned(sheet, 30000);
     await idle(page);
     check(await far(WAYS.stop) < 30 && await far(WAYS.avoid) > 20, 'the way of the link goes through the stop and keeps off the slope');
 
@@ -3616,7 +3668,7 @@ async function sunScenario(browser, name, size, phone) {
         await page.goto(`${SITE}/?from=${fla},${flo}&to=${tla},${tlo}&mode=fastest${SUN_HASH}`);
         await mapReady(page);
         const routeSheet = page.getByRole('dialog', {name: 'Plan a route'});
-        await routeSheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(routeSheet);
         await putRouteAway(page);
         await routeSheet.waitFor({state: 'hidden'});
         const bar = page.getByTestId('route-bar');
@@ -3762,7 +3814,7 @@ async function paceScenario(browser) {
     const own = page.getByTestId('route-pace');
     const plan = async () => {
         await planRoute(page, true, pair);
-        await sheet.getByText(ROUTE_SUMMARY).waitFor({timeout: 15000});
+        await planned(sheet);
         await pullUpRoute(page);
         return minutes();
     };
@@ -5322,7 +5374,7 @@ async function statusRouteScenario(browser, area, rows, name, size, phone) {
         await page.evaluate(() => localStorage.clear()).catch(() => {});
         await page.goto('about:blank');
         await page.goto(`${FAKE_LIVE_SITE}/?from=${WAYS.to}&to=${WAYS.from}&mode=fastest`); // back up to the glacier
-        await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout: 30000});
+        await planned(sheet, 30000);
         if (phone && closed.length === 1) {
             await sheet.getByText(/^Closed, so left out: /).waitFor({timeout: 20000});
             await idle(page);
@@ -5585,6 +5637,7 @@ try {
     else if (ONLY === 'tour') { await tourScenario(browser); }
     else if (ONLY === 'basemap-retry') { await basemapRetryScenario(browser); }
     else if (ONLY === 'calm') { await calmScenario(browser); }
+    else if (ONLY === 'cards') { await cardsScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
     else if (ONLY === 'pace') { await paceScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
@@ -5654,6 +5707,7 @@ try {
         console.log('skipped sun: the site has no sun data');
     }
     await calmScenario(browser);
+    await cardsScenario(browser);
     await basemapRetryScenario(browser);
     if (manifest.basemap) await basemapStep(browser);
     else console.log('skipped: no basemap');

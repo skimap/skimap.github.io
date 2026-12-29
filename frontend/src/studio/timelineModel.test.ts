@@ -164,7 +164,7 @@ it('scrubLabel: time from the start and speed when timed, metres from the start 
   expect(scrubLabel(track([0, 0, 0]), 2)).toBe('20 m')
 })
 
-import {dragTo, grabAt, laneShapes} from './timelineModel'
+import {dragTo, grabAt, laneBins, laneShapes, removedIn} from './timelineModel'
 const lane = {start: 10, end: 90, cutFrom: 40, cutTo: 40}
 it('dragHandle: the kept part keeps two points', () => {
   expect(dragHandle({...lane, start: 10}, 'start', 95, 100).start).toBe(89)
@@ -174,6 +174,7 @@ it('grabAt: an end within reach, the marked part before the ends, else a new mar
   expect(grabAt(lane, 12, 3)).toBe('start'); expect(grabAt(lane, 88, 3)).toBe('end'); expect(grabAt(lane, 41, 3)).toBe('new')
   const marked = {...lane, cutFrom: 12, cutTo: 50}
   expect(grabAt(marked, 12, 3)).toBe('cutFrom'); expect(grabAt(marked, 52, 3)).toBe('cutTo')
+  expect(grabAt(lane, 45, Infinity)).toBe('start'); expect(grabAt(lane, 60, Infinity)).toBe('end') // a click on the map: the nearest one
   expect(grabAt(marked, 9, 3)).toBe('start') // nearer to the end than to the mark
 })
 it('dragTo: a new mark needs more than a small move, and stays inside the ends', () => {
@@ -191,11 +192,16 @@ it('dragTo: an end that passes a marked part pushes the mark in', () => {
 it('laneShapes: one outline for skiing, one for climbing, one for what is gone, one for a jump', () => {
   const at = (n: number, rise: number) => track(Array(n).fill(rise))
   const down = at(40, -3).map((p, i) => [...p, i] as (number | null)[])
-  const s = laneShapes(down, [], [])
+  const s = laneShapes(laneBins(down, []), [])
   expect(s.ski).toMatch(/^M0 100L/); expect(s.ski.endsWith('z')).toBe(true); expect([s.lift, s.gone, s.jump]).toEqual(['', '', ''])
   const up = at(40, 3).map((p, i) => [...p, i] as (number | null)[])
-  expect(laneShapes(up, [], []).lift).not.toBe('')
-  const cut = laneShapes(down, [[0, 9]], [{from: 20, to: 21}])
+  expect(laneShapes(laneBins(up, []), []).lift).not.toBe('')
+  const cut = laneShapes(laneBins(down, [{from: 20, to: 21}]), [[0, 9]])
   expect(cut.gone).toMatch(/^M0 100/); expect(cut.jump).not.toBe(''); expect(cut.ski).not.toBe('')
-  expect(laneShapes([], [], [])).toEqual({ski: '', lift: '', gone: '', jump: ''})
+  expect(laneShapes(laneBins([], []), [])).toEqual({ski: '', lift: '', gone: '', jump: ''})
+})
+it('removedIn: the saved cuts, and all that lies outside the ends as they stand now', () => {
+  expect(removedIn([[2, 4], [20, 25]], 10, 80, 100)).toEqual([[0, 9], [20, 25], [81, 99]])
+  expect(removedIn([[20, 25]], 2, 99, 100)).toEqual([[0, 1], [20, 25]])
+  expect(removedIn([], 0, 99, 100)).toEqual([])
 })

@@ -18,7 +18,8 @@ export interface TrackListProps {
   current: string | null
   onFilter: (f: Filter) => void
   onQuery: (q: string) => void
-  onSelect: (ids: Set<string>, current: string | null) => void
+  /** `several`: files are being ticked, rather than one opened */
+  onSelect: (ids: Set<string>, current: string | null, several: boolean) => void
 }
 
 const FILTER_KEY = {
@@ -80,12 +81,12 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     if (!next.delete(key)) next.add(key)
     return next
   })
-  const selectAll = () => { const r = selectAllFiltered(filtered, current); anchorRef.current = null; onSelect(r.ids, r.current) }
-  const clear = () => { anchorRef.current = null; onSelect(new Set(), null) }
+  const selectAll = () => { const r = selectAllFiltered(filtered, current); anchorRef.current = null; onSelect(r.ids, r.current, true) }
+  const clear = () => { anchorRef.current = null; onSelect(new Set(), null, false) }
   const pick = (id: string, mod: {shift: boolean; toggle: boolean}) => {
     const r = clickSelect(order, current, id, selected, mod)
     anchorRef.current = r.anchor !== null && r.current !== null ? {anchor: r.anchor, focus: r.current} : null
-    onSelect(r.ids, r.current)
+    onSelect(r.ids, r.current, mod.shift || mod.toggle)
   }
   const onRowClick = (id: string) => (e: MouseEvent) => pick(id, {shift: e.shiftKey, toggle: e.ctrlKey || e.metaKey})
 
@@ -94,7 +95,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
     const r = moveSelection(order, a && a.focus === current ? a.anchor : current, current, step, extend)
     if (!r) return
     anchorRef.current = {anchor: r.anchor, focus: r.current}
-    onSelect(r.ids, r.current)
+    onSelect(r.ids, r.current, extend)
     const el = scroller.current
     const y = flat.findIndex(i => i.kind === 'row' && i.row.id === r.current) * ROW_H
     if (el && y < el.scrollTop) el.scrollTop = y

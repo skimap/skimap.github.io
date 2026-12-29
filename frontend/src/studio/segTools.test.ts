@@ -88,3 +88,15 @@ it('takes the hide, then the latest, of several decisions on the same sections',
   expect(decisionFor('a', oneSection, [later, row({})], v3, cut)?.id).toBe('d-1')
   expect(decisionFor('a', oneSection, [row({hide: false, grade: 1}), later], v3, cut)?.id).toBe('d-2')
 })
+
+import {STRINGS} from '../i18n'
+import {sectionName, sectionParts} from './segTools'
+it('names a section by its run, with a number only when the run has several', () => {
+  const hu = (k: keyof typeof STRINGS.hu) => STRINGS.hu[k]
+  expect(sectionName('10', 3, hu)).toBe('10. pálya, 3. szakasz'); expect(sectionName('10a', undefined, hu)).toBe('10a pálya')
+  expect(sectionName('Panorama', 2, hu)).toBe('Panorama, 2. szakasz'); expect(sectionName(null, undefined, hu)).toBe('Névtelen szakasz')
+  const seg = (run: string | null, resort = 'R') => ({resort, stats: {run}})
+  const data = {segments: {'k-10': seg('1'), 'k-2': seg('1'), 'k-3': seg('2'), 'k-4': seg('2', 'Q'), 'k-5': seg(null)}} as never
+  expect([...sectionParts(data, null, 'R')]).toEqual([['k-2', 1], ['k-10', 2]])
+  expect([...sectionParts(data, {'k-3': {run: '1'}} as never, 'R')]).toEqual([['k-2', 1], ['k-3', 2], ['k-10', 3]])
+})

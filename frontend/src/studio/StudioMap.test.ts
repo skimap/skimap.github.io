@@ -49,3 +49,10 @@ it('takes a section hidden since the build off the map at once, but leaves it cl
   expect(JSON.stringify(filter('segment-way'))).toContain('k-1')
   expect(filter('segments-hit')).toBeUndefined()
 })
+import {within} from './StudioMap'
+it('leaves a strip of the map to fit into, however much is covered', () => {
+  const p = {top: 24, right: 24, left: 24, bottom: 400}
+  expect(within(p, 390, 844)).toEqual(p)
+  const small = within(p, 390, 400)
+  expect(small.top + small.bottom).toBeCloseTo(320); expect(small.left).toBe(24)
+})

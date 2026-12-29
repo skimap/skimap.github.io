@@ -212,46 +212,55 @@ export function dragTo(d: Draft, held: HandleKey | 'new', from: number, to: numb
 export const LANE_W = 240
 export interface LaneShapes { ski: string; lift: string; gone: string; jump: string }
 
-/** The speed over the track as filled outlines, one path for each kind of stretch: skiing, climbing (lifts), what
- *  the edits take away and jumps. `removed` and `jumpList` are flat index ranges. */
-export function laneShapes(points: TrackPoint[], removed: [number, number][], jumpList: {from: number; to: number}[]): LaneShapes {
-  const out: LaneShapes = {ski: '', lift: '', gone: '', jump: ''}
+interface LaneBin { at: number; height: number; kind: 'ski' | 'lift' | 'jump' }
+/** The lane in narrow columns: how fast and what kind of stretch each one is. Slow for a long day, so it is kept
+ *  while the ends are dragged. */
+export function laneBins(points: TrackPoint[], jumpList: {from: number; to: number}[]): LaneBin[] {
   const n = points.length
-  if (n < 2) return out
+  if (n < 2) return []
   const v = speeds(points), cls = classes(points)
   const jumpEnds = new Set(jumpList.map(j => j.to))
-  const top = Math.max(1, ...downsample(v.map((s, i) => jumpEnds.has(i) ? 0 : s)))
+  let top = 1
+  v.forEach((s, i) => { if (!jumpEnds.has(i) && s > top) top = s })
   const bins = Math.min(LANE_W, n - 1)
-  const kinds: (keyof LaneShapes)[] = [], heights: number[] = []
-  for (let k = 0; k < bins; k++) {
+  return Array.from({length: bins}, (_, k) => {
     const a = Math.round(k / bins * (n - 1)), b = Math.max(a + 1, Math.round((k + 1) / bins * (n - 1)))
-    const at = Math.floor((a + b) / 2)
     let sum = 0, climbs = 0
     for (let i = a; i < b; i++) { sum += jumpEnds.has(i) ? 0 : v[i]; if (cls[i] === CLIMB_CLASS) climbs++ }
-    heights.push(sum / (b - a) / top)
-    kinds.push(removed.some(([x, y]) => x <= at && at <= y) ? 'gone' : jumpList.some(j => j.to > a && j.from < b) ? 'jump' : climbs * 2 > b - a ? 'lift' : 'ski')
-  }
-  const x = (k: number) => +(k / bins * LANE_W).toFixed(1)
-  const y = (k: number) => {
-    if (kinds[k] === 'jump') return 4
-    const near = [k - 1, k, k + 1].filter(i => i >= 0 && i < bins && kinds[i] !== 'jump')
-    const mean = near.reduce((s, i) => s + heights[i], 0) / near.length
-    return Math.round(100 - Math.min(94, Math.max(8, mean * 94)))
-  }
-  for (let s = 0; s < bins;) {
-    let e = s
-    while (e < bins && kinds[e] === kinds[s]) e++
-    let d = `M${x(s)} 100`
-    for (let k = s; k < e; k++) d += `L${x(k)} ${y(k)}`
-    out[kinds[s]] += `${d}L${x(e)} ${y(e < bins && kinds[s] !== 'jump' && kinds[e] !== 'jump' ? e : e - 1)}V100z`
-    s = e
-  }
+    return {at: Math.floor((a + b) / 2), height: sum / (b - a) / top,
+      kind: jumpList.some(j => j.to > a && j.from < b) ? 'jump' : climbs * 2 > b - a ? 'lift' : 'ski'}
+  })
+}
+
+/** What is not kept: the cuts, and all that lies outside the ends as they stand now. */
+export function removedIn(cuts: [number, number][], start: number, end: number, n: number): [number, number][] {
+  const out: [number, number][] = cuts.filter(([a, b]) => b >= start && a <= end)
+  if (start > 0) out.unshift([0, start - 1])
+  if (end < n - 1) out.push([end + 1, n - 1])
   return out
 }
-/** Fewer values with the same highest one: a spread of a day's points could be too many arguments. */
-const downsample = (v: number[]): number[] => {
-  const out: number[] = []
-  for (let i = 0; i < v.length; i += 256) out.push(Math.max(...v.slice(i, i + 256)))
+
+/** The speed over the track as filled outlines, one path for each kind of stretch: skiing, climbing (lifts), what
+ *  the edits take away (`removed`, flat index ranges) and jumps. */
+export function laneShapes(bins: LaneBin[], removed: [number, number][]): LaneShapes {
+  const out: LaneShapes = {ski: '', lift: '', gone: '', jump: ''}
+  const m = bins.length
+  const kinds = bins.map((b): keyof LaneShapes => removed.some(([x, y]) => x <= b.at && b.at <= y) ? 'gone' : b.kind)
+  const x = (k: number) => +(k / m * LANE_W).toFixed(1)
+  const y = (k: number) => {
+    if (kinds[k] === 'jump') return 4
+    const near = [k - 1, k, k + 1].filter(i => i >= 0 && i < m && kinds[i] !== 'jump')
+    const mean = near.reduce((s, i) => s + bins[i].height, 0) / near.length
+    return Math.round(100 - Math.min(94, Math.max(8, mean * 94)))
+  }
+  for (let s = 0; s < m;) {
+    let e = s
+    while (e < m && kinds[e] === kinds[s]) e++
+    let d = `M${x(s)} 100`
+    for (let k = s; k < e; k++) d += `L${x(k)} ${y(k)}`
+    out[kinds[s]] += `${d}L${x(e)} ${y(e < m && kinds[s] !== 'jump' && kinds[e] !== 'jump' ? e : e - 1)}V100z`
+    s = e
+  }
   return out
 }
 

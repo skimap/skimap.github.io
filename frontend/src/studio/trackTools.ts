@@ -27,17 +27,6 @@ export function draftFor(edits: Edits | null, n: number): Draft {
   return {start, end, cutFrom: mid, cutTo: mid}
 }
 
-/** A click on the map moves the handle whose point is nearest (by index) to the clicked point. */
-export function moveHandle(d: Draft, index: number): Draft {
-  const keys = ['start', 'end', 'cutFrom', 'cutTo'] as const
-  let key: typeof keys[number] = keys[0]
-  for (const k of keys) if (Math.abs(d[k] - index) < Math.abs(d[key] - index)) key = k
-  const next = {...d, [key]: index}
-  if (next.start > next.end) [next.start, next.end] = [next.end, next.start]
-  if (next.cutFrom > next.cutTo) [next.cutFrom, next.cutTo] = [next.cutTo, next.cutFrom]
-  return next
-}
-
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /** Cuts sorted, each a <= b, overlapping or adjacent ones merged: the order the server's normalize_edits needs. */

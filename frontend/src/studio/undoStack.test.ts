@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {afterUndo, pushUndo} from './undoStack'
+import {afterUndo, pushUndo, type UndoEntry} from './undoStack'
 import {actionProblem} from './trackTools'
 
 it('pushes only the log rows this editor got back, newest last', () => {
@@ -11,7 +11,7 @@ it('keeps the newest fifty', () => {
   expect(pushUndo(s, 99)).toHaveLength(50); expect(pushUndo(s, 99)[49]).toBe(99); expect(pushUndo(s, 99)[0]).toBe(1)
 })
 it('repeated undo walks back through the own changes', () => {
-  let s = [1, 2, 3]
+  let s: UndoEntry[] = [1, 2, 3]
   s = afterUndo(s, 'ok'); expect(s).toEqual([1, 2])
   s = afterUndo(s, 'ok'); expect(s).toEqual([1])
 })

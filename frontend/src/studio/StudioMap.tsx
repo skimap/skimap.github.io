@@ -64,6 +64,8 @@ export function studioStyle(m: Manifest, lang: Lang, hidden: number[], data: Par
   return style
 }
 
+export interface Padding { top: number; right: number; bottom: number; left: number }
+
 interface Props {
   manifest: Manifest
   lang: Lang
@@ -80,16 +82,28 @@ interface Props {
   editedShapes: (Polygon | MultiPolygon)[]
   /** [west, south, east, north]; null leaves the view where it is */
   fit: [number, number, number, number] | null
-  /** With the Select tool a click on a track picks it (several where they overlap) before it can open a section */
+  /** what covers the map's edges, asked when the view is fitted */
+  padding: () => Padding
+  /** a new value fits the view again, unless the person has moved the map since */
+  refit: number
+  /** true: a click picks a track (several where they overlap); false: it opens a slope section */
   pick: boolean
+  /** a click on the selected track is a point on it, for its trim and cuts */
+  edit: boolean
   /** the track each published descent came from */
   trackOf: ReadonlyMap<number, string>
-  /** the track whose entry in the pick list is under the pointer: drawn lit */
-  hoverId: string | null
+  /** tracks to draw lit: the ticked ones, or the pick list's entry under the pointer */
+  lit: string[]
   /** the tracks under a click, and which of them to select; none when the click found no track */
   onPick: (ids: string[], index: number) => void
   onSegment: (id: string) => void
   onPoint: (at: [number, number]) => void
+}
+
+/** The padding cut back where it would leave less than a strip of the map to fit into (MapLibre then does nothing). */
+export function within(p: Padding, width: number, height: number, least = 80): Padding {
+  const x = Math.min(1, Math.max(0, width - least) / (p.left + p.right)), y = Math.min(1, Math.max(0, height - least) / (p.top + p.bottom))
+  return {left: p.left * x, right: p.right * x, top: p.top * y, bottom: p.bottom * y}
 }
 
 export default function StudioMap(props: Props) {
@@ -100,6 +114,8 @@ export default function StudioMap(props: Props) {
   const applied = useRef<unknown[]>([])
   const lastClick = useRef<LastClick | null>(null)
   const litRef = useRef<number[]>([])
+  /** the person moved the map since it was last fitted */
+  const moved = useRef(false)
 
   const dataOf = (p: Props) => ({
     'studio-preview': p.preview, 'studio-hidden': shapes(p.hiddenShapes),
@@ -111,8 +127,11 @@ export default function StudioMap(props: Props) {
     const map = new maplibregl.Map({
       container: container.current!, style: studioStyle(p.manifest, p.lang, p.hiddenDescents, dataOf(p), p.hiddenSegments),
       center: [16.01, 47.85], zoom: 5, maxZoom: 18, dragRotate: false, pitchWithRotate: false,
-      attributionControl: {compact: true},
+      attributionControl: false,
     })
+    // At the top: the card lies over the bottom of the map.
+    map.addControl(new maplibregl.AttributionControl({compact: true}), 'top-right')
+    for (const type of ['dragstart', 'zoomstart'] as const) map.on(type, e => { if (e.originalEvent) moved.current = true })
     mapRef.current = map
     applied.current = [p.manifest, p.lang]
     // Data that arrived before the style loaded was dropped: apply the latest once it has.
@@ -124,19 +143,24 @@ export default function StudioMap(props: Props) {
     })
     map.on('click', (e: MapMouseEvent) => {
       const q = latest.current
-      if (q.pick) {
-        const {x, y} = e.point
-        const layers = ['studio-preview', 'descents-hit'].filter(id => map.getLayer(id))
-        const found = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers})
-        const tracks = found.flatMap(f => { const id = featureTrackId(f.properties, q.trackOf); return id === null ? [] : [{id}] })
-        const picked = pickAt(tracks, lastClick.current, x, y)
-        lastClick.current = picked.ids.length ? {x, y, index: picked.index} : null
-        q.onPick(picked.ids, picked.index)
-        if (picked.ids.length) return
+      const {x, y} = e.point
+      const reach = window.matchMedia('(pointer: coarse)').matches ? 12 : 6
+      if (q.edit && map.getLayer('studio-focus-line')
+        && map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], {layers: ['studio-focus-line']}).length > 0) {
+        q.onPoint([e.lngLat.lng, e.lngLat.lat])
+        return
       }
-      const seg = map.getLayer('segments-hit') ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null
-      if (seg !== null) latest.current.onSegment(seg)
-      else latest.current.onPoint([e.lngLat.lng, e.lngLat.lat])
+      if (!q.pick) {
+        const seg = map.getLayer('segments-hit') ? pickSegment(map.queryRenderedFeatures(e.point, {layers: ['segments-hit']})) : null
+        if (seg !== null) q.onSegment(seg)
+        return
+      }
+      const layers = ['studio-preview', 'descents-hit'].filter(id => map.getLayer(id))
+      const found = map.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], {layers})
+      const tracks = found.flatMap(f => { const id = featureTrackId(f.properties, q.trackOf); return id === null ? [] : [{id}] })
+      const picked = pickAt(tracks, lastClick.current, x, y)
+      lastClick.current = picked.ids.length ? {x, y, index: picked.index} : null
+      q.onPick(picked.ids, picked.index)
     })
     return () => { map.remove(); mapRef.current = null }
   }, [])
@@ -149,11 +173,12 @@ export default function StudioMap(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.manifest, props.lang])
 
-  // The hovered pick-list entry: its published descents on the highlight layers, its edited line thicker.
+  // The lit tracks: their published descents on the highlight layers, their edited lines thicker.
   const lit = useMemo(() => {
-    const ids = props.hoverId === null ? [] : [...props.trackOf].filter(([, track]) => track === props.hoverId).map(([d]) => d)
+    const wanted = new Set(props.lit)
+    const ids = wanted.size === 0 ? [] : [...props.trackOf].filter(([, track]) => wanted.has(track)).map(([d]) => d)
     return visibleHighlight(ids, props.hiddenDescents)
-  }, [props.hoverId, props.trackOf, props.hiddenDescents])
+  }, [props.lit, props.trackOf, props.hiddenDescents])
   litRef.current = lit
   const applyHidden = (map: maplibregl.Map, hidden: number[], highlight: number[] = []) => {
     if (!map.getLayer('descent-selected')) return
@@ -173,10 +198,10 @@ export default function StudioMap(props: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map?.getLayer('studio-preview')) return
-    const on: ExpressionSpecification = ['==', ['get', 'id'], props.hoverId ?? '']
+    const on: ExpressionSpecification = ['in', ['get', 'id'], ['literal', props.lit]]
     map.setPaintProperty('studio-preview', 'line-width', ['case', on, 7, 3])
     map.setPaintProperty('studio-preview', 'line-color', ['case', on, '#ffb000', '#0d4fb0'])
-  }, [props.hoverId])
+  }, [props.lit])
 
   const sources: [typeof STUDIO_LAYERS[number], FeatureCollection][] = [
     ['studio-preview', props.preview], ['studio-hidden', shapes(props.hiddenShapes)],
@@ -188,8 +213,18 @@ export default function StudioMap(props: Props) {
   }, [props.preview, props.focus, props.hiddenShapes, props.editedShapes, props.scrub])
 
   useEffect(() => {
-    if (props.fit) mapRef.current?.fitBounds(props.fit, {padding: 40, maxZoom: 16, duration: 0})
+    moved.current = false
+    fitTo(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.fit])
+  useEffect(() => {
+    if (!moved.current) fitTo(250)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.refit])
+  const fitTo = (duration: number) => {
+    const map = mapRef.current, {fit, padding} = latest.current
+    if (map && fit) map.fitBounds(fit, {padding: within(padding(), map.getContainer().clientWidth, map.getContainer().clientHeight), maxZoom: 16, duration})
+  }
 
   return <div ref={container} className="absolute inset-0" data-testid="studio-map"/>
 }

@@ -23,12 +23,12 @@
 - A tap on a found resort must not miss because the sheet moved.
 
 ### Task 1: the list
-- [ ] `resortRows` counts reported slope sections as waiting; `splitRows` parts waiting from the rest; `placesOf` gives the points for the map.
-- [ ] `ResortListView`: headline, Start, search, waiting rows with their count, the rest folded and open while searching.
+- [x] `resortRows` counts reported slope sections as waiting; `splitRows` parts waiting from the rest; `placesOf` gives the points for the map.
+- [x] `ResortListView`: headline, Start, search, waiting rows with their count, the rest folded and open while searching.
 
 ### Task 2: the page
-- [ ] `HomeMap`, `HomeView` with the tabs To do, History (map version and recent changes as they are, until step 4) and Bin, sign-out in a menu.
-- [ ] `ResortView` opens on the first filter that has something, and on its first file after Start.
+- [x] `HomeMap`, `HomeView` with the tabs To do, History (map version and recent changes as they are, until step 4) and Bin, sign-out in a menu.
+- [x] `ResortView` opens on the first filter that has something, and on its first file after Start.
 
 ### Task 3: finish
-- [ ] All checks of the handoff, phone and laptop, light and dark in a browser, pull request.
+- [x] All checks of the handoff, phone and laptop, light and dark in a browser, pull request.

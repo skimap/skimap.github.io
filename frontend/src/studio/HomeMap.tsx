@@ -62,5 +62,6 @@ export default function HomeMap(props: Props) {
       {padding: within(latest.current.padding(), map.getContainer().clientWidth, map.getContainer().clientHeight), maxZoom: 9, duration: 0})
   }, [box, props.manifest, props.lang])
 
-  return <div ref={container} className="absolute inset-0 [&_.maplibregl-ctrl-top-right]:top-2 md:[&_.maplibregl-ctrl-top-right]:max-w-[calc(100vw-416px)]" data-testid="home-map"/>
+  // isolate: the dots have a z-index of their own and must stay under the panel
+  return <div ref={container} className="absolute inset-0 isolate [&_.maplibregl-ctrl-top-right]:top-2 md:[&_.maplibregl-ctrl-top-right]:max-w-[calc(100vw-416px)]" data-testid="home-map"/>
 }

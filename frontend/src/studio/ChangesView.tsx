@@ -73,7 +73,7 @@ export function ChangesListView({entries, more, busyId, problem, now, t: tProp, 
   const t = tProp ?? lang.t
   return (
     <div className="mx-auto w-full max-w-2xl p-4">
-      <h1 className="m-0 mb-3 text-title text-ink">{t('studio.changes')}</h1>
+      <h1 className="m-0 mb-3 text-title font-bold text-ink">{t('studio.changes')}</h1>
       {problem && <p role="alert" className="m-0 mb-2 text-subhead text-danger">{t(problem)}</p>}
       <ul className="m-0 list-none p-0">
         {entries.map(e => (

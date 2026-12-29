@@ -65,17 +65,15 @@ body {
     color: var(--ink);
 }
 
-/* Sheets slide up when they open. */
-@keyframes sheet-in {
-    from { transform: translateY(100%); }
-    to { transform: translateY(0); }
+/* A bottom sheet that goes a little past its size, or is pulled past it, shows more of itself below and not the map. */
+@media (max-width: 639.98px) {
+    .sheet-tail {
+        box-shadow: 0 90px 0 0 var(--surface), 0 180px 0 0 var(--surface), 0 270px 0 0 var(--surface), 0 360px 0 0 var(--surface), 0 -2px 12px var(--scrim-shadow);
+    }
 }
-.sheet-enter {
-    animation: sheet-in 300ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-    .sheet-enter { animation: none; }
-}
+/* The picture of a closed sheet on its way out (ui/sheetStage.ts). */
+.sheet-left { pointer-events: none; }
+.sheet-left * { animation: none !important; transition: none !important; }
 
 /* "Síterepeim": the dots light up one after another. On the map, which is always light. */
 .area-dot { pointer-events: none; }

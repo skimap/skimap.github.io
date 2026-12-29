@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {detentAfterDrag, dragBegins, inField, releaseCloses} from './sheetDrag'
+import {dragBegins, inField, landing, speedometer, stretch} from './sheetDrag'
 
 describe('dragBegins', () => {
     it('leaves a tap with a rolling finger to the browser: an iPhone drops the tap once a move is cancelled', () => {
@@ -19,51 +19,52 @@ describe('inField', () => {
     });
 });
 
-describe('releaseCloses', () => {
-    it('closes after a long pull', () => {
-        expect(releaseCloses(120, 400, 0.1)).toBe(true);
+describe('landing', () => {
+    const route = [0, 130, 406, 690]; // closed, small, medium, large
+    it('goes to the nearest size when the finger stopped first', () => {
+        expect(landing(route, 420, 0)).toBe(2);
+        expect(landing(route, 560, 0)).toBe(3);
+        expect(landing(route, 250, 0)).toBe(1);
+        expect(landing(route, 60, 0)).toBe(0);
     });
-    it('closes after a quick flick, even a short one', () => {
-        expect(releaseCloses(30, 400, 0.8)).toBe(true);
+    it('is thrown on by the speed of the finger', () => {
+        expect(landing(route, 500, 300)).toBe(2);
+        expect(landing(route, 500, -300)).toBe(3);
+        expect(landing(route, 690, 2000)).toBe(2);
+        expect(landing(route, 690, 4000)).toBe(0);
     });
-    it('snaps back after a small slow pull', () => {
-        expect(releaseCloses(40, 400, 0.1)).toBe(false);
+    it('goes one size on with a flick, however short', () => {
+        expect(landing(route, 400, 400)).toBe(1);
+        expect(landing(route, 412, -400)).toBe(3);
+        expect(landing([0, 487], 470, 400)).toBe(0);
     });
-    it('needs a longer pull on a taller sheet, up to a limit', () => {
-        expect(releaseCloses(90, 400, 0)).toBe(false);
-        expect(releaseCloses(130, 1000, 0)).toBe(true);
+    it('goes back to the size it was pulled from when the flick points there', () => {
+        expect(landing(route, 500, 400)).toBe(2);
     });
-    it('never closes on an upward move', () => {
-        expect(releaseCloses(-50, 400, -2)).toBe(false);
-        expect(releaseCloses(0, 400, 3)).toBe(false);
+    it('stays at the largest when it is flicked past it', () => {
+        expect(landing(route, 700, -900)).toBe(3);
     });
 });
 
-describe('detentAfterDrag', () => {
-    it('goes large on an upward drag or flick from medium', () => {
-        expect(detentAfterDrag('medium', -200, 400, 0)).toBe('large');
-        expect(detentAfterDrag('medium', -20, 400, -0.8)).toBe('large');
+describe('stretch', () => {
+    it('gives less the further it is pulled, and has an end', () => {
+        expect(stretch(0)).toBe(0);
+        expect(stretch(10)).toBeCloseTo(3.8, 1);
+        expect(stretch(100) - stretch(90)).toBeLessThan(stretch(10));
+        expect(stretch(10000)).toBeLessThan(90);
     });
-    it('goes to medium, never straight to close, from large', () => {
-        expect(detentAfterDrag('large', 100, 700, 0)).toBe('medium');
-        expect(detentAfterDrag('large', 600, 700, 2)).toBe('medium');
+});
+
+describe('speedometer', () => {
+    it('reads the last moves', () => {
+        const s = speedometer();
+        for (let i = 0; i <= 10; i++) s.add(i * 10, i * 16);
+        expect(s.at(165)).toBeCloseTo(625, 0);
     });
-    it('closes from medium on a downward release', () => {
-        expect(detentAfterDrag('medium', 300, 400, 0)).toBe('close');
-    });
-    it('stays on a small drag', () => {
-        expect(detentAfterDrag('medium', 10, 400, 0)).toBe('medium');
-        expect(detentAfterDrag('large', -50, 700, 0)).toBe('large');
-    });
-    it('steps down to small where the sheet has that size, and closes only from there', () => {
-        expect(detentAfterDrag('medium', 300, 400, 0, true)).toBe('small');
-        expect(detentAfterDrag('medium', 10, 400, 0, true)).toBe('medium');
-        expect(detentAfterDrag('large', 600, 700, 2, true)).toBe('medium');
-        expect(detentAfterDrag('small', 40, 90, 0, true)).toBe('close');
-    });
-    it('comes up from small, a short way or a long one', () => {
-        expect(detentAfterDrag('small', -30, 90, 0, true)).toBe('medium');
-        expect(detentAfterDrag('small', -400, 90, -2, true)).toBe('medium');
-        expect(detentAfterDrag('small', -5, 90, 0, true)).toBe('small');
+    it('forgets the speed of a finger that rested before it let go', () => {
+        const s = speedometer();
+        for (let i = 0; i <= 10; i++) s.add(i * 10, i * 16);
+        expect(s.at(400)).toBe(0);
+        expect(speedometer().at(0)).toBe(0);
     });
 });

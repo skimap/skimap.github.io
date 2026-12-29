@@ -2,7 +2,7 @@ import {RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState} fr
 import {flushSync} from 'react-dom'
 import type {SheetBox} from '../map/keepInView'
 import {CALM, LIVELY, Spring, frames, spring} from '../ui/spring'
-import {Detent, dragBegins, inField, landing, speedometer, stretch} from '../ui/sheetDrag'
+import {Detent, dragBegins, dragFrom, inField, landing, speedometer, stretch} from '../ui/sheetDrag'
 import {moves, sheetLeft, sheetOpened} from '../ui/sheetStage'
 
 // How a bottom sheet moves. At rest it is laid out cut at its size, so all of it can be reached by the keyboard, the
@@ -267,7 +267,7 @@ export function useSheetMotion(o: Options) {
         const el = sheet.current;
         if (!open || !el) return;
         /** base: the sheet's place when the drag began, with the finger at y0. */
-        let g: {x: number; y0: number; onBody: boolean; card: boolean; base: number; scroll: number; target: EventTarget; goal: Detent | null} | null = null;
+        let g: {x: number; y0: number; t0: number; onBody: boolean; card: boolean; base: number; scroll: number; target: EventTarget; goal: Detent | null} | null = null;
         let speed = speedometer();
         const scrolls = () => { const b = now.current.body.current; return !!b && b.scrollHeight - b.clientHeight > 1; };
         /** Up on the content: past the largest size the rest of the pull scrolls it. */
@@ -314,7 +314,7 @@ export function useSheetMotion(o: Options) {
             const goal = m.flight?.goal ?? null;
             stop(); // caught
             m.held = goal !== null;
-            g = {x: e.touches[0].clientX, y0: e.touches[0].clientY, onBody: b?.contains(e.target as Node) ?? false, card: false, base: 0, scroll: 0, target: e.target, goal};
+            g = {x: e.touches[0].clientX, y0: e.touches[0].clientY, t0: e.timeStamp, onBody: b?.contains(e.target as Node) ?? false, card: false, base: 0, scroll: 0, target: e.target, goal};
             speed = speedometer();
             // On what was touched and not on the sheet: it hears of the end even when it is taken off the page meanwhile.
             g.target.addEventListener('touchend', onEnd);
@@ -343,7 +343,8 @@ export function useSheetMotion(o: Options) {
                     return;
                 }
                 g.card = m.held = true;
-                g.y0 = y;
+                speed.add(g.y0, g.t0);
+                g.y0 = dragFrom(g.y0, y);
                 g.scroll = b?.scrollTop ?? 0;
                 flushSync(() => free(() => { m.held = true; }));
                 g.base = m.y;

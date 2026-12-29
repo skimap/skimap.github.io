@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {dragBegins, inField, landing, speedometer, stretch} from './sheetDrag'
+import {dragBegins, dragFrom, inField, landing, speedometer, stretch} from './sheetDrag'
 
 describe('dragBegins', () => {
     it('leaves a tap with a rolling finger to the browser: an iPhone drops the tap once a move is cancelled', () => {
@@ -7,6 +7,14 @@ describe('dragBegins', () => {
     });
     it('takes a pull before the phone starts to scroll by itself, at about 10 px', () => {
         for (const dy of [8, -8, 40]) expect(dragBegins(dy), String(dy)).toBe(true);
+    });
+});
+
+describe('dragFrom', () => {
+    it('loses no more than the few px of a tap, however late the first move comes', () => {
+        expect(dragFrom(100, 109)).toBe(108);
+        expect(dragFrom(100, 180)).toBe(108);
+        expect(dragFrom(100, 20)).toBe(92);
     });
 });
 
@@ -38,6 +46,10 @@ describe('landing', () => {
         expect(landing(route, 412, -400)).toBe(3);
         expect(landing([0, 487], 470, 400)).toBe(0);
     });
+    it('closes the smallest size with a pull of two fifths of it, without speed', () => {
+        expect(landing([0, 400], 230, 0)).toBe(0);
+        expect(landing([0, 400], 250, 0)).toBe(1);
+    });
     it('goes back to the size it was pulled from when the flick points there', () => {
         expect(landing(route, 500, 400)).toBe(2);
     });
@@ -60,6 +72,12 @@ describe('speedometer', () => {
         const s = speedometer();
         for (let i = 0; i <= 10; i++) s.add(i * 10, i * 16);
         expect(s.at(165)).toBeCloseTo(625, 0);
+    });
+    it('reads a busy phone too, whose moves come far apart', () => {
+        const s = speedometer();
+        for (let i = 0; i <= 5; i++) s.add(i * 40, i * 100);
+        expect(s.at(550)).toBeCloseTo(400, 0);
+        expect(s.at(700)).toBe(0);
     });
     it('forgets the speed of a finger that rested before it let go', () => {
         const s = speedometer();

@@ -121,7 +121,7 @@ describe('a bottom sheet under the finger', () => {
         const was = at();
         touch(head(), 'touchmove', 310);
         touch(head(), 'touchmove', 330);
-        expect(at()).toBeCloseTo(was + 20, 3);
+        expect(at()).toBeCloseTo(was + 22, 3);
     });
     it('moves the card with a pull on its content first, then scrolls it', async () => {
         await shown(sheet());

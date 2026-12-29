@@ -122,7 +122,7 @@ export default function ChangesView({token, onChanged}: {token: string; onChange
             {d.entries.map(e => {
               const title = entryTitle(e, t), target = entryTarget(e, t)
               return (
-                <ListLine key={e.id} title={title} about={[target, timeText(new Date(e.at * 1000)), whoLabel(e, t)].filter(Boolean).join(' · ')}
+                <ListLine key={e.id} title={title} about={[target, timeText(new Date(e.at * 1000)), whoLabel(e, t)]}
                   problem={problem?.at === e.id ? t(problem.text) : null}>
                   {e.undone ? <span className="shrink-0 px-3.5 text-subhead text-ink-2">{t('studio.undone')}</span>
                     : e.undoable && <DockButton kind="plain" small text={t('studio.undo')} label={`${t('studio.undo')}: ${[title, target].filter(Boolean).join(', ')}`} disabled={busy} onClick={() => void onUndo(e.id)}/>}

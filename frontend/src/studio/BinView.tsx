@@ -36,7 +36,7 @@ export default function BinView({token, role, onChanged}: {token: string; role: 
   /** The day of the file, its resort, and since when it is in the bin. */
   const about = (r: TrackRow) => {
     const since = typeof r.changed === 'number' ? shortDate(localDay(r.changed), lang) : null
-    return [shortDate(r.date, lang) ?? t('studio.list.noDate'), r.resort, since && format(t('studio.bin.since'), {date: since})].filter(Boolean).join(' · ')
+    return [shortDate(r.date, lang) ?? t('studio.list.noDate'), r.resort, since && format(t('studio.bin.since'), {date: since})]
   }
   const all = problem?.at === null ? t(problem.text) : null
   return (

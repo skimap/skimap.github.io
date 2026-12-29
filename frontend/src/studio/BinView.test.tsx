@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.reset
 
 it('names what is in the bin, with its day, its resort and since when it is there', async () => {
   await bin('owner', [day, file])
-  expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
+  expect(screen.getAllByRole('listitem').map(li => li.textContent?.replace(/\u00a0/g, ' '))).toEqual([
     expect.stringContaining('Anna1 Dec · Mátra · In the bin since 3 Dec'), expect.stringContaining('Mátra 5.gpxNo date')])
 })
 it('puts a file back', async () => {

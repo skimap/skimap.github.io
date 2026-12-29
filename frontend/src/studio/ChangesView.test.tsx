@@ -17,7 +17,7 @@ const page = (entries: LogEntry[], more = false) => ({ok: true, data: {entries, 
 const onChanged = vi.fn()
 const show = async () => { await act(async () => { render(<LangProvider><ChangesView token="t" onChanged={onChanged}/></LangProvider>) }) }
 const press = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole('button', {name})) }) }
-const lines = () => screen.getAllByRole('listitem').map(li => li.textContent)
+const lines = () => screen.getAllByRole('listitem').map(li => li.textContent?.replace(/\u00a0/g, ' '))
 
 beforeEach(() => { vi.stubGlobal('navigator', {language: 'en'}); vi.useFakeTimers({toFake: ['Date'], now: new Date('2026-12-19T12:00:00')}) })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetAllMocks() })

@@ -7,7 +7,8 @@ export const GroupTitle = ({text}: {text: string}) => (
 
 interface LineProps {
   title: string
-  about: string
+  /** what it is about, in parts: a line breaks between two of them */
+  about: (string | false | null)[]
   /** why its button did not work */
   problem?: string | null
   children?: ReactNode
@@ -16,7 +17,7 @@ export const ListLine = ({title, about, problem, children}: LineProps) => (
   <li className="flex min-h-[60px] items-center gap-2 border-0 border-t border-solid border-separator py-2 pl-4 pr-0.5 md:min-h-[54px]">
     <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
       <span className="block text-callout font-semibold text-ink">{title}</span>
-      <span className="block text-footnote tabular-nums text-ink-2">{about}</span>
+      <span className="block text-footnote tabular-nums text-ink-2">{about.filter(Boolean).map(x => (x as string).replace(/ /g, '\u00a0')).join(' · ')}</span>
       {problem && <span role="alert" className="block text-footnote font-semibold text-danger">{problem}</span>}
     </div>
     {children}

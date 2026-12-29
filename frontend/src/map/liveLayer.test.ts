@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {glide, liveFeatures, memberColor, moved, setMembers} from './liveLayer'
+import {glide, liveFeatures, memberColor, moved, onTheWay, setMembers} from './liveLayer'
 import type {Member} from '../live/client'
 
 const m = (id: string, over: Partial<Member> = {}): Member =>
@@ -71,15 +71,19 @@ describe('friends glide to their new place', () => {
     });
     it('moves frame by frame, and at once for people who asked for less motion', () => {
         const run = (reduced: boolean) => {
-            const frames: ((t: number) => void)[] = [], data: number[] = [];
+            const frames = new Map<number, (t: number) => void>(), data: number[] = [];
+            let id = 0;
             vi.stubGlobal('window', {matchMedia: () => ({matches: reduced})});
-            vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => frames.push(f));
-            vi.stubGlobal('cancelAnimationFrame', vi.fn());
+            vi.stubGlobal('requestAnimationFrame', (f: (t: number) => void) => { frames.set(++id, f); return id });
+            vi.stubGlobal('cancelAnimationFrame', (i: number) => frames.delete(i));
+            const play = () => { for (let t = 0; frames.size && t < 4000; t += 100) { const now = [...frames.values()]; frames.clear(); now.forEach(f => f(t)) } };
             const src = {setData: (d: ReturnType<typeof liveFeatures>) => { data.push(d.features[0].geometry.coordinates[0]) }};
             const map = {getSource: () => src} as never;
             setMembers(map, [m('a')], 'me');
+            play();
+            data.length = 0;
             setMembers(map, [m('a', {lon: 12.01})], 'me');
-            for (let t = 0; frames.length && t < 2000; t += 100) frames.shift()!(t);
+            play();
             vi.unstubAllGlobals();
             return data;
         };
@@ -87,6 +91,15 @@ describe('friends glide to their new place', () => {
         expect(smooth.length).toBeGreaterThan(5);
         expect(smooth).toEqual([...smooth].sort((a, b) => a - b));
         expect(smooth[smooth.length - 1]).toBe(12.01);
-        expect(run(true)).toEqual([12, 12.01]);
+        expect(run(true)).toEqual([12.01]);
+    });
+    it('lets who joins grow out of a point, and who leaves go back into it', () => {
+        const sizes = (ms: number) => Object.fromEntries(onTheWay(liveFeatures([m('stays'), m('joins')], 'me'), liveFeatures([m('stays'), m('leaves')], 'me').features, ms)
+            .features.map(f => [f.properties!.id, f.properties!.size]));
+        expect(sizes(0)).toEqual({stays: undefined, joins: 0, leaves: undefined});
+        const half = sizes(120);
+        expect(half.joins).toBeGreaterThan(.3);
+        expect(half.leaves + half.joins).toBeCloseTo(1);
+        expect(sizes(5000)).toEqual({stays: undefined, joins: undefined});
     });
 });

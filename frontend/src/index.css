@@ -90,6 +90,9 @@ body {
 /* The arrow of a list that unfolds (ui/Fold.tsx), and the list on its way. */
 .turns { transition: transform var(--small-ms) var(--small); }
 [data-folding] { overflow: hidden; }
+/* A word of a line that rolls over to a new one (ui/Rolling.tsx). */
+.rolls { position: relative; display: inline-block; }
+.rolls::before { content: attr(data-old); position: absolute; left: 0; top: 0; }
 /* The shape of what is still loading. */
 .bone { position: relative; overflow: hidden; background: var(--separator); }
 .bone::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--surface-2), transparent); opacity: .7; animation: bone 1.2s linear infinite; }

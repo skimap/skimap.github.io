@@ -3,6 +3,7 @@
 // longer line for every frame would stutter. At the end the map's own layers take over.
 import type maplibregl from 'maplibre-gl'
 import {reducedMotion} from '../ui/motion'
+import {FADE_MS} from '../ui/spring'
 
 export type LonLat = [number, number]
 export interface GrowLine {
@@ -14,7 +15,7 @@ export interface GrowLine {
 }
 export interface GrowOptions {
     lines: GrowLine[]
-    /** Drawn before, and fading out while the new line grows. */
+    /** Drawn before, and fading out while the new line grows, or alone when there is none. */
     before?: GrowLine[]
     /** px, of the line and of the white band under it */
     width: number
@@ -33,7 +34,8 @@ export interface GrowOptions {
 const CASING_COLOR = '#ffffff'
 /** The radius of a marker with its white ring, in px (map/routeLayer.ts). */
 const MARKER_R = 14
-const FADE_MS = 200
+/** The real line looks the same, so it takes over quickly. */
+const TAKE_MS = 200
 /** The real line is waited for this long at most. */
 const WAIT_MS = 2000
 /** Points closer together than this on the screen, in px, are left out. */
@@ -131,7 +133,7 @@ export function growLines(map: maplibregl.Map, o: GrowOptions): () => void {
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d')
     const m = measure(o.lines), old = measure(o.before ?? [])
-    const near = m.pieces[0]?.line.coords[0]
+    const near = (m.pieces[0] ?? old.pieces[0])?.line.coords[0]
     if (!ctx || !near) { o.done(); o.over?.(); return () => {} }
     const gl = map.getCanvas()
     canvas.setAttribute('aria-hidden', 'true')
@@ -172,7 +174,7 @@ export function growLines(map: maplibregl.Map, o: GrowOptions): () => void {
             if (drawn === null) { drawn = now; o.done() }
             else if (fading === null && (!o.ready || o.ready() || now - drawn > WAIT_MS)) fading = now
             if (fading !== null) {
-                const seen = 1 - (now - fading) / FADE_MS
+                const seen = 1 - (now - fading) / TAKE_MS
                 if (seen <= 0) { stop(); o.over?.(); return }
                 canvas.style.opacity = String(seen)
             }

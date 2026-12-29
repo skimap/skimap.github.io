@@ -5,6 +5,7 @@ import type {Feature, FeatureCollection, LineString, Point} from 'geojson'
 import {GRADE_LIMIT, type LatLon, type RouteResult, type Step} from '../route/graph'
 import {canGrow, growLines, type GrowLine, type LonLat} from './growLine'
 import {GRADE_COLORS} from './segments'
+import {FADE_MS} from '../ui/spring'
 
 const UNKNOWN_GRADE = '#6b7280'
 const LIFT_COLOR = '#141a26'
@@ -23,7 +24,7 @@ export const OTHER_HIT = 'route-other-hit'
 /** The cross in the middle of the map while a place is chosen: white under the dark, to show on snow, forest and every slope colour. */
 export const CROSS = [{stroke: '#fff', width: 6}, {stroke: '#141a26', width: 2.5}]
 const LINE_LAYERS = ['route-casing', 'route-ski', 'route-lift', 'route-walk']
-const GROW_MS = 1500
+const GROW_MS = 900
 
 /** 0 blue, 1 red, 2 black: the site's grade limits. */
 export function gradeOf(max: number): 0 | 1 | 2 {
@@ -62,8 +63,10 @@ const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
 
 /** What the map shows of a route now. The layers are `hidden` while the line draws itself; `stop` takes that drawing off,
  *  also in the moment it still covers the layers. */
-interface Drawn { result: RouteResult | null; hidden: boolean; stop: (() => void) | null }
+interface Drawn { result: RouteResult | null; ends?: LonLat[]; hidden: boolean; stop: (() => void) | null }
 const drawn = new WeakMap<maplibregl.Map, Drawn>()
+/** Other ways are drawn beside it; the first ones fade in. */
+const hadOthers = new WeakSet<maplibregl.Map>()
 
 const inPx = (dash: number[]) => dash.map(d => Math.round(d * WIDTH * 10) / 10)
 
@@ -138,24 +141,33 @@ export function setRoute(map: maplibregl.Map, result: RouteResult | null, ends?:
     if (!result && !map.getSource('route')) return
     ensure(map)
     const was = drawn.get(map)
-    const now: Drawn = was && was.result === result ? was : {result, hidden: false, stop: null}
+    const now: Drawn = was && was.result === result ? was : {result, ends, hidden: false, stop: null}
     if (now !== was) {
         was?.stop?.()
         drawn.set(map, now)
-        const lines = growSteps(result)
-        const grows = !!ends && lines.length > 0 && canGrow()
+        const lines = growSteps(result), before = growSteps(was?.result ?? null)
+        const goes = !lines.length && before.length > 0 && !was?.hidden // cleared: it fades
+        const grows = (goes || (!!ends && lines.length > 0)) && canGrow()
         now.hidden = grows
         seen(map, !grows)
         if (grows) now.stop = growLines(map, {
-            lines, before: growSteps(was?.result ?? null), markers: ends, width: WIDTH, casing: CASING_WIDTH, ms: GROW_MS,
+            lines, before, markers: goes ? was?.ends : ends, width: WIDTH, casing: CASING_WIDTH, ms: goes ? FADE_MS : GROW_MS,
             ready: () => !!map.getSource('route') && map.isSourceLoaded('route'),
             done: () => { now.hidden = false; seen(map, true) },
             over: () => { now.stop = null },
         })
     }
     (map.getSource('route') as GeoJSONSource).setData(routeFeatures(result));
-    (map.getSource('route-other') as GeoJSONSource).setData({type: 'FeatureCollection', features: result ? others.flatMap((o, way) =>
-        routeFeatures(o).features.map(f => ({...f, properties: {way}}))) : []})
+    const beside = result ? others : []
+    if (beside.length && !hadOthers.has(map) && canGrow()) for (const id of ['route-other-casing', 'route-other']) {
+        for (const [ms, opacity] of [[0, 0], [FADE_MS, 1]]) {
+            map.setPaintProperty(id, 'line-opacity-transition', {duration: ms, delay: 0})
+            map.setPaintProperty(id, 'line-opacity', opacity)
+        }
+    }
+    if (beside.length) hadOthers.add(map); else hadOthers.delete(map);
+    (map.getSource('route-other') as GeoJSONSource).setData({type: 'FeatureCollection', features: beside.flatMap((o, way) =>
+        routeFeatures(o).features.map(f => ({...f, properties: {way}})))})
 }
 
 /** Draws the stretches that the avoided places close. */
@@ -165,11 +177,31 @@ export function setAvoided(map: maplibregl.Map, lines: LonLat[][]) {
     (map.getSource('route-avoid') as GeoJSONSource).setData({type: 'Feature', properties: {}, geometry: {type: 'MultiLineString', coordinates: lines}})
 }
 
-/** Draws the markers; an empty list clears them. */
+const PIN_OPACITY = [['pins-circle', 'circle-opacity'], ['pins-circle', 'circle-stroke-opacity'], ['pins-label', 'text-opacity'], ['pins-label', 'icon-opacity']] as const
+const pinsGo = new WeakMap<maplibregl.Map, ReturnType<typeof setTimeout>>()
+
+function pinsSeen(map: maplibregl.Map, yes: boolean) {
+    for (const [id, property] of PIN_OPACITY) if (map.getLayer(id)) {
+        map.setPaintProperty(id, `${property}-transition`, {duration: yes ? 0 : FADE_MS, delay: 0})
+        map.setPaintProperty(id, property, yes ? 1 : 0)
+    }
+}
+
+/** Draws the markers; an empty list clears them, and they fade with the line. */
 export function setPins(map: maplibregl.Map, pins: Pin[]) {
     if (!pins.length && !map.getSource('pins')) return
-    ensure(map);
-    (map.getSource('pins') as GeoJSONSource).setData(pinFeatures(pins))
+    ensure(map)
+    const put = () => (map.getSource('pins') as GeoJSONSource | undefined)?.setData(pinFeatures(pins))
+    const going = pinsGo.get(map)
+    if (going !== undefined) {
+        if (!pins.length) return
+        clearTimeout(going)
+        pinsGo.delete(map)
+        pinsSeen(map, true)
+    }
+    if (pins.length || !canGrow()) { put(); return }
+    pinsSeen(map, false)
+    pinsGo.set(map, setTimeout(() => { pinsGo.delete(map); put(); pinsSeen(map, true) }, FADE_MS))
 }
 
 const MARKER_COLOR = '#d9480f'

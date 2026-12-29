@@ -4,6 +4,7 @@ import type {GeoJSONSource} from 'maplibre-gl'
 import type {Feature, FeatureCollection, Point} from 'geojson'
 import type {Member} from '../live/client'
 import {reducedMotion} from '../ui/motion'
+import {FADE_MS} from '../ui/spring'
 import {ease} from './growLine'
 
 export type Staleness = 'fresh' | 'old' | 'lost'
@@ -45,20 +46,24 @@ const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
 /** Over five minutes old the dot is hollow. It never fades: a pale dot is lost in snow and sun when it matters most. */
 const lost = (hollow: unknown, full: unknown) => ['match', ['get', 'stale'], 'lost', hollow, full] as unknown as maplibregl.ExpressionSpecification
 
+/** Somebody who joins grows out of a point and goes back into it: `size` is 0 to 1, and not there when it is whole. */
+const grown = (px: unknown) => ['*', ['coalesce', ['get', 'size'], 1], px] as unknown as maplibregl.ExpressionSpecification
+
 function ensure(map: maplibregl.Map) {
     if (map.getSource('live')) return
     map.addSource('live', {type: 'geojson', data: EMPTY})
     map.addLayer({id: 'live-circle', type: 'circle', source: 'live', paint: {
-        'circle-radius': lost(6, 7), 'circle-color': lost('#ffffff', ['get', 'color']),
-        'circle-stroke-color': lost(['get', 'color'], '#ffffff'), 'circle-stroke-width': lost(4, 2),
+        'circle-radius': grown(lost(6, 7)), 'circle-color': lost('#ffffff', ['get', 'color']),
+        'circle-stroke-color': lost(['get', 'color'], '#ffffff'), 'circle-stroke-width': grown(lost(4, 2)),
     }})
     map.addLayer({id: 'live-label', type: 'symbol', source: 'live',
-        layout: {'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': 12, 'text-anchor': 'top',
+        layout: {'text-field': ['get', 'label'], 'text-font': ['Noto Sans Medium'], 'text-size': grown(12), 'text-anchor': 'top',
             'text-offset': [0, 0.9], 'text-max-width': 10, 'text-allow-overlap': true},
         paint: {'text-color': '#141a26', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})
 }
 
-const GLIDE_MS = 500
+/** The list comes every 15 s; a dot takes this long to its new place, so that one can follow it with the eye. */
+const GLIDE_MS = 2200
 /** Farther than this (degrees of latitude, about 2 km) a dot is just at its new place: nobody skied there. */
 const GLIDE_MAX = 0.02
 
@@ -96,30 +101,53 @@ export function glide(to: FeatureCollection<Point>, from: Places, t: number): Fe
 }
 
 /** What is drawn now, and the frame that moves it on. */
-const shown = new WeakMap<maplibregl.Map, {at: Places; frame: number | null}>()
+const shown = new WeakMap<maplibregl.Map, {features: Feature<Point>[]; frame: number | null}>()
+
+const sizeOf = (f: Feature<Point> | undefined): number => f ? f.properties!.size ?? 1 : 0
+const sized = (f: Feature<Point>, size: number): Feature<Point> => {
+    const {size: _, ...properties} = f.properties!
+    return {...f, properties: size < 1 ? {...properties, size} : properties}
+}
+
+/** The dots `ms` after the list changed from `was` to `to`. */
+export function onTheWay(to: FeatureCollection<Point>, was: Feature<Point>[], ms: number): FeatureCollection<Point> {
+    const id = (f: Feature<Point>) => f.properties!.id as string
+    const before = new Map(was.map(f => [id(f), f])), stay = new Set(to.features.map(id))
+    const p = 1 - (1 - Math.min(1, ms / FADE_MS)) ** 3
+    const here = glide(to, placesOf({type: 'FeatureCollection', features: was}), ms / GLIDE_MS).features.map(f => {
+        const from = sizeOf(before.get(id(f)))
+        return sized(f, from + (1 - from) * p)
+    })
+    const going = p < 1 ? was.filter(f => !stay.has(id(f))).map(f => sized(f, sizeOf(f) * (1 - p))) : []
+    return {type: 'FeatureCollection', features: [...going, ...here]}
+}
 
 /** Draws the other members; those who moved glide to their new place. An empty list clears them. Throws while the style
  *  is loading. */
 export function setMembers(map: maplibregl.Map, members: Member[], myId: string, elapsed = 0, ageText?: (age: number) => string) {
     const data = liveFeatures(members, myId, elapsed, ageText)
-    const now = shown.get(map) ?? {at: new Map(), frame: null}
+    const now = shown.get(map) ?? {features: [], frame: null}
     shown.set(map, now)
     if (now.frame !== null) { cancelAnimationFrame(now.frame); now.frame = null }
-    if (!data.features.length && !map.getSource('live')) { now.at = new Map(); return }
+    if (!data.features.length && !map.getSource('live')) { now.features = []; return }
+    if (!map.getSource('live')) now.features = now.features.map(f => sized(f, 1)) // another style: they are not new
     ensure(map)
     const draw = (fc: FeatureCollection<Point>) => {
         const src = map.getSource('live') as GeoJSONSource | undefined
         src?.setData(fc)
-        now.at = placesOf(fc)
+        now.features = fc.features
         return !!src
     }
-    const from = now.at
-    if (!moved(data, from) || reducedMotion() || typeof requestAnimationFrame !== 'function') { draw(data); return }
+    const was = now.features, ids = (fs: Feature<Point>[]) => fs.map(f => f.properties!.id).sort().join()
+    const moves = moved(data, placesOf({type: 'FeatureCollection', features: was}))
+    const changes = ids(was) !== ids(data.features) || was.some(f => sizeOf(f) < 1)
+    if (!(moves || changes) || reducedMotion() || typeof requestAnimationFrame !== 'function') { draw(data); return }
+    const ends = moves ? GLIDE_MS : FADE_MS
     let began: number | null = null
     const step = (time: number) => {
         began ??= time
-        const t = (time - began) / GLIDE_MS
-        now.frame = draw(glide(data, from, t)) && t < 1 ? requestAnimationFrame(step) : null
+        const ms = time - began
+        now.frame = draw(ms < ends ? onTheWay(data, was, ms) : data) && ms < ends ? requestAnimationFrame(step) : null
     }
     now.frame = requestAnimationFrame(step)
 }

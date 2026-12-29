@@ -21,6 +21,7 @@ import type {SunBlock} from '../sun/format'
 import type {SlotStore} from '../sun/slot'
 import {createLongPress} from '../map/longPress'
 import {isMissingTile} from '../map/protocol'
+import {melt} from '../map/melt'
 import {reviveSources} from '../map/reviveSources'
 import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
@@ -292,6 +293,15 @@ export default function MapView(props: MapViewProps) {
         // The map is created once; later prop changes go through the effects below.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // Another look of the map melts in. Before the effects below, which change it.
+    const look = [props.layer, props.recorded, props.hutsShown, JSON.stringify(props.names), props.closed.length].join();
+    const looked = useRef(look);
+    useEffect(() => {
+        if (looked.current === look) return;
+        looked.current = look;
+        if (mapRef.current) melt(mapRef.current);
+    }, [look]);
 
     useEffect(() => {
         const map = mapRef.current;

@@ -16,7 +16,7 @@ import {NO_HUTS} from '../map/huts'
 import type {SheetBox} from '../map/keepInView'
 import {type Manifest, tileUrl} from '../map/manifest'
 import {NAMES_ON} from '../map/names'
-import {loadSegmentStats, type SegmentStats, tiltArrows} from '../map/segments'
+import {loadSegmentStats, lowEdge, type SegmentStats} from '../map/segments'
 import {placeName} from '../resort/places'
 import {type Resort, resortUrl} from '../resort/resorts'
 import type {LatLon} from '../route/graph'
@@ -88,8 +88,7 @@ export default function EmbedMap({manifest, resort}: {manifest: Manifest; resort
 
     const segmentStats = useStats<string, SegmentStats>(segment, useCallback(id => loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => all[id]), [manifest]))
     const descentStats = useStats<number, DescentStats>(descent, useCallback(id => loadDescentStats(descentsUrl).then(all => all.get(id)), [descentsUrl]))
-    const tilt = useMemo(() => segmentStats?.line && segmentStats.tilt !== null && !segmentStats.kind
-        ? tiltArrows(segmentStats.line, segmentStats.tilt, segmentStats.width, segmentStats.heading) : null, [segmentStats])
+    const tilt = useMemo(() => segmentStats ? lowEdge(segmentStats) : null, [segmentStats])
     useKeepInView(map, picked?.at ?? null, box, {topInset: 64, off: false})
 
     // A tap beside a line says so for each kind of line; only the kind that is open closes.

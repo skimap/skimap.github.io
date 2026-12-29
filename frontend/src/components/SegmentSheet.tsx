@@ -6,7 +6,7 @@ import {formatDate} from '../map/descents'
 import {isOld, winterName} from '../map/freshness'
 import type {SheetBox} from '../map/keepInView'
 import {runTitle} from '../map/runTitle'
-import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf, TILT_COLOR,
+import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
 import {Button} from '../ui/Button'
 import {ChevronIcon} from '../ui/icons'
@@ -15,6 +15,7 @@ import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {type CardStatus, StatusNote} from './ResortStatus'
+import {TiltPicture} from './TiltPicture'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
@@ -83,19 +84,6 @@ function Grade({label, grade}: { label: string; grade: 0 | 1 | 2 }) {
     );
 }
 
-/** The map's tilt mark: the way down the middle, arrows to the side the ground falls to. */
-function TiltMark({side}: { side: 'left' | 'right' }) {
-    const [tail, tip, back] = side === 'right' ? [14, 22, 19] : [10, 2, 5];
-    const arrows = [7, 17].map(y => `M${tail} ${y}H${tip}M${back} ${y - 3}L${tip} ${y}L${back} ${y + 3}`).join('');
-    return (
-        <svg data-testid="tilt-mark" viewBox="0 0 24 24" width="28" height="28" className="shrink-0" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
-            <path d={side === 'right' ? 'M8 3v18' : 'M16 3v18'} className="stroke-ink" strokeWidth="2"/>
-            <path d={arrows} className="stroke-ink" strokeWidth="4"/>
-            <path d={arrows} stroke={TILT_COLOR} strokeWidth="2"/>
-        </svg>
-    );
-}
-
 /** The map's travel icon, turned to the compass word beside it (the nearest eighth of a turn). */
 function WayIcon({shape, heading}: { shape: WayShape; heading: number }) {
     const turn = (Math.round(heading / 45) * 45) % 360;
@@ -146,6 +134,19 @@ export function SegmentBody({s, winter = null, now = new Date(), verdict = true}
                 {!hub && <StatTile label={t('seg.max')} value={percentText(max, s.rough)} swatch={max === null ? UNKNOWN_SWATCH : pisteColor(max)}/>}
             </>}
         </div>
+        {tilt.key === 'seg.tilt' && (
+            <div className="flex items-stretch gap-3 overflow-hidden rounded-tile bg-surface-2">
+                <TiltPicture side={tilt.side!} pct={tilt.pct!}/>
+                <div className="min-w-0 self-center py-2.5 pr-3">
+                    <p className="m-0 text-callout font-semibold leading-snug">
+                        {t(tilt.side === 'left' ? 'seg.leanLeft' : 'seg.leanRight')} · {tilt.pct}%
+                    </p>
+                    {drop && <p className="m-0 mt-0.5 text-footnote text-ink-2">
+                        {format(t(uphill ? 'seg.dropUp' : 'seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
+                    </p>}
+                </div>
+            </div>
+        )}
         {rough && <p className="m-0 text-subhead font-semibold text-warn">{t(rough)}</p>}
         {verdict && !uphill && showVerdict(s) && (
             <div className="flex items-center gap-3">
@@ -168,20 +169,6 @@ export function SegmentBody({s, winter = null, now = new Date(), verdict = true}
                 <div className="min-w-0">
                     <p className="m-0 text-footnote text-ink-2">{t('seg.direction')}</p>
                     <p className="m-0 text-callout font-semibold leading-snug">{t(link ? 'seg.bothWays' : compassKey(s.heading))}</p>
-                </div>
-            </div>
-        )}
-        {tilt.key === 'seg.tilt' && (
-            <div className="flex items-center gap-3">
-                <TiltMark side={tilt.side!}/>
-                <div className="min-w-0">
-                    <p className="m-0 text-callout font-semibold leading-snug">
-                        {t(tilt.side === 'left' ? 'seg.leanLeft' : 'seg.leanRight')}
-                        <span className="text-ink-2"> · {tilt.pct}%</span>
-                    </p>
-                    {drop && <p className="m-0 mt-1 text-subhead text-ink-2">
-                        {format(t(uphill ? 'seg.dropUp' : 'seg.drop'), {side: edge(drop.side), m: drop.m, other: edge(drop.other)})}
-                    </p>}
                 </div>
             </div>
         )}

@@ -5,7 +5,7 @@ import {Flavor, layers as basemapLayers, namedFlavor} from '@protomaps/basemaps'
 import {CONTOUR_COLOR, LayerId, LIFT_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND, PISTE_LIMITS, RISE_COLOR, SUN_COLORS} from '../legend'
 import type {Lang} from '../i18n'
 import {Manifest, TILES_BASE, tileUrl} from './manifest'
-import {FLAT_PATTERN, GRADE_COLORS} from './segments'
+import {FLAT_PATTERN, GRADE_COLORS, TILT_COLOR} from './segments'
 import {veilLayers} from './closed'
 import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
 import {hutLayer, splitPlaces} from './huts'
@@ -27,6 +27,27 @@ function wayImage(faded: boolean): ExpressionSpecification {
  *  follow their own spacing. */
 const WAY_FITS: FilterSpecification = ['all', ['match', ['get', 'k'], ['a', '2', 'u'], true, false],
     ['any', ['==', ['get', 'k'], 'u'], ['>=', ['get', 'len'], ['step', ['zoom'], 40, 16, 20, 17, 10, 18, 5]]]];
+/** The low edge of the chosen section as a yellow band with a dark and a white edge, and dark chevrons that point
+ *  down. It lies outside the section: moved out by half its width, to the side `s` of the line. */
+function tiltLayers(layout: {visibility: 'visible' | 'none'}): LayerSpecification[] {
+    const width: ExpressionSpecification = ['get', 'w'];
+    const out: ExpressionSpecification = ['*', ['get', 's'], ['-', ['/', width, 2], 1]];
+    const bands: [string, string, number][] = [['segment-tilt-halo', '#ffffff', 7], ['segment-tilt-casing', '#141a26', 3.5], ['segment-tilt', TILT_COLOR, 0]];
+    return [
+        ...bands.map(([id, color, more]): LayerSpecification => ({
+            id, type: 'line', source: 'segment-tilt', layout: {...layout, 'line-join': 'round', 'line-cap': 'round'},
+            paint: {'line-color': color, 'line-width': ['+', width, more], 'line-offset': out},
+        })),
+        {
+            id: 'segment-tilt-chevrons', type: 'symbol', source: 'segment-tilt',
+            layout: {...layout, 'symbol-placement': 'line', 'symbol-spacing': 18, 'icon-rotation-alignment': 'map',
+                'icon-image': ['case', ['==', ['get', 's'], 1], 'tilt-right', 'tilt-left'], 'icon-size': ['/', width, 20],
+                // in px of the image at size 1, and the size scales it: 9 px at a band of 20, as the band's own way out
+                'icon-offset': ['case', ['==', ['get', 's'], 1], ['literal', [0, 9]], ['literal', [0, -9]]],
+                'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-padding': 0},
+        },
+    ];
+}
 const SNOW = '#f6f8fb';
 const ICE = '#eef3f9';
 
@@ -437,13 +458,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 ...only('segment-selected'), layout: {...visible(piste), 'line-join': 'round'},
                 paint: {'line-color': '#ffffff', 'line-width': 2},
             },
-            {
-                // Yellow arrows to the low side of the selected segment, their tips on its edge. Where they
-                // would overlap, zoomed out, the map leaves some of them out.
-                id: 'segment-tilt', type: 'symbol', source: 'segment-tilt',
-                layout: {...visible(piste), 'icon-image': 'way-arrow-tilt', 'icon-size': 0.75, 'icon-anchor': 'top',
-                    'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-padding': 0},
-            },
+            ...tiltLayers(visible(piste)),
             ...(detail ? [{
                 // The way people ski; an archive of an older build has no `arrows` layer and draws none.
                 id: 'segment-way', type: 'symbol', source: 'segments', 'source-layer': 'arrows', minzoom: 15,

@@ -109,7 +109,7 @@ import {DescentStats, loadDescentStats} from '../map/descents'
 import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
-import {loadSegmentStats, tiltArrows} from '../map/segments'
+import {loadSegmentStats, lowEdge} from '../map/segments'
 import type {LatLon, Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, putAway, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {subscribeOffer, updatedNotice, updateOffered, UpdateResult} from '../offline/update'
@@ -392,7 +392,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [highlight, setHighlight] = useState<number[]>([]);
     const visibleIds = useMemo(() => visibleHighlight(highlight, hidden), [highlight, hidden]);
     const [estimate, setEstimate] = useState<Estimate | null>(null);
-    const [tilt, setTilt] = useState<ReturnType<typeof tiltArrows> | null>(null);
+    const [tilt, setTilt] = useState<ReturnType<typeof lowEdge> | null>(null);
     // Where each card's tap was: "Route here" leads there. One point per card, because a card opened over another
     // gives way to it again on Back.
     const [taps, setTaps] = useState<Partial<Record<SheetId, LatLon | null>>>({});
@@ -791,8 +791,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         let stale = false;
         loadSegmentStats(tileUrl(manifest, 'segstats')).then(all => {
             const s = all[segment];
-            if (!stale && s?.line && s.tilt !== null && !s.kind) setTilt(tiltArrows(s.line, s.tilt, s.width, s.heading));
-        }).catch(() => { /* no arrows without stats */ });
+            if (!stale && s) setTilt(lowEdge(s));
+        }).catch(() => { /* no band without stats */ });
         return () => { stale = true; };
     }, [segment, manifest]);
 

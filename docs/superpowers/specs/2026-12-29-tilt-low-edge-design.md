@@ -11,7 +11,7 @@
 
 ## Approaches
 
-- **The map build measures the low edge** (chosen): one ray from the centre line to the outline every few metres. Exact, and nothing to compute on the phone.
+- **The map build measures the low edge** (chosen): rays from both ends of the centre line to the low side find two places on the section's outline, and the stretch of the outline between them is the edge; rays in between, to both sides, tell which way round is the low side. Exact, never crosses the section, and nothing to compute on the phone. About 6 seconds for all 1,158 tilted sections, 9 % more in `segments.json` over the network.
 - The app measures it from the map tiles: a tile holds only its piece of a section, and only the tiles in sight are there.
 - The centre line moved out by half the average width, as the arrows did: wrong wherever the width changes. It stays as the fallback for a map from an older build, so the app can go out before the next map build, and saved offline maps work.
 

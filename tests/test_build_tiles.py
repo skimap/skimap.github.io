@@ -1859,9 +1859,9 @@ def test_an_approved_name_is_published_and_gets_its_towns(fake_builders, tmp_pat
 
 
 def test_the_low_edges_go_into_the_published_numbers(fake_builders, tmp_path, monkeypatch):
-    monkeypatch.setattr(build_tiles, 'add_low_edges', lambda segstats, drawn: segstats.write_text('{"a":{"low":[]}}') and 1)
+    monkeypatch.setattr(build_tiles, 'add_low_edges', lambda segstats, drawn: segstats.write_text('{ }'))
     m = build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
-    assert json.loads((tmp_path / 'b' / m['segstats']).read_text()) == {'a': {'low': []}}
+    assert (tmp_path / 'b' / m['segstats']).read_text() == '{ }'
 
 
 def test_low_edges_that_fail_leave_the_numbers_as_they_were(fake_builders, tmp_path, monkeypatch, capsys):

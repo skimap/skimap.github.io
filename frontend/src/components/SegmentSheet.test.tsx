@@ -5,6 +5,7 @@ import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import type {SegmentTrack} from '../day/reportState'
 import {GRADE_COLORS, type SegmentStats} from '../map/segments'
+import {drawnTilt, TiltPicture} from './TiltPicture'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: null, run: 'Hang', signed: 0, measured: 1, verdict: 'steeper', steps: 1, k: 1, n: 2, ends: ['a', 'b'],
@@ -110,20 +111,30 @@ describe('an uphill segment', () => {
     });
 });
 
+describe('the picture of the tilt', () => {
+    it.each([[3, 7], [14, 11.95], [25, 21.05], [80, 30]])('draws %s%% at %s degrees', (pct, deg) => expect(drawnTilt(pct)).toBeCloseTo(deg, 1));
+    it('falls to the side that is lower', () => {
+        expect(renderToStaticMarkup(<TiltPicture side="right" pct={25}/>)).toContain('rotate(21.1 62 62)');
+        expect(renderToStaticMarkup(<TiltPicture side="left" pct={25}/>)).toContain('rotate(-21.1 62 62)');
+    });
+});
+
 describe('direction, lean, flat areas and two-way links', () => {
     afterEach(() => { vi.unstubAllGlobals() })
     const t = (lang: 'hu' | 'en') => (k: StringKey) => STRINGS[lang][k];
     const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
         renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
 
-    it('says which way the slope leans, with the arrow mark and no cross-section', () => {
+    it('says which way the slope leans, with a picture right under the steepness', () => {
         const right = {...BASE, tilt: 8, drop: 2} as SegmentStats;
         expect(html(right)).toContain('Jobbra lejt');
         expect(en(right)).toContain('Leans to the right');
         expect(html({...right, tilt: -8})).toContain('Balra lejt');
         expect(en({...right, tilt: -8})).toContain('Leans to the left');
-        expect(html(right)).toContain('tilt-mark');
-        expect(html(right)).not.toContain('tilt-glyph');
+        const signed = html({...right, signed: 0, verdict: 'within'});
+        expect(signed.indexOf('tilt-mark')).toBeGreaterThan(signed.indexOf(STRINGS.hu['seg.max']));
+        expect(signed.indexOf('tilt-mark')).toBeLessThan(signed.indexOf(STRINGS.hu['seg.signed']));
+        expect(html({...right, tilt: null, drop: null})).not.toContain('tilt-mark');
     });
     it('names the direction of travel by its compass word, with the travel arrow', () => {
         const h = html({...BASE, heading: 44});

@@ -12,7 +12,7 @@ import {HUT_LAYERS, hutIcon, pickHut, type Hut, type HutFeatures} from '../map/h
 import {veilFilters} from '../map/closed'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {recordedVisibility} from '../map/recorded'
-import {flatPattern, wayIcon} from '../map/segments'
+import {flatPattern, tiltChevron, wayIcon} from '../map/segments'
 import type {LatLon} from '../route/graph'
 import {Estimate} from '../map/estimate'
 import {drawSun, lightSun, pickEdge, SUN_LIGHT, SUN_RUNS, sunLines} from '../map/sunLayer'
@@ -174,7 +174,7 @@ export default function MapView(props: MapViewProps) {
         mapRef.current = map;
         // The travel arrows' images and the flat ground's pattern: drawn here, when a style first asks for one.
         map.on('styleimagemissing', e => {
-            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? flatPattern(e.id) ?? hutIcon(e.id) ?? avoidIcon(e.id);
+            const icon = map.hasImage(e.id) ? null : wayIcon(e.id) ?? tiltChevron(e.id) ?? flatPattern(e.id) ?? hutIcon(e.id) ?? avoidIcon(e.id);
             if (icon) map.addImage(e.id, icon, {pixelRatio: 2});
         });
         const p = latest.current;

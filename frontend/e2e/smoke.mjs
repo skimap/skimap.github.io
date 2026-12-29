@@ -1802,7 +1802,9 @@ async function viewport(browser, name, size, phone) {
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
         if (segTarget.run) check((await page.getByRole('dialog').first().innerText()).includes(segTarget.run), 'the sheet names the run');
         if (segTarget.tilt !== null) {
-            check(await seg.getByTestId('tilt-mark').isVisible(), 'the tick mark shows');
+            check(await seg.getByTestId('tilt-mark').isVisible(), 'the picture of the tilt shows');
+            await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['segment-tilt']}).length > 0, null, {timeout: 10000});
+            console.log('  the low edge is marked on the map');
             check(/Leans to the (left|right)/.test(segText), `the lean sentence shows (got ${JSON.stringify(segText)})`);
         }
         check(await filterIs(segTarget.id), 'the tapped segment is outlined');

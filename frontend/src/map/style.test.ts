@@ -217,7 +217,7 @@ describe('attribution', () => {
 
 const MS: Manifest = {...M, surface: 'v/v1/surface.pmtiles', segments: 'v/v1/segments.pmtiles', segstats: 'v/v1/segments.json'};
 const SURFACE_IDS = ['surface-wash', 'surface-contours', 'segment-breaks', 'segments-dim',
-    'segment-selected-casing', 'segment-selected', 'segment-tilt', 'segment-way',
+    'segment-selected-casing', 'segment-selected', 'segment-tilt-halo', 'segment-tilt-casing', 'segment-tilt', 'segment-tilt-chevrons', 'segment-way',
     'segment-way-selected', 'segments-hit'];
 
 describe('buildStyle, segment surfaces with every mark (the Studio)', () => {
@@ -334,10 +334,19 @@ describe('buildStyle, segment surfaces with every mark (the Studio)', () => {
         expect(layer(s, 'segment-selected-casing').paint['line-width']).toBe(5);
     });
 
-    it('draws the tilt as arrows turned to the low side, with their tip on the edge', () => {
-        expect(s.layers.filter(l => l.id.includes('tilt')).map(l => l.id)).toEqual(['segment-tilt']);
-        expect(layer(s, 'segment-tilt')).toMatchObject({type: 'symbol', source: 'segment-tilt',
-            layout: {'icon-image': 'way-arrow-tilt', 'icon-anchor': 'top', 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map'}});
+    it('draws the tilt as a band outside the low edge, white under dark under yellow, with chevrons on it', () => {
+        const ids = ['segment-tilt-halo', 'segment-tilt-casing', 'segment-tilt', 'segment-tilt-chevrons'];
+        expect(s.layers.filter(l => l.id.includes('tilt')).map(l => l.id)).toEqual(ids);
+        const at = (id: string, prop: string, props: object, kind: 'paint' | 'layout' = 'paint') =>
+            (createExpression((layer(s, id)[kind] as Record<string, unknown>)[prop]).value as {evaluate: (g: object, f: object) => unknown})
+                .evaluate({zoom: 15}, {type: 2, properties: props});
+        expect(ids.slice(0, 3).map(id => at(id, 'line-width', {s: 1, w: 20}))).toEqual([27, 23.5, 20]);
+        for (const id of ids.slice(0, 3)) { // right of the line is positive for MapLibre
+            expect(at(id, 'line-offset', {s: 1, w: 20})).toBe(9);
+            expect(at(id, 'line-offset', {s: -1, w: 20})).toBe(-9);
+        }
+        expect(at(ids[3], 'icon-image', {s: -1, w: 20}, 'layout')).toBe('tilt-left');
+        expect(layer(s, ids[3]).layout).toMatchObject({'symbol-placement': 'line', 'icon-allow-overlap': true});
         expect(s.sources['segment-tilt']).toMatchObject({type: 'geojson'});
     });
 

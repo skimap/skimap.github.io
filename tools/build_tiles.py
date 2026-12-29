@@ -61,6 +61,7 @@ from tools.europe_routes import (_read_jsonl, build_eu_routes, index_hashes, pru
 from tools.routes import _read_descents, build_routes
 from tools.hut_info import load_info
 from tools.huts import load_huts, write_huts
+from tools.low_edge import add_low_edges
 from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
                                  write_offline_index)
 from tools.osm_files import env_folder
@@ -556,6 +557,13 @@ def main(argv=None):
               f'{type(e).__name__}: {e}', file=sys.stderr)
     # after the surface stage: official runs are dashed only where no segment is drawn
     drawn = work / 'surface' / DRAWN_SEGMENTS
+    if 'segstats' in files and drawn.exists():
+        try:  # not in the surface stage: a change of the edge must not compute every area again
+            with stage('low edges'):
+                print(f"low edges: {add_low_edges(files['segstats'], drawn)} tilted sections")
+        except Exception as e:
+            print(f'warning: no measured low edges, the app draws them from the centre lines: {type(e).__name__}: {e}',
+                  file=sys.stderr)
     try:  # every European run with a terrain-model estimate, and the ski areas (weather, sun): optional
         with stage('europe'):
             with gdal_env():

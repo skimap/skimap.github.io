@@ -1856,3 +1856,18 @@ def test_an_approved_name_is_published_and_gets_its_towns(fake_builders, tmp_pat
     names.write_text('{broken')
     assert published()['name'] is None
     assert 'warning: the suggested names of ski areas are left out' in capsys.readouterr().err
+
+
+def test_the_low_edges_go_into_the_published_numbers(fake_builders, tmp_path, monkeypatch):
+    monkeypatch.setattr(build_tiles, 'add_low_edges', lambda segstats, drawn: segstats.write_text('{ }'))
+    m = build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert (tmp_path / 'b' / m['segstats']).read_text() == '{ }'
+
+
+def test_low_edges_that_fail_leave_the_numbers_as_they_were(fake_builders, tmp_path, monkeypatch, capsys):
+    def boom(*a):
+        raise ValueError('a broken outline')
+    monkeypatch.setattr(build_tiles, 'add_low_edges', boom)
+    m = build_tiles.main(['--local', str(tmp_path / 'b'), '--work', str(tmp_path / 'w'), '--skip-basemap'])
+    assert (tmp_path / 'b' / m['segstats']).read_text() == '{}'
+    assert 'a broken outline' in capsys.readouterr().err

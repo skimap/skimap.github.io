@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {FLAT_DASH_COLOR} from '../legend'
-import {believableMax, dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, stretchOf, tiltText, tiltArrows, wayIcon, TILT_EVERY_M, verdictKey, type SegmentStats} from './segments'
+import {believableMax, dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, stretchOf, lowEdge, tiltChevron, tiltText, wayIcon, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -42,59 +42,53 @@ describe('loadSegmentStats', () => {
 // 95 m due north
 const NORTH: [number, number][] = [[12.69, 47.2], [12.69, 47.2 + 95 / 111195]];
 
-describe('tiltArrows', () => {
-    const arrows = (tilt: number, width = 30, line = NORTH, heading = 0) => tiltArrows(line, tilt, width, heading).features;
-    const tips = (...a: Parameters<typeof arrows>) => arrows(...a).map(f => f.geometry.coordinates);
-    it('puts one every 15 m', () => {
-        const got = tips(12);
-        expect(got).toHaveLength(Math.floor(95 / TILT_EVERY_M));
-        expect(metres(got[0], got[1])).toBeCloseTo(TILT_EVERY_M, 1);
+// [east, north] metres from a point
+const line = (...m: [number, number][]): [number, number][] =>
+    m.map(([e, n]) => [12.69 + e / (111195 * Math.cos(47.2 * Math.PI / 180)), 47.2 + n / 111195]);
+const section = (more: Partial<SegmentStats>) => ({...ROW, tilt: 12, width: 30, heading: 0, line: NORTH, ...more}) as SegmentStats;
+const edgeOf = (more: Partial<SegmentStats>) => lowEdge(section(more)).features[0]?.geometry.coordinates;
+
+describe('lowEdge', () => {
+    it('is the edge that the map build measured, with its side and the width of its band', () => {
+        const low = line([20, 0], [22, 95]);
+        const [f] = lowEdge(section({low})).features;
+        expect(f.geometry.coordinates).toEqual(low);
+        expect(f.properties).toEqual({s: 1, w: 15});
+        expect(lowEdge(section({low, tilt: -12})).features[0].properties.s).toBe(-1);
     });
-    it('sits on the right of travel for a positive tilt, on the left for a negative one, and points outwards', () => {
-        for (const f of arrows(12)) { // heading north: right is east
-            expect(f.geometry.coordinates[0]).toBeGreaterThan(12.69);
-            expect(f.properties.b).toBe(90);
-        }
-        for (const f of arrows(-12)) {
-            expect(f.geometry.coordinates[0]).toBeLessThan(12.69);
-            expect(f.properties.b).toBe(270);
-        }
-        const south = arrows(12, 30, [...NORTH].reverse() as [number, number][], 180);
-        for (const f of south) { expect(f.geometry.coordinates[0]).toBeLessThan(12.69); expect(f.properties.b).toBe(270); }
+    it.each([[3, 11], [-9.9, 11], [10, 15], [-19.9, 15], [20, 20], [-60, 20]])('has a band for a tilt of %s%% that is %s px wide', (tilt, w) =>
+        expect(lowEdge(section({tilt})).features[0].properties.w).toBe(w));
+    it('is half the width out from the centre line on a map from an older build, right of travel for a positive tilt', () => {
+        for (const [e] of edgeOf({})) { expect(e).toBeGreaterThan(12.69); expect(metres([12.69, 47.2], [e, 47.2])).toBeCloseTo(15, 0); }
+        for (const [e] of edgeOf({tilt: -12})) expect(e).toBeLessThan(12.69);
+        for (const [e] of edgeOf({line: [...NORTH].reverse() as [number, number][], heading: 180})) expect(e).toBeLessThan(12.69);
+        expect(metres(edgeOf({})[0], edgeOf({}).slice(-1)[0])).toBeCloseTo(95, 0);
     });
-    it('has the tip on the low edge, and off the centre line on a narrow segment', () => {
-        const [a] = tips(12);
-        expect(metres([12.69, a[1]], a)).toBeCloseTo(15, 0);
-        const [c] = tips(12, 6);
-        expect(metres([12.69, c[1]], c)).toBeGreaterThan(7);
+    it('keeps off the centre line on a narrow section', () => expect(metres([12.69, 47.2], edgeOf({width: 6})[0])).toBeGreaterThan(7));
+    it('leaves out a short hook against the heading at either end, and keeps a true hairpin', () => {
+        const north = (p: number[]) => (p[1] - 47.2) * 111195;
+        const start = edgeOf({line: line([0, 0], [0, -27], [1, 73])});
+        expect(start.every((p, i) => i === 0 || p[1] > start[i - 1][1])).toBe(true);
+        for (const p of edgeOf({line: line([0, 0], [0, 100], [1, 73])})) expect(north(p)).toBeLessThan(101);
+        expect(edgeOf({line: line([0, 0], [0, 80], [20, 80], [20, 0])})).toHaveLength(37); // 180 m of line, every 5 m
     });
-    it('draws one arrow on a very short line and none without a line or a tilt', () => {
-        expect(tips(12, 30, [[12.69, 47.2], [12.69, 47.20004]])).toHaveLength(1);
-        expect(tips(12, 30, [[12.69, 47.2]])).toEqual([]);
-        expect(tips(0)).toEqual([]);
+    it('is nothing without a tilt, without a line, or for a link and a flat area', () => {
+        for (const more of [{tilt: null}, {line: undefined}, {line: line([0, 0])}, {kind: 'link'}, {kind: 'hub'}] as Partial<SegmentStats>[])
+            expect(lowEdge(section(more)).features).toEqual([]);
     });
 });
 
-describe('tiltArrows on a hooked or bent line', () => {
-    // [east, north] metres from a point
-    const line = (...m: [number, number][]): [number, number][] =>
-        m.map(([e, n]) => [12.69 + e / (111195 * Math.cos(47.2 * Math.PI / 180)), 47.2 + n / 111195]);
-    const starts = (l: [number, number][], heading: number) =>
-        tiltArrows(l, 12, 30, heading).features.map(f => f.geometry.coordinates[1]);
-    const north = (lat: number) => (lat - 47.2) * 111195;
-
-    it('skips the arrows on a short hook against the heading, at either end', () => {
-        // 27 m southwards first, then 100 m north: arrows every 15 m, those on the hook left out
-        const atStart = starts(line([0, 0], [0, -27], [1, 73]), 0);
-        expect(atStart).toHaveLength(starts(line([0, -27], [1, 100]), 0).length - 2);
-        const atEnd = starts(line([0, 0], [0, 100], [1, 73]), 0);
-        expect(atEnd).toHaveLength(starts(line([0, 0], [1, 127]), 0).length - 2);
-        for (const lat of atEnd) expect(north(lat)).toBeLessThan(101);
+describe('tiltChevron', () => {
+    const dark = (name: string) => {
+        const {width, data} = tiltChevron(name)!;
+        const rows = Array.from({length: width}, (_, y) => y).filter(y => data[(y * width + width / 2) * 4 + 3] === 255);
+        return rows.reduce((a, b) => a + b, 0) / rows.length - (width - 1) / 2;
+    };
+    it('has its tip below the line for the right side, above it for the left', () => {
+        expect(dark('tilt-right')).toBeGreaterThan(2);
+        expect(dark('tilt-left')).toBeCloseTo(-dark('tilt-right'), 5);
     });
-    it('keeps every arrow of a true hairpin', () => {
-        const hairpin = line([0, 0], [0, 80], [20, 80], [20, 0]);
-        expect(starts(hairpin, 0)).toHaveLength(12); // 180 m of line
-    });
+    it('knows no other names', () => expect(tiltChevron('way-arrow-dark')).toBeNull());
 });
 
 describe('flatPattern', () => {
@@ -141,8 +135,7 @@ describe('wayIcon', () => {
         };
         expect(count('way-arrow-selected', 255)).toBeGreaterThan(50);
         expect(count('way-arrow-dark', 255)).toBe(0);
-        expect(mid('way-arrow-tilt')).toEqual([255, 176, 0, 255]); // TILT_COLOR, with a dark edge
-        expect(count('way-arrow-tilt', 20)).toBeGreaterThan(50);
+        expect(wayIcon('way-arrow-tilt')).toBeNull();
     });
     it('knows no other names', () => expect(wayIcon('airport')).toBeNull());
 });

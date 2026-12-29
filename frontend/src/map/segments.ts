@@ -1,6 +1,6 @@
 // Per-segment numbers from segments.json (keyed by segment id), the icons of the travel arrows and the
-// arrows to the low side of a tilted segment: those are yellow, the way people ski is dark or white.
-import type {FeatureCollection, Point} from 'geojson'
+// band along the low edge of a tilted segment: that is yellow, the way people ski is dark or white.
+import type {FeatureCollection, LineString} from 'geojson'
 import type {StringKey} from '../i18n'
 import {FLAT_DASH_COLOR} from '../legend'
 
@@ -42,6 +42,8 @@ export interface SegmentStats {
     kind?: 'link' | 'hub';
     /** simplified centre line in the direction of travel, [lon, lat]; only with a tilt */
     line?: [number, number][];
+    /** its low edge as the map build measured it, in the direction of travel, [lon, lat]; not in older builds */
+    low?: [number, number][];
 }
 
 const cache = new Map<string, Promise<Record<string, SegmentStats>>>();
@@ -83,7 +85,7 @@ export const WAY_SHAPES: Record<WayShape, [number, number][]> = {
     chevron: [[20, 10], [33, 23], [33, 30], [20, 17], [7, 30], [7, 23]],
 };
 
-const INK = [0x14, 0x1a, 0x26], WHITE = [255, 255, 255], TILT = [0xff, 0xb0, 0x00];
+const INK = [0x14, 0x1a, 0x26], WHITE = [255, 255, 255];
 const EDGE_PX = 3;
 
 function inside(x: number, y: number, ring: [number, number][]): boolean {
@@ -103,16 +105,14 @@ function distance(x: number, y: number, ring: [number, number][]): number {
     }));
 }
 
-/** The RGBA pixels of an icon named way-<shape>-<dark|white|selected|tilt>, null for any other name; the map
- *  turns it to the direction of travel, the tilt one to the low side. The selected one is dark with a white
- *  edge, the tilt one yellow with a dark edge. */
+/** The RGBA pixels of an icon named way-<shape>-<dark|white|selected>, null for any other name; the map
+ *  turns it to the direction of travel. The selected one is dark with a white edge. */
 export function wayIcon(name: string): {width: number; height: number; data: Uint8Array} | null {
-    const m = /^way-(arrow|two|chevron)-(dark|white|selected|tilt)$/.exec(name);
+    const m = /^way-(arrow|two|chevron)-(dark|white|selected)$/.exec(name);
     if (!m) return null;
     const ring = WAY_SHAPES[m[1] as WayShape];
-    const fill = m[2] === 'white' ? WHITE : m[2] === 'tilt' ? TILT : INK;
-    const around = m[2] === 'tilt' ? INK : WHITE;
-    const edge = m[2] === 'selected' || m[2] === 'tilt';
+    const fill = m[2] === 'white' ? WHITE : INK;
+    const edge = m[2] === 'selected';
     const data = new Uint8Array(WAY_SIZE * WAY_SIZE * 4);
     const AT = [0.25, 0.75]; // four samples a pixel smooth the slanted sides
     for (let y = 0; y < WAY_SIZE; y++) {
@@ -125,7 +125,7 @@ export function wayIcon(name: string): {width: number; height: number; data: Uin
                 }
             }
             if (!ink && !rim) continue;
-            const rgb = fill.map((c, k) => Math.round((c * ink + around[k] * rim) / (ink + rim)));
+            const rgb = fill.map((c, k) => Math.round((c * ink + WHITE[k] * rim) / (ink + rim)));
             data.set([...rgb, Math.round(255 * (ink + rim) / 4)], (y * WAY_SIZE + x) * 4);
         }
     }
@@ -150,10 +150,35 @@ export function flatPattern(name: string): {width: number; height: number; data:
     return {width: FLAT_PX, height: FLAT_PX, data};
 }
 
-/** The tilt arrows' own colour: none of the piste, grade or rise colours. Drawn with a dark edge. */
+/** The tilt's own colour: none of the piste, grade or rise colours. Drawn with a dark edge. */
 export const TILT_COLOR = '#ffb000';
-export const TILT_EVERY_M = 15;
-const TILT_OUT_M = 8; // the least distance of an arrow's tip from the centre line
+/** The colours of the card's picture of the tilt: the same on a light and a dark card. */
+export const TILT_PICTURE = {sky: '#dcebfa', snow: '#ffffff', ink: '#141a26', coat: '#1d6fdc'} as const;
+/** The band's width in px, under 10 %, from 10 % and from 20 % of tilt. */
+export const TILT_BAND_PX = [11, 15, 20] as const;
+export const tiltStep = (pct: number): 0 | 1 | 2 => (Math.abs(pct) < 10 ? 0 : Math.abs(pct) < 20 ? 1 : 2);
+
+/** A dark chevron on the band (tilt-right, tilt-left), for a line in the direction of travel: it points to that side
+ *  of the line. Drawn for a band of 20 px, at two pixels a px, with no room to spare at its sides: the map keeps
+ *  the images that far apart. */
+export function tiltChevron(name: string): {width: number; height: number; data: Uint8Array} | null {
+    const m = /^tilt-(right|left)$/.exec(name);
+    if (!m) return null;
+    const px = 38, mid = px / 2, down = m[1] === 'right' ? 9 : -9; // right of a line that runs to the east is down
+    const tip: [number, number] = [mid, mid + down];
+    const legs = [mid - 14, mid + 14].map((x): [number, number][] => [[x, mid - down], tip]);
+    const data = new Uint8Array(px * px * 4);
+    for (let y = 0; y < px; y++) {
+        for (let x = 0; x < px; x++) {
+            const cover = Math.max(0, Math.min(1, 4.4 - Math.min(...legs.map(leg => distance(x + 0.5, y + 0.5, leg)))));
+            if (cover) data.set([...INK, Math.round(255 * cover)], (y * px + x) * 4);
+        }
+    }
+    return {width: px, height: px, data};
+}
+
+const TILT_OUT_M = 8; // the least distance of the band from the centre line
+const EDGE_EVERY_M = 5;
 
 const M_PER_DEG = 111195;
 
@@ -172,14 +197,10 @@ function hooks(xy: number[][], along: number[], heading: number): boolean[] {
     return out;
 }
 
-/** Where the arrows to the low side of a segment have their tip, with the bearing `b` they point to: tilt > 0
- *  is the right of travel. `line` is its centre line in the direction of travel, `width` its width in metres,
- *  `heading` the way the segment is skied; the tips are on the low edge, and none is on a hook at an end of
- *  the line. */
-export function tiltArrows(line: [number, number][], tilt: number, width: number,
-                          heading: number): FeatureCollection<Point, {b: number}> {
-    const out: FeatureCollection<Point, {b: number}> = {type: 'FeatureCollection', features: []};
-    if (line.length < 2 || !tilt) return out;
+/** The low edge worked out from the centre line, for a map from before the build measured it: half the average
+ *  width out to the low side, without the hooks at the ends of the line. */
+function edgeFromCentre(line: [number, number][], tilt: number, width: number, heading: number): [number, number][] {
+    if (line.length < 2) return [];
     const [lon0, lat0] = line[0];
     const kx = M_PER_DEG * Math.cos(lat0 * Math.PI / 180);
     const xy = line.map(([lon, lat]) => [(lon - lon0) * kx, (lat - lat0) * M_PER_DEG]);
@@ -187,21 +208,27 @@ export function tiltArrows(line: [number, number][], tilt: number, width: number
     for (let i = 1; i < xy.length; i++) along.push(along[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
     const total = along[along.length - 1];
     const outer = Math.max(width / 2, TILT_OUT_M), side = Math.sign(tilt);
-    const count = Math.max(1, Math.floor(total / TILT_EVERY_M));
-    const start = (total - (count - 1) * TILT_EVERY_M) / 2;
+    const count = Math.max(2, Math.floor(total / EDGE_EVERY_M) + 1);
     const hooked = hooks(xy, along, heading);
+    const out: [number, number][] = [];
     for (let n = 0, i = 1; n < count; n++) {
-        const d = start + n * TILT_EVERY_M;
+        const d = total * n / (count - 1);
         while (i < xy.length - 1 && along[i] < d) i++;
         const step = along[i] - along[i - 1];
         if (!step || hooked[i]) continue;
         const u = (d - along[i - 1]) / step;
         const [x0, y0] = xy[i - 1], dx = xy[i][0] - x0, dy = xy[i][1] - y0;
-        const rx = side * dy / step, ry = -side * dx / step; // towards the low side
-        out.features.push({type: 'Feature', properties: {b: Math.round(Math.atan2(rx, ry) * 180 / Math.PI + 360) % 360},
-            geometry: {type: 'Point', coordinates: [lon0 + (x0 + u * dx + rx * outer) / kx, lat0 + (y0 + u * dy + ry * outer) / M_PER_DEG]}});
+        out.push([lon0 + (x0 + u * dx + side * dy / step * outer) / kx, lat0 + (y0 + u * dy - side * dx / step * outer) / M_PER_DEG]);
     }
     return out;
+}
+
+/** The low edge of a tilted section as one line in the direction of travel, with the side it is on (`s`: 1 the
+ *  right of travel, -1 the left) and the width of its band (`w`, px). Nothing for a section without a tilt. */
+export function lowEdge(s: SegmentStats): FeatureCollection<LineString, {s: 1 | -1; w: number}> {
+    const edge = s.kind || !s.tilt ? [] : s.low ?? (s.line ? edgeFromCentre(s.line, s.tilt, s.width, s.heading) : []);
+    return {type: 'FeatureCollection', features: edge.length < 2 ? [] : [{type: 'Feature',
+        properties: {s: s.tilt! > 0 ? 1 : -1, w: TILT_BAND_PX[tiltStep(s.tilt!)]}, geometry: {type: 'LineString', coordinates: edge}}]};
 }
 
 /** MapLibre returns rendered features topmost first. */

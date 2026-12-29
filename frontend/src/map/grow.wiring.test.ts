@@ -2,7 +2,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import type {GrowOptions} from './growLine'
 import {CASING_LAYER, LAYER, showPreview, SOURCE} from '../day/preview'
-import {setRoute} from './routeLayer'
+import {setPins, setRoute} from './routeLayer'
 import type {RouteResult} from '../route/graph'
 
 const h = vi.hoisted(() => ({can: true, runs: [] as {o: unknown; stop: ReturnType<typeof import('vitest')['vi']['fn']>}[]}))
@@ -109,12 +109,43 @@ describe('a planned route', () => {
         setRoute(m as never, null)
         expect((m.sources.get('route')!.data as {features: unknown[]}).features).toEqual([])
     })
+    it('fades when it is cleared', () => {
+        const m = fakeMap()
+        setRoute(m as never, route(20))
+        setRoute(m as never, null)
+        expect([run().o.lines, run().o.before!.length, run().o.ms]).toEqual([[], 3, 350])
+        h.can = false
+        setRoute(m as never, route(20))
+        setRoute(m as never, null)
+        expect(h.runs).toHaveLength(1)
+    })
+    it('takes A and B along when it is cleared, and shows new ones at once', () => {
+        vi.useFakeTimers()
+        const m = fakeMap(), there = () => (m.sources.get('pins')!.data as {features: unknown[]}).features.length
+        const pins = [{at: {lat: 47, lon: 12}, label: 'A'}, {at: {lat: 47.1, lon: 12}, label: 'B'}] as never
+        const seen = () => m.layers.get('pins-circle')!['circle-opacity'] ?? 1
+        setRoute(m as never, route(20), over)
+        run().o.over!()
+        setPins(m as never, pins)
+        setRoute(m as never, null)
+        setPins(m as never, [])
+        expect(run().o.markers).toEqual(over)
+        expect([there(), seen()]).toEqual([2, 0])
+        vi.advanceTimersByTime(400)
+        expect([there(), seen()]).toEqual([0, 1])
+        setPins(m as never, pins)
+        setPins(m as never, [])
+        setPins(m as never, pins)
+        vi.advanceTimersByTime(400)
+        expect([there(), seen()]).toEqual([2, 1])
+        vi.useRealTimers()
+    })
     it('can be cleared while the drawn line still covers the real one', () => {
         const m = fakeMap()
         setRoute(m as never, route(20), over)
         run().o.done()
         setRoute(m as never, null)
-        expect(run().stop).toHaveBeenCalled()
+        expect(run(0).stop).toHaveBeenCalled()
     })
     it('is whole at once for people who asked for less motion', () => {
         h.can = false
@@ -136,6 +167,7 @@ describe('the way not taken', () => {
         expect([...m.layers.keys()].indexOf('route-other')).toBeLessThan([...m.layers.keys()].indexOf('route-casing'))
         setRoute(m as never, way('Sun'))
         expect(count(m)).toBe(0)
+        expect(m.layers.get('route-other')!['line-opacity-transition']).toEqual({duration: 350, delay: 0})
         setRoute(m as never, way('Sun'), undefined, [way('Shade')])
         setRoute(m as never, null)
         expect(count(m)).toBe(0)

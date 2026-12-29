@@ -26,6 +26,7 @@ import {Button, IconButton} from '../ui/Button'
 import {SwitchRow} from '../ui/SwitchRow'
 import {Marked} from '../ui/Marked'
 import {fieldClass} from '../ui/field'
+import {Rolling} from '../ui/Rolling'
 import {useMark} from '../ui/useMark'
 import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
@@ -371,7 +372,7 @@ function RouteAnswer(p: StepsProps) {
                         </p>
                     )}
                     <p className="m-0 text-headline font-bold">
-                        {routeSummary(r, p.depart, t)}
+                        <Rolling text={routeSummary(r, p.depart, t)}/>
                     </p>
                     {p.pace && r.steps.some(s => s.kind === 'ski') && (
                         <p data-testid="route-pace" className="m-0 text-subhead text-ink-2">{t(Math.abs(p.pace.today - 1) < 0.05 ? 'route.ownPace' : 'route.ownPaceToday')}</p>
@@ -745,12 +746,12 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     // The ways that are not chosen are there to choose from: only while the route window is.
     const choosing = open && !covered && !picking && !following;
     const others = useMemo(() => choosing && computed ? computed.ways.map((way, i) => ({way: way.result, i})).filter(({i}) => i !== computed.at) : [], [choosing, computed]);
-    const drawnId = useRef<number | null>(null);
+    const drawnWay = useRef<string | null>(null);
     const draw = useCallback(() => {
         if (!map) return;
-        // Following redraws the route on the way: that one is just there, and so is another way of the same plan. A new plan draws itself from A to B.
-        const chosen = computed !== null && drawnId.current === computed.id;
-        const ends = !following && !chosen && from.at && to ? [from.at, ...ahead, to].map(lonLat) : undefined;
+        // Following redraws the route on the way: that one is just there. A new plan draws itself from A to B, and so does another way of it.
+        const way = computed && `${computed.id} ${computed.at}`;
+        const ends = !following && way !== drawnWay.current && from.at && to ? [from.at, ...ahead, to].map(lonLat) : undefined;
         const pins: Pin[] = [];
         if (open) {
             for (const a of avoided) pins.push({at: a.at, label: null, kind: 'avoid'});
@@ -763,7 +764,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             setRoute(map, routeToDraw(open, computed, following, lastOk.current), ends, others.map(o => o.way));
             drawAvoided(map, open && graph ? closedLines(graph, avoid) : []);
             setPins(map, pins);
-            drawnId.current = computed?.id ?? null;
+            drawnWay.current = way;
         } catch { /* style not ready: styledata comes */ }
     }, [map, open, computed, following, from.at, to, stops, done, ahead, avoided, avoid, graph, others]);
     useEffect(draw, [draw]);

@@ -1,6 +1,7 @@
 import {CSSProperties, HTMLAttributes, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {useLang} from '../i18n'
 import {buttonClass, IconButton} from '../ui/Button'
+import {Rolling} from '../ui/Rolling'
 import {BackIcon, CloseIcon} from '../ui/icons'
 import type {Detent} from '../ui/sheetDrag'
 import {restoreTarget} from '../ui/sheetFocus'
@@ -170,7 +171,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
                     <h2 ref={isSmall ? titleEl : undefined} tabIndex={-1} className="m-0 flex-1 min-w-0 outline-none">
                         <button type="button" aria-expanded={false} onClick={() => go('medium')}
                                 className="w-full min-h-[44px] bg-transparent border-none p-0 text-left text-ink text-headline font-bold leading-tight cursor-pointer rounded-btn active:opacity-70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text">
-                            {small.text}
+                            <Rolling text={small.text}/>
                             {small.note && <span className="block text-subhead font-normal text-ink-2">{small.note}</span>}
                         </button>
                     </h2>

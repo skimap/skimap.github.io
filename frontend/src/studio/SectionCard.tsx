@@ -8,7 +8,7 @@ import {CheckIcon, CloseIcon, HideIcon, InfoIcon, PenIcon, ShowIcon} from '../ui
 import {fieldClass} from '../ui/field'
 import {radioKeys, radioTab} from '../ui/radioKeys'
 import type {DecideBody, DecisionRow, Level, StudioReport} from './api'
-import {Card, DockButton, HeadButton, TINT} from './dock'
+import {DockButton, HeadButton, PullCard, TINT, type Pull} from './dock'
 import type {SegTodoItem} from './segTodo'
 import {clearChange, formChange, LEVEL_TEXT, REASON_TEXT, segState, STATE_TEXT} from './segTools'
 import {KEY_CHIP} from './shortcuts'
@@ -28,6 +28,7 @@ export interface SectionCardProps {
   reported: StudioReport | null
   wide: boolean
   busy: boolean
+  pull: Pull
   onDecide: (change: SegChange, did: SegDid) => void
   onDismissReport: () => void
   onClose: () => void
@@ -64,8 +65,19 @@ export function SectionCard(p: SectionCardProps) {
       <span className="flex items-center gap-1.5 text-headline font-semibold tabular-nums text-ink">{value}</span>
     </button>
   )
+  const approve = (
+    <DockButton kind="main" className={wide ? '' : 'w-full'} icon={<CheckIcon size={20}/>} text={t('studio.do.approve')} chip={KEY_CHIP.approve} disabled={busy}
+      onClick={() => p.onDecide({accept: true}, 'accept')}/>
+  )
+  const rest = (
+    <>
+      <DockButton className="flex-1 md:flex-none" icon={<HideShow size={20}/>} text={t(hidden ? 'studio.card.show' : 'studio.do.hide')} chip={KEY_CHIP.hide} disabled={busy}
+        onClick={() => p.onDecide({hide: !hidden}, hidden ? 'show' : 'hide')}/>
+      <DockButton className="flex-1 md:flex-none" icon={<PenIcon size={20}/>} text={t('studio.sec.edit')} expanded={editing} onClick={() => setEditing(e => !e)}/>
+    </>
+  )
   return (
-    <Card label={p.name}>
+    <PullCard label={p.name} wide={wide} pull={p.pull} foot={wide ? <div className="flex flex-wrap gap-2">{approve}{rest}</div> : approve} head={
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="m-0 text-headline font-bold [overflow-wrap:anywhere] md:text-[length:calc(var(--ts)*20px)] md:leading-[calc(var(--ts)*26px)]">{p.name}</h2>
@@ -73,6 +85,7 @@ export function SectionCard(p: SectionCardProps) {
         </div>
         <span className="-mr-2.5"><HeadButton label={t('studio.card.close')} quiet onClick={p.onClose}><CloseIcon/></HeadButton></span>
       </div>
+    }>
 
       {p.reported && (
         <div data-testid="segment-report" className={`flex flex-wrap items-center gap-2 rounded-btn py-1 pl-3 pr-1 ${TINT.danger}`}>
@@ -97,16 +110,9 @@ export function SectionCard(p: SectionCardProps) {
         </>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        {/* Last on a phone, where the thumb is; first on a laptop. */}
-        <DockButton kind="main" className="order-last basis-full md:order-none md:basis-auto" icon={<CheckIcon size={20}/>} text={t('studio.do.approve')} chip={KEY_CHIP.approve} disabled={busy}
-          onClick={() => p.onDecide({accept: true}, 'accept')}/>
-        <DockButton className="flex-1 md:flex-none" icon={<HideShow size={20}/>} text={t(hidden ? 'studio.card.show' : 'studio.do.hide')} chip={KEY_CHIP.hide} disabled={busy}
-          onClick={() => p.onDecide({hide: !hidden}, hidden ? 'show' : 'hide')}/>
-        <DockButton className="flex-1 md:flex-none" icon={<PenIcon size={20}/>} text={t('studio.sec.edit')} expanded={editing} onClick={() => setEditing(e => !e)}/>
-        {wide && <span className="flex-1"/>}
-      </div>
-    </Card>
+      {/* On a phone Approve is the foot, where the thumb is. */}
+      {!wide && <div className="flex flex-wrap gap-2">{rest}</div>}
+    </PullCard>
   )
 }
 

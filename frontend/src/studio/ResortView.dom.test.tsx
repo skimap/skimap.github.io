@@ -217,3 +217,21 @@ it('the open file is not ticked, and a tick does not take it along', async () =>
   expect(box(0).checked).toBe(false)
   await act(async () => { fireEvent.click(box(1)) }); expect(heading()).toBe('1 selected'); expect(mapProps.current.lit).toEqual(['b'])
 })
+const onPhone = () => vi.stubGlobal('matchMedia', () => ({matches: false, addEventListener() {}, removeEventListener() {}}))
+const resize = (i: number) => screen.getAllByRole('button', {name: 'Resize'})[i]
+it('on a phone the card stays small from one file to the next', async () => {
+  onPhone(); await open(); await pick('a.gpx')
+  const lane = () => screen.getByTestId('lane').closest('.invisible')
+  expect(lane()).toBeNull()
+  const last = () => screen.getAllByRole('button', {name: 'Resize'}).length - 1
+  await act(async () => { fireEvent.click(resize(last())) }); expect(lane()).toBeTruthy()
+  await press('Approve'); expect(heading()).toBe('b.gpx'); expect(lane()).toBeTruthy()
+})
+it('on a phone the list is large while files are ticked and half after that', async () => {
+  onPhone(); await open()
+  const list = () => screen.getByRole('complementary').style.maxHeight
+  const box = () => within(screen.getAllByRole('option')[0]).getByRole('checkbox')
+  expect(list()).toBe('50%')
+  await act(async () => { fireEvent.click(box()) }); expect(list()).toBe('85%')
+  await act(async () => { fireEvent.click(box()) }); expect(list()).toBe('50%')
+})

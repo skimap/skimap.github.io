@@ -20,6 +20,7 @@ import {applies, callFor, markOf, SERVER_ACTION, showSteps, targetsOf} from './f
 import {FileCard, SeveralCard, type CardAction} from './FileCard'
 import {filterCounts, filterRows, flatten, groupFiles, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
 import {PickCard} from './PickCard'
+import {PullSheet, type SheetSize} from './PullSheet'
 import {descentTrackIds} from './pickTracks'
 import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups} from './preview'
 import type {ResortTowns} from './resortTowns'
@@ -537,54 +538,81 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   useEffect(() => {
     const el = card.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => setCardH(el.offsetHeight))
+    const ro = new ResizeObserver(() => { if (!el.querySelector('[data-moving]')) setCardH(el.offsetHeight) }) // on its way it tells by itself
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
   const cardOpen = openRow !== null || sectionOpen
-  const list = useRef<HTMLElement>(null)
+  /** On a phone the sheets pull small: their sizes, and how much of the map the list covers. Its large size
+   *  is for reading, so the map stays as it was. */
+  const [cardSize, setCardSize] = useState<SheetSize>('medium')
+  const [listSize, setListSize] = useState<SheetSize>('medium')
+  const [listH, setListH] = useState(0)
+  const pull = {size: cardSize, onSize: setCardSize, onRest: setCardH}
+  const tall = ticking || query !== '', wasTall = useRef(tall)
+  useEffect(() => {
+    if (wasTall.current !== tall) setListSize(tall ? 'large' : 'medium')
+    wasTall.current = tall
+  }, [tall])
   const padding = (): Padding => {
-    const h = card.current?.offsetHeight ?? 0
+    const h = card.current?.querySelector('[data-moving]') ? cardH : card.current?.offsetHeight ?? 0
     if (wide) return {top: 40, right: 40, left: LIST_W + 24, bottom: h > 0 ? h + 40 : 40}
-    return {top: 24, right: 24, left: 24, bottom: 24 + Math.max(h, cardOpen ? 0 : list.current?.offsetHeight ?? 0)}
+    return {top: 24, right: 24, left: 24, bottom: 24 + Math.max(h, cardOpen ? 0 : listH)}
   }
   const at = openRow ? order.indexOf(openRow.id) : -1
   const mine = sel !== null && sel.row.id === openRow?.id ? sel : null
   const lit = useMemo(() => hoverId !== null ? [hoverId] : ticking ? [...ids] : [], [hoverId, ticking, ids])
   const title = resort ?? t('studio.unknownResort')
 
+  const listHead = (
+    <div className="flex shrink-0 items-center gap-0.5 pb-1.5 pl-1 pr-4 md:pt-2.5">
+      <HeadButton label={t('studio.bar.back')} onClick={onBack}><BackIcon size={24}/></HeadButton>
+      <h1 className="m-0 min-w-0 flex-1 truncate text-title font-bold">{title}</h1>
+    </div>
+  )
+  const listBody = (
+    <>
+      {/* While files are ticked on a phone the card takes the bottom, so the list gets this room. */}
+      <div className={`shrink-0 px-4 pb-2.5 ${!wide && ticking ? 'hidden' : ''}`}>
+        <Segmented label={title} value={tab} onChange={openTab} options={[
+          {value: 'files', label: `${t('studio.list.files')} ${counts.todo}`}, {value: 'sections', label: `${t('studio.sections.tab')} ${sectionItems.length}`}]}/>
+      </div>
+      {pending > 0 && (wide || !ticking) && <p className="m-0 shrink-0 px-4 pb-2 text-footnote text-ink-2">{t('studio.pending')}</p>}
+      {loaded === 'failed' && <p role="alert" className="m-0 px-4 pb-3 text-body text-danger">{t('studio.loadFailed')}</p>}
+      {tab === 'sections' ? <SectionList items={sectionItems} current={selSeg} about={aboutSection} onOpen={openSection}/> : (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {rows && <TrackList rows={listRows} filter={filter} query={query} selected={ids} keep={keep} current={currentId} wide={wide} busy={busy}
+            onFilter={f => refine(f, query)} onQuery={q => refine(filter, q)} onSelect={onList} onApproveAll={all => void approveAll(all)} onBack={onBack}/>}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} hiddenSegments={hiddenSegments} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
-        hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit} padding={padding} refit={wide ? 0 : cardH}
+        hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit} padding={padding} refit={wide ? 0 : cardOpen ? cardH : Math.max(cardH, listH)}
         pick={tab === 'files'} edit={!!mine?.editable} trackOf={trackOf} lit={lit} onPick={onPick}
         onSegment={id => { onList(new Set(), null); show(data.segments[id]?.shape ?? null, id) }} onPoint={onPoint}/>
       {tab === 'files' && pickRows.length > 1 && (
         <PickCard rows={pickRows} current={currentId} onHover={setHoverId} onChoose={id => onList(new Set([id]), id)}/>
       )}
 
-      <aside ref={list} aria-label={title} style={!wide && !cardOpen ? {paddingBottom: cardH} : undefined}
-        className={`absolute flex flex-col overflow-hidden bg-surface ${wide ? 'bottom-4 left-4 top-4 w-[376px] rounded-sheet shadow-[0_6px_24px_var(--scrim-shadow)]' : `inset-x-0 bottom-0 rounded-t-sheet shadow-sheet ${ticking ? 'top-[18%]' : 'top-[40%]'}`} ${!wide && cardOpen ? 'invisible' : ''}`}>
-        <div className="flex shrink-0 items-center gap-0.5 py-1.5 pl-1 pr-4 md:pt-2.5">
-          <HeadButton label={t('studio.bar.back')} onClick={onBack}><BackIcon size={24}/></HeadButton>
-          <h1 className="m-0 min-w-0 flex-1 truncate text-title font-bold">{title}</h1>
-        </div>
-        {/* While files are ticked on a phone the card takes the bottom, so the list gets this room. */}
-        <div className={`shrink-0 px-4 pb-2.5 ${!wide && ticking ? 'hidden' : ''}`}>
-          <Segmented label={title} value={tab} onChange={openTab} options={[
-            {value: 'files', label: `${t('studio.list.files')} ${counts.todo}`}, {value: 'sections', label: `${t('studio.sections.tab')} ${sectionItems.length}`}]}/>
-        </div>
-        {pending > 0 && (wide || !ticking) && <p className="m-0 shrink-0 px-4 pb-2 text-footnote text-ink-2">{t('studio.pending')}</p>}
-        {loaded === 'failed' && <p role="alert" className="m-0 px-4 pb-3 text-body text-danger">{t('studio.loadFailed')}</p>}
-        {tab === 'sections' ? <SectionList items={sectionItems} current={selSeg} about={aboutSection} onOpen={openSection}/> : (
-          <div className="min-h-0 flex-1">
-            {rows && <TrackList rows={listRows} filter={filter} query={query} selected={ids} keep={keep} current={currentId} wide={wide} busy={busy}
-              onFilter={f => refine(f, query)} onQuery={q => refine(filter, q)} onSelect={onList} onApproveAll={all => void approveAll(all)} onBack={onBack}/>}
-          </div>
-        )}
-      </aside>
+      {wide ? (
+        <aside aria-label={title} className="absolute bottom-4 left-4 top-4 flex w-[376px] flex-col overflow-hidden rounded-sheet bg-surface shadow-[0_6px_24px_var(--scrim-shadow)]">
+          {listHead}
+          {listBody}
+        </aside>
+      ) : (
+        <PullSheet as="aside" label={title} half fill={query !== ''} size={listSize} onSize={setListSize} below={cardOpen ? 0 : cardH} className={cardOpen ? 'invisible' : ''}
+          onRest={(h, size) => { if (size !== 'large') setListH(h) }} head={listHead}>
+          {listBody}
+        </PullSheet>
+      )}
 
-      <div className={`pointer-events-none absolute bottom-0 right-0 flex flex-col items-center gap-2.5 ${wide ? 'mb-4 mr-4' : ''}`} style={{left: wide ? LIST_W : 0}}>
+      <div className={`pointer-events-none absolute bottom-0 right-0 flex flex-col items-center gap-2.5 ${wide ? 'mb-4 mr-4' : ''}`} data-pull-with=""
+        // A small list is lower than the notice: the notice goes above it.
+        style={{left: wide ? LIST_W : 0, marginBottom: !wide && !cardOpen && !ticking && listSize === 'small' ? listH : undefined}}>
         {(problem || notice) && (
           <div className="flex max-w-full justify-center px-3">
             <Notice text={problem ? t(problem) : notice!} problem={!!problem} busy={busy} onUndo={!problem && undoable && undoStack.length > 0 ? () => void doUndo() : undefined}
@@ -593,7 +621,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         )}
         <div ref={card} className={`w-full ${openRow ? 'max-w-[1080px]' : 'max-w-[760px]'}`}>
           {openRow && (
-            <FileCard key={openRow.id} row={openRow} place={at < 0 ? null : {n: at + 1, of: order.length}} wide={wide} busy={busy} reports={reportsHere}
+            <FileCard key={openRow.id} row={openRow} place={at < 0 ? null : {n: at + 1, of: order.length}} wide={wide} busy={busy} pull={pull} reports={reportsHere}
               resorts={resortNames} towns={towns} points={mine ? flat as TrackPoint[] : null} jumpList={mine ? jumpList : NO_JUMPS} draft={mine && draft ? draft : NO_DRAFT}
               editable={!!mine?.editable && total > 1} scrub={scrub} jump={jumpFrom}
               onAction={a => void act(a)} onReport={(r, a) => void onReport(r, a)} onMeta={body => void saveMeta(body)}
@@ -605,7 +633,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
             total={order.length} onAll={() => onList(new Set(order), currentId, true)}/>}
           {selSeg !== null && segEntry && (
             <SectionCard key={selSeg} seg={selSeg} name={aboutSection(selSeg).name} stats={statsFor(published, selSeg, segEntry)} reason={segReason}
-              decision={segDecision} reported={segReport} wide={wide} busy={busy}
+              decision={segDecision} reported={segReport} wide={wide} busy={busy} pull={pull}
               onDecide={(change, did) => void onDecide(selSeg, segEntry, change, did)}
               onDismissReport={() => void segChange('studio.act.report_dismiss', () => adminAction(selSeg, 'restore', token))}
               onClose={() => show(null)}/>

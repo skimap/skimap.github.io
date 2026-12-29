@@ -1,6 +1,6 @@
 // The card at the bottom of the map for the open file: what it is, its timeline, and everything that can be done to it.
 // On a phone Approve and Bin are at hand and the rest is under More. SeveralCard is the same for the ticked files.
-import {useState} from 'react'
+import {useEffect, useState} from 'react'
 import {reasonCounts} from '../components/ReportsSheet'
 import {format, useLang, type StringKey} from '../i18n'
 import {formatDate} from '../map/descents'
@@ -8,7 +8,7 @@ import {BackIcon, BinIcon, CheckIcon, ChevronIcon, CloseIcon, HideIcon, MoreIcon
 import {decimal} from '../ui/num'
 import type {StudioReport} from './api'
 import {DetailsForm, type MetaBody} from './DetailsForm'
-import {Badge, Card, DockButton, HeadButton, MoreRow, OfficialSwitch, TINT} from './dock'
+import {Badge, Card, DockButton, HeadButton, MoreRow, OfficialSwitch, PullCard, TINT, type Pull} from './dock'
 import {applies, type BarAction} from './fileActions'
 import {shortDate, timeOf, trackName, type Row} from './listModel'
 import type {ResortTowns} from './resortTowns'
@@ -26,6 +26,7 @@ export interface FileCardProps {
   place: {n: number; of: number} | null
   wide: boolean
   busy: boolean
+  pull: Pull
   /** the open reports about this file and its recorded runs */
   reports: StudioReport[]
   resorts: string[]
@@ -58,13 +59,17 @@ const NO_POINTS: TrackPoint[] = []
 
 export function FileCard(p: FileCardProps) {
   const {t, lang} = useLang()
-  const {row, wide, busy, place, draft} = p
+  const {row, wide, busy, place, draft, pull} = p
   const [open, setOpen] = useState<'more' | 'details' | null>(null)
   const toggle = (what: 'more' | 'details') => setOpen(o => o === what ? null : what)
   const name = trackName(row, t)
   const when = [wide ? formatDate(row.date, lang) : shortDate(row.date, lang), timeOf(row), typeof row.km === 'number' ? `${decimal(row.km, 1, lang)} km` : ''].filter(Boolean).join(' · ') || t('studio.list.noDate')
   const warns = (['fast', 'outside'] as const).filter(w => row.warnings?.includes(w)).map(w => t(WARN_TEXT[w])).join(', ')
   const marked = draft.cutTo > draft.cutFrom
+  const small = !wide && pull.size === 'small'
+  // A part marked to be cut has its buttons beside the timeline.
+  useEffect(() => { if (marked && small) pull.onSize('medium') }, [marked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onMore = () => { if (small) { setOpen('more'); pull.onSize('medium') } else toggle('more') }
   const jump = p.jumpList.find(j => j.from === p.jump) ?? p.jumpList[0]
   const edited = !!row.edits && (row.edits.keep !== null || row.edits.cuts.length > 0)
   const hidden = applies('hide', row) ? null : 'show'
@@ -77,8 +82,8 @@ export function FileCard(p: FileCardProps) {
   const HideShow = hidden ? ShowIcon : HideIcon
   const onHide = () => p.onAction(hidden ?? 'hide')
 
-  return (
-    <Card label={name}>
+  const head = (
+    <>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -108,7 +113,21 @@ export function FileCard(p: FileCardProps) {
           ))}
         </div>
       ))}
+    </>
+  )
+  const foot = wide ? (
+    <div className="flex flex-wrap gap-2">
+      {approve && <DockButton kind="main" icon={<CheckIcon size={20}/>} text={t('studio.do.approve')} chip={KEY_CHIP.approve} disabled={busy} onClick={() => p.onAction('approve')}/>}
+      <DockButton kind="bad" icon={<BinIcon size={20}/>} text={t('studio.do.bin')} chip={KEY_CHIP.bin} disabled={busy} onClick={() => p.onAction('bin')}/>
+      <DockButton icon={<HideShow size={20}/>} text={hideText} chip={KEY_CHIP.hide} disabled={busy} onClick={onHide}/>
+      <DockButton icon={<PenIcon size={20}/>} text={t('studio.card.details')} expanded={open === 'details'} onClick={() => toggle('details')}/>
+      <span className="flex-1"/>
+      <OfficialSwitch rows={[row]} wide disabled={busy} onAction={p.onAction}/>
+    </div>
+  ) : <PhoneRow more={open === 'more' && !small} busy={busy} approve={approve} onMore={onMore} onAction={p.onAction}/>
 
+  return (
+    <PullCard label={name} wide={wide} pull={pull} head={head} foot={foot}>
       {open === 'details'
         ? <DetailsForm key={row.resort} row={row} resorts={p.resorts} towns={p.towns} busy={busy} onMeta={p.onMeta} onCancel={() => setOpen(null)}/>
         : (
@@ -132,28 +151,14 @@ export function FileCard(p: FileCardProps) {
           </div>
         )}
 
-      {wide ? (
-        <div className="flex flex-wrap gap-2">
-          {approve && <DockButton kind="main" icon={<CheckIcon size={20}/>} text={t('studio.do.approve')} chip={KEY_CHIP.approve} disabled={busy} onClick={() => p.onAction('approve')}/>}
-          <DockButton kind="bad" icon={<BinIcon size={20}/>} text={t('studio.do.bin')} chip={KEY_CHIP.bin} disabled={busy} onClick={() => p.onAction('bin')}/>
-          <DockButton icon={<HideShow size={20}/>} text={hideText} chip={KEY_CHIP.hide} disabled={busy} onClick={onHide}/>
-          <DockButton icon={<PenIcon size={20}/>} text={t('studio.card.details')} expanded={open === 'details'} onClick={() => toggle('details')}/>
-          <span className="flex-1"/>
-          <OfficialSwitch rows={[row]} wide disabled={busy} onAction={p.onAction}/>
+      {!wide && open === 'more' && (
+        <div className="flex flex-col gap-0.5 border-t border-separator pt-1.5">
+          <OfficialSwitch rows={[row]} wide={false} disabled={busy} onAction={p.onAction}/>
+          <MoreRow icon={<HideShow/>} text={hideText} disabled={busy} onClick={onHide}/>
+          <MoreRow icon={<PenIcon/>} text={t('studio.card.details')} onClick={() => setOpen('details')}/>
         </div>
-      ) : (
-        <>
-          {open === 'more' && (
-            <div className="flex flex-col gap-0.5 border-t border-separator pt-1.5">
-              <OfficialSwitch rows={[row]} wide={false} disabled={busy} onAction={p.onAction}/>
-              <MoreRow icon={<HideShow/>} text={hideText} disabled={busy} onClick={onHide}/>
-              <MoreRow icon={<PenIcon/>} text={t('studio.card.details')} onClick={() => setOpen('details')}/>
-            </div>
-          )}
-          <PhoneRow more={open === 'more'} busy={busy} approve={approve} onMore={() => toggle('more')} onAction={p.onAction}/>
-        </>
       )}
-    </Card>
+    </PullCard>
   )
 }
 

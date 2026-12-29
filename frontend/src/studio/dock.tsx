@@ -5,6 +5,7 @@ import {useLang} from '../i18n'
 import {CloseIcon, StarIcon} from '../ui/icons'
 import {markOf} from './fileActions'
 import type {Row} from './listModel'
+import {PullSheet, type SheetSize} from './PullSheet'
 
 const RING = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text'
 export const TINT = {
@@ -17,6 +18,19 @@ export function Card({children, label}: {children: ReactNode; label: string}) {
     <section aria-label={label} className="pointer-events-auto flex max-h-[calc(100dvh-72px)] w-full flex-col gap-2.5 overflow-y-auto rounded-t-sheet bg-surface px-4 pb-4 pt-3 text-ink shadow-sheet md:gap-3 md:rounded-sheet md:px-[18px] md:pb-[18px] md:pt-3.5 md:shadow-[0_6px_24px_var(--scrim-shadow)]">
       {children}
     </section>
+  )
+}
+
+/** How a card is pulled on a phone: its size is kept by the page, so that the next file's card has it too. */
+export interface Pull { size: SheetSize; onSize: (s: SheetSize) => void; onRest?: (height: number, size: SheetSize) => void }
+
+/** A card that on a phone pulls down to its head and foot, to free the map. */
+export function PullCard({label, wide, pull, head, foot, children}: {label: string; wide: boolean; pull: Pull; head: ReactNode; foot: ReactNode; children: ReactNode}) {
+  if (wide) return <Card label={label}>{head}{children}{foot}</Card>
+  return (
+    <PullSheet label={label} {...pull} head={<div className="flex flex-col gap-2.5 px-4 pb-2.5">{head}</div>} foot={<div className="flex flex-col gap-2.5 px-4 pb-4">{foot}</div>}>
+      <div className="flex flex-col gap-2.5 px-4 pb-2.5">{children}</div>
+    </PullSheet>
   )
 }
 

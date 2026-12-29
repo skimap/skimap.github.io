@@ -44,11 +44,12 @@ beforeEach(() => {
 })
 afterEach(() => { published.current = {}; cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks() })
 
+const onBack = vi.fn()
 async function open(p: {start?: boolean; reports?: object[]} = {}) {
   if (p.reports) api.studioResort.mockImplementation(async () => ({ok: true, data: {tracks, reports: p.reports}}))
   const manifest = {version: 'v1', built: '2026-01-01T00:00:00Z', descents: 'd'} as any
   render(<LangProvider><ResortView token="t" manifest={manifest} data={{segments: sections, decisions: {}, exported: null}} decisions={[]} segItems={waiting}
-    builtIso="2026-01-01T00:00:00Z" resort="R" resortNames={['R']} towns={{} as any} reports={[]} start={p.start} onDecisions={() => {}} onChanged={() => {}} onBack={() => {}}/></LangProvider>)
+    builtIso="2026-01-01T00:00:00Z" resort="R" resortNames={['R']} towns={{} as any} reports={[]} start={p.start} onDecisions={() => {}} onChanged={() => {}} onBack={onBack}/></LangProvider>)
   await screen.findAllByRole('option')
 }
 const pick = async (name: string) => {
@@ -56,7 +57,8 @@ const pick = async (name: string) => {
   await waitFor(() => expect(mapProps.current.edit).toBe(true))
 }
 const press = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole('button', {name})) }) }
-const heading = () => screen.queryByRole('heading', {level: 2})?.textContent
+/** the title of the card at the bottom; the headings of the list are not it */
+const heading = () => screen.queryAllByRole('heading', {level: 2}).find(h => !h.closest('aside'))?.textContent
 const key = async (k: string) => { await act(async () => { fireEvent.keyDown(window, {key: k}) }) }
 
 it('a click in the list opens the card; Approve goes on to the next file and can be taken back', async () => {
@@ -76,7 +78,7 @@ it('Official switches on and off and leaves the file open, from the key too', as
 })
 it('showing a hidden archive file again is taken back in one press, newest change first', async () => {
   tracks[0] = row('a', {hidden: true, checked: false})
-  await open(); await pick('a.gpx'); await press('Show again')
+  await open(); await press('Done 1'); await pick('a.gpx'); await press('Show again')
   expect(api.studioBatch.mock.calls.map(c => c[2])).toEqual(['official', 'unofficial']); expect(heading()).toBe('a.gpx')
   await press('Undo'); expect(api.undo.mock.calls.map(c => c[0])).toEqual([2, 1])
 })
@@ -157,4 +159,61 @@ it('Start with only a reported slope section opens that section', async () => {
     await open({start: true}).catch(() => {})
     await waitFor(() => expect(heading()).toBeTruthy()); expect(mapProps.current.pick).toBe(false)
   } finally { waiting[1] = {...waiting[1], reason: 'low'} }
+})
+it('the tab counts the files that wait, not all of them', async () => {
+  tracks[2] = row('c', {checked: true}); await open()
+  expect(screen.getByRole('radio', {name: 'Files 2'})).toBeTruthy()
+})
+it('approves everything with nothing wrong at once, and one Undo takes it back', async () => {
+  tracks.push(row('w', {warnings: ['jump']}), row('h', {hidden: true}), row('e', {edits: {keep: [1, 30], cuts: []}}))
+  await open(); await press('Approve all')
+  expect(api.studioBatch.mock.calls).toEqual([['t', ['a', 'b', 'c'], 'accept']])
+  expect(screen.getByRole('status').textContent).toContain('3 files approved')
+  expect(screen.getAllByRole('option')).toHaveLength(2)
+  await press('Undo'); expect(api.undo.mock.calls).toEqual([[1, 't']])
+})
+it('sends more than 500 files in several calls that are taken back together', async () => {
+  tracks = Array.from({length: 1100}, (_, i) => row(`n${i}`))
+  await open(); await press('Approve all')
+  expect(api.studioBatch.mock.calls.map(c => c[1].length)).toEqual([500, 500, 100])
+  expect(screen.getAllByRole('status').map(s => s.textContent).join()).toContain('1100 files approved')
+  await press('Undo'); expect(api.undo.mock.calls.map(c => c[0])).toEqual([3, 2, 1])
+})
+it('when a later call fails it says so, and what went through can still be taken back', async () => {
+  tracks = Array.from({length: 600}, (_, i) => row(`n${i}`))
+  await open()
+  const real = api.studioBatch.getMockImplementation()!
+  api.studioBatch.mockImplementationOnce(real).mockResolvedValueOnce({ok: false, code: 'x'})
+  await press('Approve all'); expect(screen.getByRole('alert')).toBeTruthy()
+  await key('z'); expect(api.undo.mock.calls).toEqual([[1, 't']])
+})
+it('the last waiting file done: the list says so and leads back to the first page', async () => {
+  tracks = [row('a')]; await open(); await pick('a.gpx'); await press('Approve')
+  expect(heading()).toBeUndefined(); expect(screen.queryAllByRole('option')).toHaveLength(0)
+  await press('Back to the to-do list'); expect(onBack).toHaveBeenCalled()
+})
+it('a file that is made Official stays in the list while it is open', async () => {
+  await open(); await pick('a.gpx')
+  await act(async () => { fireEvent.click(screen.getByRole('switch')) })
+  expect(screen.getByRole('button', {name: 'To do 2'})).toBeTruthy(); expect(screen.getByText('1 / 3')).toBeTruthy()
+  await key('j'); expect(heading()).toBe('b.gpx'); expect(screen.getByText('1 / 2')).toBeTruthy()
+})
+it('ticked files stay ticked after Official, and another chip clears the ones it hides', async () => {
+  await open()
+  const boxes = screen.getAllByRole('option').map(o => within(o).getByRole('checkbox'))
+  await act(async () => { fireEvent.click(boxes[0]) }); await act(async () => { fireEvent.click(boxes[1]) })
+  await act(async () => { fireEvent.click(screen.getByRole('switch')) })
+  expect(heading()).toBe('2 selected')
+  await press('To do 1'); expect(heading()).toBeUndefined()
+})
+it('"All" on the card ticks every file of the list', async () => {
+  await open()
+  await act(async () => { fireEvent.click(within(screen.getAllByRole('option')[0]).getByRole('checkbox')) })
+  await press('All (3)'); expect(heading()).toBe('3 selected'); expect(screen.queryByRole('button', {name: 'All (3)'})).toBeNull()
+})
+it('the open file is not ticked, and a tick does not take it along', async () => {
+  await open(); await pick('a.gpx')
+  const box = (i: number) => within(screen.getAllByRole('option')[i]).getByRole('checkbox') as HTMLInputElement
+  expect(box(0).checked).toBe(false)
+  await act(async () => { fireEvent.click(box(1)) }); expect(heading()).toBe('1 selected'); expect(mapProps.current.lit).toEqual(['b'])
 })

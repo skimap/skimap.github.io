@@ -13,13 +13,12 @@ import {
   decide, studioBatch, studioDecisions, studioResort, studioTrack, trackAction, undo,
   type BatchAction, type DecisionRow, type Edits, type ResortData, type StudioReport, type TrackRow,
 } from './api'
-import {CleanDialog} from './CleanDialog'
 import {loadPublishedStats, type StudioData, type StudioSegment} from './data'
 import type {MetaBody} from './DetailsForm'
 import {HeadButton, Notice} from './dock'
 import {applies, callFor, markOf, SERVER_ACTION, showSteps, targetsOf} from './fileActions'
 import {FileCard, SeveralCard, type CardAction} from './FileCard'
-import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
+import {filterCounts, filterRows, flatten, groupFiles, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
 import {PickCard} from './PickCard'
 import {descentTrackIds} from './pickTracks'
 import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups} from './preview'
@@ -99,6 +98,7 @@ const logOf = (data: unknown): number | undefined => {
 }
 
 const NO_JUMPS: {from: number; to: number}[] = []
+const NO_IDS: ReadonlySet<string> = new Set()
 const NO_DRAFT: Draft = {start: 0, end: 0, cutFrom: 0, cutTo: 0}
 
 export default function ResortView({token, manifest, data, decisions, segItems, builtIso, resort, start, resortNames, towns, reports, onDecisions, onChanged, onBack}: Props) {
@@ -110,9 +110,12 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [points, setPoints] = useState<Map<string, number[][][]>>(new Map())
   const wide = useWide()
   const [tab, setTab] = useState<'files' | 'sections'>('files')
-  const [filter, setFilter] = useState<Filter>('new')
+  const [filter, setFilter] = useState<Filter>('todo')
   const [query, setQuery] = useState('')
-  const [rawIds, setIds] = useState<ReadonlySet<string>>(new Set())
+  /** the ticked files */
+  const [rawIds, setIds] = useState<ReadonlySet<string>>(NO_IDS)
+  /** the files the card is about: they stay in the list until another one is opened, even when a change takes them out of the chip */
+  const [keep, setKeep] = useState<ReadonlySet<string>>(NO_IDS)
   /** files are being ticked: the card is about all of them, not about the one opened last */
   const [ticking, setTicking] = useState(false)
   const [currentId, setCurrentId] = useState<string | null>(null)
@@ -120,9 +123,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   const [notice, setNotice] = useState<string | null>(null)
   /** the notice is about a change that can be taken back */
   const [undoable, setUndoable] = useState(false)
-  const [cleanOpen, setCleanOpen] = useState(false)
-  /** the queue ran past the last file of the list */
-  const [queueEnd, setQueueEnd] = useState(false)
   /** the log rows of this editor's own changes, newest last: Undo takes the top one */
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [selSeg, setSelSeg] = useState<string | null>(null)
@@ -310,8 +310,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     const reported = new Set(loaded.reports.flatMap(r => (r.kind === 'track' || r.kind === 'descent') && r.track ? [r.track] : []))
     return loaded.tracks.map(r => ({...r, reported: reported.has(r.id), km: r.km ?? null}))
   }, [loaded])
+  const counts = useMemo(() => filterCounts(listRows), [listRows])
   /** The selection as the list shows it: files the chip or the search hides are not selected, so no action or count reaches them. */
-  const ids = useMemo(() => pruneSelection(listRows, rawIds, filter, query), [listRows, rawIds, filter, query])
+  const ids = useMemo(() => pruneSelection(listRows, rawIds, filter, query, keep), [listRows, rawIds, filter, query, keep])
   const trackOf = useMemo(() => descentTrackIds(stats ?? [], listRows), [stats, listRows])
   const pickRows = useMemo(() => overlap.flatMap(id => listRows.find(r => r.id === id) ?? []), [overlap, listRows])
   const currentRow = listRows.find(r => r.id === currentId) ?? null
@@ -328,7 +329,9 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }, [loaded, segItems, resort, published, parts, lang])
   const onList = (next: Set<string>, picked: string | null, several = false) => {
     const current = several && next.size === 0 ? null : picked
-    setIds(next); setTicking(several && next.size > 0); setCurrentId(current); setQueueEnd(false)
+    setIds(several ? next : NO_IDS); setTicking(several && next.size > 0); setCurrentId(current)
+    // Only what the list shows is kept: a file picked on the map that the chip leaves out does not turn up in it.
+    setKeep(new Set((several ? [...next] : current === null ? [] : [current]).filter(id => order.includes(id))))
     currentRef.current = current
     if (current === currentId) return
     if (current === null) { asked.current++; setSelSeg(null); setSel(null); setDraft(null); setFocus(null); setProblem(null); setNotice(null); return }
@@ -352,17 +355,23 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       const s = i.seg !== null ? data.segments[i.seg]?.shape : decisions.find(d => d.id === i.decision)?.shape
       return s ? [s] : []
     })))
-    // The list opens on what there is to do: new files, else reported ones, else all of them.
-    const to = (['new', 'reported'] as const).find(f => filterRows(listRows, f, '').length > 0) ?? 'all'
+    // The list opens on what there is to do, else on all files.
+    const to: Filter = counts.todo > 0 ? 'todo' : 'all'
     setFilter(to)
     if (!start) return
     const section = to === 'all' ? sectionItems.find(i => i.reason === 'reported' && i.seg !== null) : undefined
-    const id = visibleOrder(flatten(groupRows(filterRows(listRows, to, ''))))[0]
+    const id = visibleOrder(flatten(groupFiles(filterRows(listRows, to, ''), to)))[0]
     if (section) { setTab('sections'); openSection(section) } else if (id !== undefined && to !== 'all') onList(new Set([id]), id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows])
 
-  const order = useMemo(() => visibleOrder(flatten(groupRows(filterRows(listRows, filter, query)))), [listRows, filter, query])
+  const order = useMemo(() => visibleOrder(flatten(groupFiles(filterRows(listRows, filter, query, keep), filter))), [listRows, filter, query, keep])
+  /** Another chip or search: ticks on files it hides are dropped, and what was kept goes where it belongs. */
+  const refine = (f: Filter, q: string) => {
+    const left = pruneSelection(listRows, ids, f, q)
+    setFilter(f); setQuery(q); setKeep(NO_IDS); setIds(left)
+    if (ticking && left.size === 0) onList(new Set(), null)
+  }
   /** J and K, and the card's arrows: the next or previous file in the order of the list. */
   const step = (by: 1 | -1) => {
     const r = moveSelection(order, currentId, currentId, by, false)
@@ -376,7 +385,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     if (openRow === null) { if (a !== 'show') await actOnTicked(a); return }
     const id = openRow.id
     if (a !== 'show' && !applies(a, openRow)) return
-    // The queue: the file after this one in the list as it is now; at the end nothing opens and the list says so.
+    // The queue: the file after this one in the list as it is now; at the end nothing opens.
     const next = nextAfter(order, id)
     let logs: UndoEntry[]
     if (a !== 'show' && callFor(a, 1) === 'track') {
@@ -384,50 +393,51 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
       if (!r) return
       logs = r.log === undefined ? [] : [r.log]
     } else {
-      const r = await runBatch([id], a === 'show' ? showSteps(openRow) : [SERVER_ACTION[a]])
+      const r = await runBatch((a === 'show' ? showSteps(openRow) : [SERVER_ACTION[a]]).map(action => ({ids: [id], action})))
       if (!r) return
       logs = r.logs
     }
-    if (DONE.has(a) && currentRef.current === id) {
-      onList(next === null ? new Set() : new Set([next]), next)
-      if (next === null) setQueueEnd(true)
-    }
+    if (DONE.has(a) && currentRef.current === id) onList(new Set(), next)
     tell(t(DID_TEXT[a]), {log: logs[0]})
   }
   const actOnTicked = async (a: Exclude<CardAction, 'show'>) => {
     const targets = ticked.filter(r => applies(a, r))
-    if (targets.length > 0 && await approveMany(targets.map(x => x.id), SERVER_ACTION[a]) && DONE.has(a)) setIdsDone()
+    if (targets.length > 0 && await changeMany(targets.map(x => x.id), a) && DONE.has(a)) setIdsDone()
   }
-  const setIdsDone = () => { setIds(new Set()); setTicking(false); setCurrentId(null); currentRef.current = null; asked.current++; setSel(null); setDraft(null) }
+  const setIdsDone = () => { setIds(NO_IDS); setKeep(NO_IDS); setTicking(false); setCurrentId(null); currentRef.current = null; asked.current++; setSel(null); setDraft(null) }
+  /** "Approve all" of the group with nothing wrong. A file that is open or ticked and goes with it is done with. */
+  const approveAll = async (all: string[]) => {
+    if (await changeMany(all, 'approve') && (ticking ? [...ids] : [currentRef.current ?? '']).some(id => all.includes(id))) setIdsDone()
+  }
   /** One action on several files, with how many went through and how many were skipped in the notice. */
-  const approveMany = async (batchIds: string[], action: BatchAction): Promise<boolean> => {
-    if (batchIds.length > BATCH_MAX) { setProblem(actionProblem('too_many')); return false }
-    const r = await runBatch(batchIds, [action])
+  const changeMany = async (many: string[], a: Exclude<CardAction, 'show'>): Promise<boolean> => {
+    const action = SERVER_ACTION[a]
+    const steps = Array.from({length: Math.ceil(many.length / BATCH_MAX)}, (_, i) => ({ids: many.slice(i * BATCH_MAX, (i + 1) * BATCH_MAX), action}))
+    const r = await runBatch(steps)
     if (!r) return false
-    const text = format(t(BATCH_TEXT[action]), {n: r.done})
+    const text = r.done === 1 ? t(DID_TEXT[a]) : format(t(BATCH_TEXT[action]), {n: r.done})
     tell(r.skipped > 0 ? format(t('studio.batch.skipped'), {text, m: r.skipped}) : text, {log: r.logs[0]})
     return true
   }
-  /** Batches on these files one after the other, undone together: one call and one log row each. */
-  const runBatch = async (batchIds: string[], actions: BatchAction[]): Promise<false | {done: number; skipped: number; logs: number[]}> => {
+  /** Batches one after the other, undone together: one call and one log row each. */
+  const runBatch = async (steps: {ids: string[]; action: BatchAction}[]): Promise<false | {done: number; skipped: number; logs: number[]}> => {
     setBusy(true); setProblem(null); setNotice(null)
     const logs: number[] = []
     let done = 0, skipped = 0, failed: string | undefined | null = null
-    for (const action of actions) {
-      const r = await studioBatch(token, batchIds, action)
+    for (const step of steps) {
+      const r = await studioBatch(token, step.ids, step.action)
       if (!r.ok) { failed = r.code; break }
-      done = r.data.results.filter(x => x.ok).length; skipped = r.data.results.length - done
+      const ok = r.data.results.filter(x => x.ok).length
+      done += ok; skipped += r.data.results.length - ok
       if (r.data.log !== null) logs.push(r.data.log)
     }
     setUndoStack(st => pushUndo(st, logs))
     if (failed !== null) { setProblem(actionProblem(failed)); if (logs.length === 0) { setBusy(false); return false } }
-    for (const key of [...fetched.current.keys()]) if (batchIds.some(x => key.startsWith(`${x}:`))) fetched.current.delete(key)
+    for (const key of [...fetched.current.keys()]) if (steps.some(st => st.ids.some(x => key.startsWith(`${x}:`)))) fetched.current.delete(key)
     await reload(currentRef.current)
     setBusy(false)
     return failed === null && {done, skipped, logs}
   }
-  const cleanList = useMemo(() => cleanRows(listRows), [listRows])
-  const approveClean = (batchIds: string[]) => { setCleanOpen(false); void approveMany(batchIds, 'accept') }
   const doUndo = async () => {
     const top = undoStack[undoStack.length - 1]
     if (top === undefined) return
@@ -489,7 +499,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
 
   const onAction = (a: Action) => {
     if (busy) return
-    if (cleanOpen) { if (a === 'clear') setCleanOpen(false); return }
     switch (a) {
       case 'clear':
         if (marked) dropCut()
@@ -563,29 +572,15 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         {/* While files are ticked on a phone the card takes the bottom, so the list gets this room. */}
         <div className={`shrink-0 px-4 pb-2.5 ${!wide && ticking ? 'hidden' : ''}`}>
           <Segmented label={title} value={tab} onChange={openTab} options={[
-            {value: 'files', label: `${t('studio.list.files')} ${listRows.length}`}, {value: 'sections', label: `${t('studio.sections.tab')} ${sectionItems.length}`}]}/>
+            {value: 'files', label: `${t('studio.list.files')} ${counts.todo}`}, {value: 'sections', label: `${t('studio.sections.tab')} ${sectionItems.length}`}]}/>
         </div>
         {pending > 0 && (wide || !ticking) && <p className="m-0 shrink-0 px-4 pb-2 text-footnote text-ink-2">{t('studio.pending')}</p>}
         {loaded === 'failed' && <p role="alert" className="m-0 px-4 pb-3 text-body text-danger">{t('studio.loadFailed')}</p>}
         {tab === 'sections' ? <SectionList items={sectionItems} current={selSeg} about={aboutSection} onOpen={openSection}/> : (
-          <>
-            {cleanList.length > 0 && (wide || !ticking) && (
-              <button type="button" disabled={busy} onClick={() => setCleanOpen(true)}
-                className="mx-4 mb-2 min-h-[44px] shrink-0 rounded-btn border-0 bg-surface-2 px-3 text-subhead font-semibold text-accent-text active:opacity-70 disabled:opacity-40">{t('studio.do.clean')}</button>
-            )}
-            {queueEnd && (
-              <p role="status" className="m-0 flex shrink-0 items-center gap-2 bg-accent-tint px-4 text-subhead text-ink">
-                <span className="min-w-0 flex-1">{t('studio.queue.end')}</span>
-                <button type="button" onClick={() => { setFilter('all'); setQueueEnd(false) }}
-                  className="min-h-[44px] border-0 bg-transparent px-1 text-subhead font-semibold text-accent-text">{t('studio.queue.all')}</button>
-              </p>
-            )}
-            <div className="min-h-0 flex-1">
-              <TrackList rows={listRows} filter={filter} query={query} selected={ids} current={currentId}
-                onFilter={f => { setFilter(f); setIds(pruneSelection(listRows, ids, f, query)); setQueueEnd(false) }}
-                onQuery={q => { setQuery(q); setIds(pruneSelection(listRows, ids, filter, q)) }} onSelect={onList}/>
-            </div>
-          </>
+          <div className="min-h-0 flex-1">
+            {rows && <TrackList rows={listRows} filter={filter} query={query} selected={ids} keep={keep} current={currentId} wide={wide} busy={busy}
+              onFilter={f => refine(f, query)} onQuery={q => refine(filter, q)} onSelect={onList} onApproveAll={all => void approveAll(all)} onBack={onBack}/>}
+          </div>
         )}
       </aside>
 
@@ -606,7 +601,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
               onReset={() => void saveEdits(null, 'studio.did.reset')}
               onPrev={() => step(-1)} onNext={() => step(1)} onClose={() => onList(new Set(), null)}/>
           )}
-          {ticked.length > 0 && <SeveralCard rows={ticked} wide={wide} busy={busy} onAction={a => void act(a)} onClear={() => onList(new Set(), null)}/>}
+          {ticked.length > 0 && <SeveralCard rows={ticked} wide={wide} busy={busy} onAction={a => void act(a)} onClear={() => onList(new Set(), null)}
+            total={order.length} onAll={() => onList(new Set(order), currentId, true)}/>}
           {selSeg !== null && segEntry && (
             <SectionCard key={selSeg} seg={selSeg} name={aboutSection(selSeg).name} stats={statsFor(published, selSeg, segEntry)} reason={segReason}
               decision={segDecision} reported={segReport} wide={wide} busy={busy}
@@ -619,7 +615,6 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
           )}
         </div>
       </div>
-      {cleanOpen && <CleanDialog rows={cleanList} busy={busy} onConfirm={approveClean} onCancel={() => setCleanOpen(false)}/>}
     </div>
   )
 }

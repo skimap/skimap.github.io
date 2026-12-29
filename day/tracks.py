@@ -389,11 +389,16 @@ class TracksMixin:
 
             def slot(resort):
                 return counts.setdefault(resort, {"resort": resort, "new": 0, "reports": 0, "unsorted": 0})
-            for resort, state, checked in self._db.execute(
+            for resort, state, checked, hidden in self._db.execute(
                     "select t.resort, t.state, case when t.source='day' then "
-                    "coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) else t.checked end "
+                    "coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) else t.checked end, "
+                    "case when t.source='day' then "
+                    "coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
+                    "else exists(select 1 from hidden_tracks h where h.name=t.id) end "
                     "from tracks t where t.state != 'bin'"):
                 c = slot(resort)
+                if hidden:  # hiding it was the decision; an open report about it still counts below
+                    continue
                 if state == "unsorted":
                     c["unsorted"] += 1
                 elif not checked:

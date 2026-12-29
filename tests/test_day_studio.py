@@ -213,6 +213,20 @@ def test_resort_counts_and_accept(store, clock):
     assert not any(p["official"] for p in store.export() if p["id"].startswith("day-" + u2["id"]))
 
 
+def test_a_hidden_file_is_not_counted_as_waiting(store):
+    a = store.create_account("1.1.1.1")
+    up = store.add_upload(a, "1.1.1.1", fresh(), result(2))
+    store._db.executemany("insert into tracks(id, source, orig, path, resort, state, added) values"
+                          "(?,'archive',?,?,'Testberg',?,'2026-01-01')",
+                          [("T 1", "T 1", "a/T 1.gpx", "map"), ("T 2", "T 2", "a/T 2.gpx", "unsorted")])
+    store._db.commit()
+    count = lambda: [(r["new"], r["unsorted"]) for r in store.studio_resorts()]
+    assert count() == [(2, 1)]
+    for t, left in (("day-" + up["id"], (1, 1)), ("T 1", (0, 1)), ("T 2", (0, 0))):
+        store.track_actions("editor1", [t], "hide", {})
+        assert count() == [left], t
+
+
 def test_accept_of_a_reported_day_unhides_and_undo_restores(store):
     up, _ = hidden_upload(store)
     t = "day-" + up["id"]
@@ -232,7 +246,8 @@ def test_resort_view_lists_tracks_and_open_reports(store):
     store.report(b, "track", "day-" + u1["id"], "gps_error")
     store.report(b, "descent", u1["id"] + "-1", "wrong_place")
     store.report(b, "track", "Not imported yet", "wrong_place")
-    assert store.studio_resorts() == [{"resort": "Testberg", "new": 1, "reports": 2, "unsorted": 0},
+    # The first report hid the day, so it waits as reports only, not as a new file too.
+    assert store.studio_resorts() == [{"resort": "Testberg", "new": 0, "reports": 2, "unsorted": 0},
                                       {"resort": None, "new": 1, "reports": 1, "unsorted": 0}]
     view = store.studio_resort("Testberg")
     assert [t["id"] for t in view["tracks"]] == ["day-" + u1["id"]]

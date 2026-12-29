@@ -174,11 +174,14 @@ interface SeveralProps {
   rows: Row[]
   wide: boolean
   busy: boolean
+  /** how many files the list shows, and ticking them all */
+  total: number
+  onAll: () => void
   onAction: (a: BarAction) => void
   onClear: () => void
 }
 
-export function SeveralCard({rows, wide, busy, onAction, onClear}: SeveralProps) {
+export function SeveralCard({rows, wide, busy, total, onAll, onAction, onClear}: SeveralProps) {
   const {t} = useLang()
   const [more, setMore] = useState(false)
   const can = (a: BarAction) => rows.some(r => applies(a, r))
@@ -186,8 +189,10 @@ export function SeveralCard({rows, wide, busy, onAction, onClear}: SeveralProps)
   return (
     <Card label={title}>
       <div className="flex items-center justify-between gap-2">
-        <h2 aria-live="polite" className="m-0 text-headline font-bold tabular-nums">{title}</h2>
-        <DockButton kind="plain" small className="-mr-3" text={t('studio.list.clear')} onClick={onClear}/>
+        <h2 aria-live="polite" className="m-0 min-w-0 flex-1 text-headline font-bold tabular-nums">{title}</h2>
+        {rows.length < total && <DockButton kind="plain" small text={format(t('studio.list.pickAll'), {n: total})} onClick={onAll}/>}
+        {wide ? <DockButton kind="plain" small className="-mr-3" text={t('studio.list.clear')} onClick={onClear}/>
+          : <span className="-mr-2.5"><HeadButton quiet label={t('studio.list.clear')} onClick={onClear}><CloseIcon size={22}/></HeadButton></span>}
       </div>
       {wide ? (
         <div className="flex flex-wrap gap-2">

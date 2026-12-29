@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, shortDate, trackName, visibleOrder, windowRows, flatten,
+  cleanRows, clickSelect, filterCounts, filterRows, flatten, groupFiles, isTypingTarget, moveSelection, needsLook, offsetsOf, pruneSelection, selectAllFiltered, selectRange, shortDate, trackName, visibleOrder, windowRows,
   type Row,
 } from './listModel'
 
@@ -21,16 +21,20 @@ const rows: Row[] = [
 ]
 
 describe('filters', () => {
-  it('counts every chip over the same rows and leaves out the bin', () => {
-    expect(filterCounts(rows)).toEqual({new: 5, reported: 1, warnings: 1, approved: 2, official: 1, all: 7})
-  })
-  it('filters rows by chip', () => {
-    expect(filterRows(rows, 'new', '').map(r => r.id)).toEqual(['a', 'b', 'c', 'e', 'h'])
-    expect(filterRows(rows, 'reported', '').map(r => r.id)).toEqual(['c'])
-    expect(filterRows(rows, 'warnings', '').map(r => r.id)).toEqual(['b'])
-    expect(filterRows(rows, 'approved', '').map(r => r.id)).toEqual(['d', 'g'])
-    expect(filterRows(rows, 'official', '').map(r => r.id)).toEqual(['d'])
+  it('splits the files into waiting and done, and leaves out the bin', () => {
+    expect(filterRows(rows, 'todo', '').map(r => r.id)).toEqual(['a', 'b', 'c', 'e', 'h'])
+    expect(filterRows(rows, 'done', '').map(r => r.id)).toEqual(['d', 'g'])
     expect(filterRows(rows, 'all', '')).toHaveLength(7)
+    expect(filterCounts(rows)).toEqual({todo: 5, done: 2, all: 7})
+  })
+  it('a hidden file is done, and one with an open report waits whatever was decided about it before', () => {
+    const r = [mk('hid', {hidden: true}), mk('ok-rep', {checked: true, reported: true}), mk('hid-rep', {hidden: true, reported: true})]
+    expect(filterRows(r, 'todo', '').map(x => x.id)).toEqual(['ok-rep', 'hid-rep'])
+    expect(filterRows(r, 'done', '').map(x => x.id)).toEqual(['hid'])
+  })
+  it('keeps the files that are being worked on, but never a binned one or one the search hides', () => {
+    expect(filterRows(rows, 'todo', '', new Set(['d', 'f'])).map(r => r.id)).toEqual(['a', 'b', 'c', 'd', 'e', 'h'])
+    expect(filterRows(rows, 'todo', 'a.gpx', new Set(['d'])).map(r => r.id)).toEqual(['a'])
   })
   it('searches the file name and the date, ignoring case and accents', () => {
     const r = [mk('x', {label: 'Sölden/Tag 1.gpx', date: '2026-03-04'}), mk('y', {label: 'other.gpx', date: '2025-12-24'})]
@@ -40,33 +44,30 @@ describe('filters', () => {
     expect(filterRows(r, 'all', '  ').map(x => x.id)).toEqual(['x', 'y'])
   })
   it('searches inside the chip, not across it', () => {
-    expect(filterRows(rows, 'reported', 'a.gpx')).toEqual([])
+    expect(filterRows(rows, 'done', 'a.gpx')).toEqual([])
   })
 })
 
 describe('groups', () => {
-  it('puts a date in its winter season', () => {
-    expect(seasonOf('2026-01-05')).toBe('2025/26')
-    expect(seasonOf('2025-11-30')).toBe('2025/26')
-    expect(seasonOf('2025-06-30')).toBe('2024/25')
-    expect(seasonOf('2025-07-01')).toBe('2025/26')
-    expect(seasonOf(null)).toBeNull()
+  const list = [mk('1', {date: '2024-12-01'}), mk('2', {date: '2026-02-01'}), mk('3', {date: null}), mk('4', {date: '2026-02-03', warnings: ['fast']}), mk('5', {date: '2026-02-01', reported: true})]
+  it('puts what needs a look first, then what has nothing wrong, newest day first and undated last', () => {
+    const g = groupFiles(list, 'todo')
+    expect(g.map(x => [x.kind, x.rows.map(r => r.id)])).toEqual([['look', ['4', '5']], ['clean', ['2', '1', '3']]])
+    expect(groupFiles([mk('1')], 'todo').map(x => x.kind)).toEqual(['clean'])
   })
-  it('orders seasons and days newest first and undated last', () => {
-    const g = groupRows([mk('1', {date: '2024-12-01'}), mk('2', {date: '2026-02-01'}), mk('3', {date: null}),
-      mk('4', {date: '2026-02-03'}), mk('5', {date: '2025-03-01'}), mk('6', {date: '2026-02-01'})])
-    expect(g.map(x => x.key)).toEqual(['d:2026-02-03', 'd:2026-02-01', 'd:2025-03-01', 'd:2024-12-01', 'd:'])
-    expect(g.map(x => x.season)).toEqual(['2025/26', '2025/26', '2024/25', '2024/25', null])
-    expect(g[1].rows.map(r => r.id)).toEqual(['2', '6'])
-    expect(g.every(x => !x.collapsed)).toBe(true)
+  it('groups the other filters by day', () => {
+    const g = groupFiles(list, 'all')
+    expect(g.map(x => [x.kind, x.label, x.rows.map(r => r.id)])).toEqual([
+      ['day', '2026-02-03', ['4']], ['day', '2026-02-01', ['2', '5']], ['day', '2024-12-01', ['1']], ['day', null, ['3']]])
   })
-  it('flattens with a season header once and hides the rows of a collapsed group', () => {
-    const g = groupRows([mk('1', {date: '2026-02-03'}), mk('2', {date: '2026-02-01'}), mk('3', {date: '2025-02-01'})])
-    const flat = flatten(g, new Set(['d:2026-02-03']))
-    expect(flat.map(i => i.kind === 'row' ? i.row.id : i.key)).toEqual(
-      ['s:2025/26', 'd:2026-02-03', 'd:2026-02-01', '2', 's:2024/25', 'd:2025-02-01', '3'])
-    expect(flatten(g, new Set(['s:2025/26'])).map(i => i.key)).toEqual(['s:2025/26', 's:2024/25', 'd:2025-02-01', 'row:3'])
-    expect(visibleOrder(flat)).toEqual(['2', '3'])
+  it('lists a header before the rows of each group', () => {
+    const flat = flatten(groupFiles(list, 'todo'))
+    expect(flat.map(i => i.kind === 'row' ? i.row.id : i.key)).toEqual(['look', '4', '5', 'clean', '2', '1', '3'])
+    expect(visibleOrder(flat)).toEqual(['4', '5', '2', '1', '3'])
+  })
+  it('a warning, a report and a trim ask for a look; the trim of a file is no reason once it is taken back', () => {
+    expect([mk('a'), mk('b', {warnings: ['jump']}), mk('c', {reported: true}), mk('d', {edits: {keep: [1, 5], cuts: []}}), mk('e', {edits: {keep: null, cuts: []}})].map(needsLook))
+      .toEqual([false, true, true, true, false])
   })
 })
 
@@ -94,6 +95,13 @@ describe('selection', () => {
     expect(clickSelect(order, 'a', 'c', new Set(['a', 'e']), {shift: true, toggle: true}).ids).toEqual(new Set(['a', 'b', 'c', 'e']))
     expect(clickSelect(order, 'a', 'c', new Set(['a']), {shift: false, toggle: true})).toEqual({ids: new Set(['a', 'c']), current: 'c', anchor: 'c'})
     expect(clickSelect(order, 'a', 'a', new Set(['a']), {shift: false, toggle: true})).toEqual({ids: new Set(), current: null, anchor: null})
+  })
+  it('ticks the open file too when another one is added to it, and only it when it is clicked itself', () => {
+    const add = {shift: false, toggle: true}
+    expect(clickSelect(order, 'a', 'c', new Set(), add).ids).toEqual(new Set(['a', 'c']))
+    expect(clickSelect(order, 'a', 'a', new Set(), add).ids).toEqual(new Set(['a']))
+    expect(clickSelect(order, null, 'c', new Set(), add).ids).toEqual(new Set(['c']))
+    expect(clickSelect(order, 'gone', 'c', new Set(), add).ids).toEqual(new Set(['c']))
   })
 })
 
@@ -146,23 +154,23 @@ describe('typing targets', () => {
 })
 
 describe('windowRows', () => {
-  const flat = Array.from({length: 1000}, (_, i) => ({kind: 'row' as const, key: `row:${i}`, row: mk(String(i))}))
-  it('renders at most viewport/32 + 20 rows of 1000', () => {
-    for (const top of [0, 320, 9600, 31_040, 31_360]) {
-      const w = windowRows(flat, top, 640)
-      expect(w.end - w.start).toBeLessThanOrEqual(640 / 32 + 20)
-      expect(w.padTop).toBe(w.start * 32)
-      expect(w.padBottom).toBe((1000 - w.end) * 32)
+  // Heights as in the list: a header of 40, then rows of 54 with every tenth one taller.
+  const heights = Array.from({length: 1000}, (_, i) => i === 0 ? 40 : i % 10 === 0 ? 74 : 54)
+  const offsets = offsetsOf(heights)
+  it('adds the heights up', () => {
+    expect(offsetsOf([40, 54, 74])).toEqual([0, 40, 94, 168]); expect(offsetsOf([])).toEqual([0])
+  })
+  it('covers the viewport, with few rows beyond it', () => {
+    for (const top of [0, 1, 39, 40, 5000, 30_001, offsets[1000] - 640]) {
+      const w = windowRows(offsets, top, 640)
+      expect(offsets[w.start]).toBeLessThanOrEqual(top); expect(offsets[w.end]).toBeGreaterThanOrEqual(Math.min(top + 640, offsets[1000]))
+      expect(w.end - w.start).toBeLessThanOrEqual(640 / 40 + 14)
+      expect(w.padTop).toBe(offsets[w.start]); expect(w.padBottom).toBe(offsets[1000] - offsets[w.end])
     }
   })
   it('stays inside the list when scrolled past the end or with no rows', () => {
-    expect(windowRows(flat, 1e9, 640)).toMatchObject({end: 1000, padBottom: 0})
-    expect(windowRows([], 0, 640)).toEqual({start: 0, end: 0, padTop: 0, padBottom: 0})
-  })
-  it('still covers an unaligned viewport', () => {
-    const w = windowRows(flat, 1001, 650)
-    expect(w.start * 32).toBeLessThanOrEqual(1001)
-    expect(w.end * 32).toBeGreaterThanOrEqual(1651)
+    expect(windowRows(offsets, 1e9, 640)).toMatchObject({end: 1000, padBottom: 0})
+    expect(windowRows([0], 0, 640)).toEqual({start: 0, end: 0, padTop: 0, padBottom: 0})
   })
 })
 
@@ -174,7 +182,7 @@ describe('cleanRows', () => {
   it('leaves out each disqualifier', () => {
     const rows = [
       r('warn', {warnings: ['jump']}), r('rep', {reported: true}), r('ed', {edits: {keep: [1, 5], cuts: []}}),
-      r('cut', {edits: {keep: null, cuts: [[1, 2]]}}), r('ok', {checked: true}), r('bin', {state: 'bin'}),
+      r('cut', {edits: {keep: null, cuts: [[1, 2]]}}), r('ok', {checked: true}), r('bin', {state: 'bin'}), r('hid', {hidden: true}),
     ]
     expect(cleanRows(rows)).toEqual([])
   })
@@ -185,15 +193,16 @@ describe('cleanRows', () => {
 
 describe('pruneSelection', () => {
   it('keeps only the selected files the chip and the search still show', () => {
-    const all = new Set(['a', 'b', 'c', 'e'])
-    expect([...pruneSelection(rows, all, 'warnings', '')]).toEqual(['b'])
-    expect([...pruneSelection(rows, all, 'new', 'a.gpx')]).toEqual(['a'])
-    expect([...pruneSelection(rows, all, 'new', '')].sort()).toEqual(['a', 'b', 'c', 'e'])
+    const all = new Set(['a', 'b', 'd', 'e'])
+    expect([...pruneSelection(rows, all, 'done', '')]).toEqual(['d'])
+    expect([...pruneSelection(rows, all, 'todo', 'a.gpx')]).toEqual(['a'])
+    expect([...pruneSelection(rows, all, 'todo', '')]).toEqual(['a', 'b', 'e'])
+    expect(pruneSelection(rows, all, 'todo', '', new Set(['d']))).toBe(all)
   })
   it('drops ids that are no longer rows, and returns the same set when nothing changes', () => {
     expect([...pruneSelection(rows, new Set(['a', 'zzz']), 'all', '')]).toEqual(['a'])
     const same = new Set(['a'])
-    expect(pruneSelection(rows, same, 'new', '')).toBe(same)
+    expect(pruneSelection(rows, same, 'todo', '')).toBe(same)
   })
 })
 describe('whose ski day', () => {

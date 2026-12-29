@@ -137,7 +137,7 @@ Repository, Actions, "Deploy to GitHub Pages", Run workflow. When it finishes, t
 
 ## 9. Sign in once and make yourself the owner
 
-On your phone: tap the round Account button beside the search, and sign in with Google or a passkey. This creates your account. Account now shows your **Account ID** with a Copy button.
+On your phone: tap the round Account button beside the search, and sign in with Google or a passkey. This creates your account. In Account, **Sign-in and account** shows your **Account ID** with a Copy button.
 
 (Without the app at hand, the newest account on the VM is yours: `sudo sqlite3 /var/lib/skimap-day/day.db "select id, created from accounts order by rowid desc limit 5"`.)
 
@@ -148,13 +148,13 @@ sudo nano /etc/skimap-day.env
 sudo systemctl restart skimap-day
 ```
 
-Check: reload the app. Account now has **Reports to review** (on a laptop, the **Reports to check** tab, with a count). That is where you restore, mark official or delete reported uploads. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
+Check: reload the app. Account now has **Reports** under **Running the site**, with a count. That is where you restore, mark official or delete reported uploads. If it does not, `DAY_OWNERS` is empty or holds the wrong id.
 
 If passkey sign-in fails because the site is served from another address, add that address to `DAY_ORIGINS` (comma-separated) in the settings file and restart.
 
 ## 10. Owner tools: the map update button and upload notifications
 
-Account (for an owner) has two more rows under **Reports to review**: **Map update**, with an **Update the map now** button, and **Notify me of new uploads and map problems**.
+Account (for an owner) has **Map and backups** under **Running the site**. It holds **Map update**, with an **Update the map now** button, and **Notify me of new uploads and map problems**.
 
 1. **The build button.** Create a fine-grained personal access token on GitHub (Settings, Developer settings, Personal access tokens) for the `skimap/skimap.github.io` repository only, with the repository permission **Actions: Read and write**. Put it into the settings file as `DAY_GITHUB_TOKEN=<token>` (and `DAY_GITHUB_REPO=<owner>/<name>` if the site lives in another repository), then restart:
 
@@ -163,7 +163,7 @@ Account (for an owner) has two more rows under **Reports to review**: **Map upda
    sudo systemctl restart skimap-day
    ```
 
-   Account now shows the latest build ("Done 14:47", "Running since 15:02", ...). "No GitHub token on the server" means `DAY_GITHUB_TOKEN` is empty or the service was not restarted; "Could not reach GitHub" means the token is expired or revoked (or GitHub is down); the button stays usable once it is fixed.
+   **Map and backups** in Account now shows the latest build ("Done 14:47", "Running since 15:02", ...). "No GitHub token on the server" means `DAY_GITHUB_TOKEN` is empty or the service was not restarted; "Could not reach GitHub" means the token is expired or revoked (or GitHub is down); the button stays usable once it is fixed.
 
 2. **Notifications.** On your phone, open siterkep.hu as the **Home Screen app** (on an iPhone: Share, Add to Home Screen; a Safari tab cannot receive notifications and the switch says so). Account, **Notify me of new uploads and map problems**, and Allow. After that uploads send "siterkep.hu: someone added a day. Tap to review." (at most one per 10 minutes) and tapping it opens the reports. The same switch also brings the map warnings of point 4. The server creates its own push key (`vapid.pem`, mode 600, in `DAY_DATA`) the first time it starts, so there is nothing to configure. If the switch says notifications are not set up on the server, that key file could not be created or read (the rest of the day server still runs, and the log has a `push key` line with the error type): check the service log (`journalctl -u skimap-day`) and that the service can write to `DAY_DATA`, then restart it; if it says they are blocked for this site, allow notifications for siterkep.hu in the phone's settings.
 
@@ -267,7 +267,7 @@ A web app cannot be in the iPhone's Share menu, a shortcut can. It sends the sha
 6. Share, **Copy iCloud Link**. It looks like `https://www.icloud.com/shortcuts/` and 32 letters and digits.
 7. On GitHub, in the repository: Settings, Secrets and variables, Actions, Variables, a new variable `SHORTCUT_URL` with that link. Then run the deploy workflow. The app takes no address but Apple's.
 
-Check: Account on siterkep.hu, **Make a key**, copy it, open the shortcut from the page, paste the key. Share a GPX from Files with **siterkep**: a sentence says how many descents were added. Share the same file again: it says that the day is already there. Then switch the key off in Account and share once more: it says that the key is not valid.
+Check: Account on siterkep.hu, **iPhone shortcut**, **Make a key**, copy it, open the shortcut from the page, paste the key. Share a GPX from Files with **siterkep**: a sentence says how many descents were added. Share the same file again: it says that the day is already there. Then switch the key off in Account and share once more: it says that the key is not valid.
 
 A change to the shortcut does not reach the copies people have installed, and needs a new link.
 

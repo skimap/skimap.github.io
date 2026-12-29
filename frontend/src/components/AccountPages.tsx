@@ -87,7 +87,11 @@ export function SignInMethods({methods, keys = null, busy, googleSlot, onAddPass
     return (
         <>
             <ListGroup label={t('account.methods')}>
-                {methods.google && <ListRow testId="account-google-linked" title="Google" value={t('account.googleLinked')}/>}
+                {methods.google && (
+                    <div data-testid="account-google-linked" className="min-h-[50px] flex items-center gap-3 px-4 py-2 text-body text-ink">
+                        <span className="flex-1">Google</span><span className="text-ink-2">{t('account.googleLinked')}</span>
+                    </div>
+                )}
                 {/* Light colour scheme on the frame's element, as in the sign-in sheet: a dark page would give Google's frame a white backdrop. */}
                 {!methods.google && googleSlot && <div data-testid="account-google-slot" ref={googleSlot} className="flex min-h-[44px] items-center justify-center px-4 py-2 [color-scheme:light]"/>}
                 {keys && keys.length > 0
@@ -179,7 +183,7 @@ export function ProfilePage({token, status}: {token: string; status: AccountStat
         <div data-testid="account-profile" className="flex flex-col gap-5">
             <MyName token={token}/>
             <TellSwitch token={token} alone/>
-            {status.speed.state === 'ready' && <MySpeedGroup token={token} speed={status.speed.data} onSpeed={status.setSpeed} titled/>}
+            {status.speed.state !== 'absent' && <Page of={status.speed} retry={status.retry}>{s => <MySpeedGroup token={token} speed={s} onSpeed={status.setSpeed} titled/>}</Page>}
         </div>
     );
 }

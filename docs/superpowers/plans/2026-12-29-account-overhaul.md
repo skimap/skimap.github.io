@@ -1,5 +1,7 @@
 # Account overhaul: plan
 
+Built, nothing left.
+
 **Goal:** the short first page of the design, with a page for each section, on phone and laptop.
 **Spec:** [2026-12-29-account-overhaul-design.md](../specs/2026-12-29-account-overhaul-design.md)
 

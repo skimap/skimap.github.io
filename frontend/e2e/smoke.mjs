@@ -219,9 +219,11 @@ const routeField = (page, which) => page.locator('[data-testid=route-card], asid
     .getByText(which, {exact: true}).locator('xpath=following-sibling::button[1]');
 
 /** Account: the round button at the top right (beside the search on phones, in the toolbar from 640 px). */
-async function openAccount(page) {
+/** `row`: on a phone, the page behind this row of the first page. */
+async function openAccount(page, row = null) {
     if (await page.getByTestId('account-sheet').count()) return; // Escape in a sheet opened from Account leads back there
     await page.getByTestId('account-button').click();
+    if (row) await page.getByTestId(`account-row-${row}`).click();
 }
 
 /** Metres between two [lat, lon] points close to each other. */
@@ -2852,7 +2854,7 @@ async function suggestScenario(browser) {
     step('suggest: the owner sees it in Reports, on the map, and approves it corrected');
     await page.goBack();
     await openAccount(page);
-    await page.getByTestId('account-sheet').getByTestId('account-reports').click();
+    await page.getByTestId('account-sheet').getByTestId('account-row-reports').click();
     const idea = page.getByTestId('name-idea').first();
     await idea.waitFor({timeout: 10000});
     await idea.scrollIntoViewIfNeeded();
@@ -3698,7 +3700,10 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/uploads') return json(200, {uploads});
         // An own day's card, and the owner's Show on a reports row, fetch the upload's cleaned parts.
         if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.22, 12.7, 2400, 0], [47.21, 12.69, 2100, 90], [47.2, 12.68, 1950, 200]]}]});
-        if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true});
+        if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true, passkeys: 2, google: true, name: 'Anna'});
+        if (p === '/day/passkeys') return json(200, {passkeys: [{id: 'k1', added: '2026-12-24'}, {id: 'k2', added: '2026-12-27'}]});
+        if (p === '/day/speed') return json(200, {on: true, days: 1, needed: 2, waiting: false, factors: null, kmh: null});
+        if (p === '/day/add-key') return json(200, {key: {made: '2026-12-26', used: null, days: 0}});
         if (p === '/day/limits') return json(200, {resets: (Math.floor(Date.now() / 86400_000) + 1) * 86400,
             account: [{what: 'days', used: 85, max: null}, {what: 'shortcut', used: 85, max: 100}, {what: 'reports', used: 20, max: 20}, {what: 'names', used: 0, max: null}],
             network: [{what: 'shortcut', used: 90, max: 150}]});
@@ -3772,7 +3777,7 @@ async function paceScenario(browser) {
     await open();
     check(await plan() === shared && await own.count() === 0, 'with one day the times stay everybody\'s');
     await page.keyboard.press('Escape');
-    await openAccount(page);
+    await openAccount(page, 'speed');
     const group = page.getByTestId('account-speed');
     await group.scrollIntoViewIfNeeded();
     check(/at least 2 ski days\. So far: 1\./.test(await group.innerText()), 'Account says how many days it takes');
@@ -3813,13 +3818,13 @@ async function paceScenario(browser) {
 
     step('pace: Account shows the speeds and turns them off');
     await open();
-    await openAccount(page);
+    await openAccount(page, 'speed');
     await group.getByText('14 km/h').waitFor({timeout: 5000});
     await group.scrollIntoViewIfNeeded();
     await shot('account');
     await page.evaluate(() => localStorage.setItem('skimap.lang', 'hu'));
     await open();
-    await openAccount(page);
+    await openAccount(page, 'speed');
     await group.getByText('14 km/h').waitFor({timeout: 5000});
     await group.scrollIntoViewIfNeeded();
     const wide = await group.evaluate(e => [...e.querySelectorAll('*')].filter(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).display !== 'inline').map(x => x.textContent));
@@ -3827,7 +3832,7 @@ async function paceScenario(browser) {
     await shot('account-hu');
     await page.evaluate(() => localStorage.setItem('skimap.lang', 'en'));
     await open();
-    await openAccount(page);
+    await openAccount(page, 'speed');
     await group.getByRole('switch').click();
     await group.getByText('deleted from the server', {exact: false}).waitFor({timeout: 5000});
     check(await page.evaluate(() => localStorage.getItem('skimap.pace') === null && localStorage.getItem('skimap.pace.today') === null), 'the phone forgets it too');
@@ -4164,7 +4169,7 @@ async function dayFlow(browser, scheme) {
 
     step(`day ${scheme}: the owner's reports sheet`);
     await openAccount(page);
-    await page.getByTestId('account-sheet').getByTestId('account-reports').click();
+    await page.getByTestId('account-sheet').getByTestId('account-row-reports').click();
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     await shot('reports');
     check(await page.getByTestId('reports-reported-row').count() === 2 && await page.getByTestId('reports-recent-row').count() === 1, 'the reports sheet lists both reported items and the recent upload');
@@ -4184,16 +4189,26 @@ async function dayFlow(browser, scheme) {
     step(`day ${scheme}: the owner reaches the reports from Account`);
     await openAccount(page);
     const acct = page.getByTestId('account-sheet');
+    const acctBack = async () => { await page.getByRole('button', {name: 'Back', exact: true}).click(); await acct.getByTestId('account-row-days').waitFor({timeout: 5000}); };
+    await acct.getByTestId('account-row-site').getByText('1 problem').waitFor({timeout: 10000}); // the upload limit is near
+    check((await acct.getByTestId('account-row-limits').innerText()).includes('Reached'), 'the first page says that a limit is reached');
+    check(await acct.evaluate(e => e.parentElement.scrollHeight <= e.parentElement.clientHeight), 'the first page fits on the screen');
+    await shot('account');
+    await acct.getByTestId('account-row-signIn').click();
     await acct.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
     check(await acct.getByTestId('account-copy').count() === 1, 'Account shows the whole id with Copy');
-    await shot('account');
+    await shot('account-sign-in');
+    await page.goBack();
+    await acct.getByTestId('account-row-limits').click();
     const limits = acct.getByTestId('account-limits');
-    await limits.scrollIntoViewIfNeeded();
+    await limits.waitFor({timeout: 5000});
     check(/Resets at \d\d:\d\d/.test(await limits.innerText()) && await limits.getByText('No limit').count() === 2, 'Account shows the daily limits and when they start again');
     const bars = await limits.getByRole('progressbar').evaluateAll(b => b.map(x => [x.firstElementChild.nextElementSibling.dataset.state, Math.round(100 * x.firstElementChild.nextElementSibling.offsetWidth / x.offsetWidth)].join(' ')));
     check(bars.join() === 'near 85,full 100,fine 60', `the bars are as full as the limits, orange from 80% and red when reached (${bars.join()})`);
     await shot('account-limits');
     step(`day ${scheme}: the owner's map build in Account`);
+    await acctBack();
+    await acct.getByTestId('account-row-site').click();
     const ownerBuild = page.getByTestId('owner-build');
     await ownerBuild.waitFor({timeout: 10000});
     check(/Done \d\d:\d\d/.test(await ownerBuild.innerText()), `Account shows Map build "Done hh:mm" (${JSON.stringify(await ownerBuild.innerText())})`);
@@ -4248,7 +4263,8 @@ async function dayFlow(browser, scheme) {
     }
     check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the list does not scroll the page sideways');
     await shot('owner-tools');
-    await acct.getByTestId('account-reports').click();
+    await acctBack();
+    await acct.getByTestId('account-row-reports').click();
     await page.getByTestId('reports-sheet').getByTestId('reports-reported-row').first().waitFor({timeout: 10000});
     check(true, 'Reports to review opens the owner\'s reports sheet');
 
@@ -4656,10 +4672,18 @@ async function layoutScenario(browser) {
             await openAccount(page);
             const account = page.getByTestId(phone ? 'account-sheet' : 'account-window');
             await account.waitFor({timeout: 10000});
-            await account.getByText('SmokeOwnerId0123456789').waitFor({timeout: 10000});
+            const part = id => phone ? account.getByTestId(`account-row-${id}`) : account.getByRole('tab').filter({hasText: {signIn: 'Sign-in and account', site: 'Map and backups', limits: 'Limits today'}[id]});
+            await part('site').getByText('1 problem').waitFor({timeout: 10000});
             await page.waitForTimeout(600);
             await shot(page, 'account-signed-in');
             await layoutCheck(page, `${tag} account signed in`);
+            for (const [id, there] of [['signIn', 'account-signin-page'], ['limits', 'account-limits'], ['site', 'owner-first']]) {
+                await part(id).click();
+                await account.getByTestId(there).waitFor({timeout: 10000});
+                await shot(page, `account-${id}`);
+                await layoutCheck(page, `${tag} account ${id}`);
+                if (phone) await page.goBack();
+            }
             await close(page, 'Account', 'back');
             await openDay(page);
             await page.getByTestId(phone ? 'day-sheet' : 'day-window').waitFor({timeout: 5000});

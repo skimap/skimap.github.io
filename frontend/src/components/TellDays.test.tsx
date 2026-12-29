@@ -47,7 +47,7 @@ describe('the account switch', () => {
   it('is checked when on', () => {
     expect(row({status: 'on'})).toContain('aria-checked="true"')
     expect(row()).toContain('aria-checked="false"')
-    expect(row()).toContain('Notify me when a ski day of mine is on the map')
+    expect(row()).toContain('Notify me when my day is on the map')
   })
   it('is disabled with the reason on an iPhone tab, and absent where push cannot work', () => {
     expect(row({status: 'install'})).toContain('disabled=""')

@@ -10,7 +10,7 @@ type T = (key: StringKey) => string
 
 const ACTION_TEXT = {
   accept: 'studio.did.accept', bin: 'studio.did.bin', restore: 'studio.act.restore', meta: 'studio.act.meta',
-  edits: 'studio.act.edits', report_hide: 'studio.act.report_hide', report_restore: 'studio.act.report_restore',
+  edits: 'studio.act.edits', put_back: 'studio.act.put_back', report_hide: 'studio.act.report_hide', report_restore: 'studio.act.report_restore',
   report_accept: 'studio.act.report_accept', report_official: 'studio.act.report_official', report_dismiss: 'studio.act.report_dismiss', decide: 'studio.act.decide',
   empty_bin: 'studio.act.empty_bin', import: 'studio.act.import', rebuild: 'studio.act.rebuild', undo: 'studio.act.undo',
   link: 'studio.act.link', merge: 'studio.act.merge', priority: 'studio.act.priority', undo_map: 'studio.act.undo_map',

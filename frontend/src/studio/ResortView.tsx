@@ -10,8 +10,8 @@ import {adminAction, adminTrack} from '../day/client'
 import {BackIcon} from '../ui/icons'
 import {Segmented} from '../ui/Segmented'
 import {
-  decide, studioBatch, studioDecisions, studioResort, studioTrack, trackAction, undo,
-  type BatchAction, type DecisionRow, type Edits, type ResortData, type StudioReport, type TrackRow,
+  decide, studioBatch, studioDecisions, studioRemoved, studioResort, studioTrack, trackAction, undo,
+  type BatchAction, type DecisionRow, type Edits, type Removed, type ResortData, type StudioReport, type TrackRow,
 } from './api'
 import {loadPublishedStats, type StudioData, type StudioSegment} from './data'
 import type {MetaBody} from './DetailsForm'
@@ -23,6 +23,7 @@ import {PickCard} from './PickCard'
 import {PullSheet, type SheetSize} from './PullSheet'
 import {descentTrackIds} from './pickTracks'
 import {boundsOf, hiddenDescentsFor, isPending, previewLines, previewRows, todoGroups} from './preview'
+import {removedLines} from './removedParts'
 import type {ResortTowns} from './resortTowns'
 import {SectionCard, SectionList, type SegChange, type SegDid} from './SectionCard'
 import {decisionFor, type SegTodoItem} from './segTodo'
@@ -138,6 +139,10 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   /** the tracks under the last map click, when more than one, and the pick list entry under the pointer */
   const [overlap, setOverlap] = useState<string[]>([])
   const [hoverId, setHoverId] = useState<string | null>(null)
+  /** the switch for what the cleaning took off a ski day: it stays as it is from file to file */
+  const [showRemoved, setShowRemoved] = useState(false)
+  const [removed, setRemoved] = useState<Removed | null>(null)
+  const [part, setPart] = useState<number | null>(null)
   const [problem, setProblem] = useState<StringKey | null>(null)
   const asked = useRef(0)
   const rows = loaded && loaded !== 'failed' ? loaded.tracks : null
@@ -244,6 +249,26 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
   }
   const selId = sel?.row.id ?? null
   useEffect(() => { setScrub(null); setJumpFrom(null) }, [selId])
+  // Asked again after every change of the file: a part that was put back is no longer among them.
+  useEffect(() => {
+    let live = true
+    setRemoved(null); setPart(null)
+    if (showRemoved && sel?.row.source === 'day') {
+      void studioRemoved(sel.row.id, token).then(r => {
+        if (!live) return
+        if (r.ok) setRemoved(r.data); else { setRemoved({removed: [], private: false}); setProblem('studio.removed.failed') }
+      })
+    }
+    return () => { live = false }
+  }, [showRemoved, sel, token])
+  /** While they are drawn, a tap on the map chooses one of them and never moves the trim: that is saved at once. */
+  const removedFocus = useMemo(() => removed && removedLines(removed.removed, part), [removed, part])
+  const putBack = async () => {
+    const span = part !== null ? removed?.removed[part]?.span : undefined
+    if (!span || selId === null || busy) return
+    const r = await change(selId, () => trackAction(selId, 'put_back', {span}, token))
+    if (r) tell(t('studio.act.put_back'), r)
+  }
   // The timeline works on every point of the track, the stored pieces one after the other (the draft's indices).
   const flat = useMemo(() => sel ? sel.pieces.flat() : [], [sel])
   const pieceStarts = useMemo(() => sel ? sel.pieces.map((_, k) => sel.pieces.slice(0, k).reduce((n, p) => n + p.length, 0)).slice(1) : [], [sel])
@@ -503,6 +528,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     switch (a) {
       case 'clear':
         if (marked) dropCut()
+        else if (part !== null) setPart(null)
         else if (overlap.length > 0) { setOverlap([]); setHoverId(null) } else if (selSeg !== null) show(null); else onList(new Set(), null)
         break
       case 'sections': openTab(tab === 'files' ? 'sections' : 'files'); break
@@ -592,8 +618,8 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
     <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
       <StudioMap manifest={manifest} lang={lang} hiddenDescents={hiddenDescents} hiddenSegments={hiddenSegments} preview={preview} focus={trackFocus ?? focus} scrub={scrubAt}
         hiddenShapes={shapes.hidden} editedShapes={shapes.edited} fit={fit} padding={padding} refit={wide ? 0 : cardOpen ? cardH : Math.max(cardH, listH)}
-        pick={tab === 'files'} edit={!!mine?.editable} trackOf={trackOf} lit={lit} onPick={onPick}
-        onSegment={id => { onList(new Set(), null); show(data.segments[id]?.shape ?? null, id) }} onPoint={onPoint}/>
+        pick={tab === 'files'} edit={!!mine?.editable && !removedFocus} trackOf={trackOf} lit={lit} onPick={onPick}
+        onSegment={id => { onList(new Set(), null); show(data.segments[id]?.shape ?? null, id) }} onPoint={onPoint} removed={mine ? removedFocus : null} onRemoved={setPart}/>
       {tab === 'files' && pickRows.length > 1 && (
         <PickCard rows={pickRows} current={currentId} onHover={setHoverId} onChoose={id => onList(new Set([id]), id)}/>
       )}
@@ -624,6 +650,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
             <FileCard key={openRow.id} row={openRow} place={at < 0 ? null : {n: at + 1, of: order.length}} wide={wide} busy={busy} pull={pull} reports={reportsHere}
               resorts={resortNames} towns={towns} points={mine ? flat as TrackPoint[] : null} jumpList={mine ? jumpList : NO_JUMPS} draft={mine && draft ? draft : NO_DRAFT}
               editable={!!mine?.editable && total > 1} scrub={scrub} jump={jumpFrom}
+              showRemoved={showRemoved} removed={mine ? removed : null} part={part} onShowRemoved={setShowRemoved} onPart={setPart} onPutBack={() => void putBack()}
               onAction={a => void act(a)} onReport={(r, a) => void onReport(r, a)} onMeta={body => void saveMeta(body)}
               onDraft={setDraft} onEnd={saveTrim} onScrub={setScrub} onCut={cutRange} onDropCut={dropCut} onCutJump={cutJump}
               onReset={() => void saveEdits(null, 'studio.did.reset')}

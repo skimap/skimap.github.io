@@ -185,12 +185,13 @@ def test_reclean_keeps_checked_state_bin_date_and_resort(store, resorts):
     with store._db:
         store._db.execute("update tracks set checked=1, state='bin', was='map', date='2026-02-01', resort='Somewhere' "
                           "where id=?", ("day-" + up,))
-    before = store._db.execute("select * from uploads").fetchall()
+    kept = "select id, account, added, season, user_hidden, date, restored from uploads"
+    before = store._db.execute(kept).fetchall()
     reclean(store, resorts, out=lambda s: None)
     row = store._db.execute("select checked, state, was, date, resort, source, orig from tracks where id=?",
                             ("day-" + up,)).fetchone()
     assert row == (1, "bin", "map", "2026-02-01", "Somewhere", "day", up)
-    assert store._db.execute("select * from uploads").fetchall() == before
+    assert store._db.execute(kept).fetchall() == before
 
 
 def tables(store):

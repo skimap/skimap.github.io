@@ -16,9 +16,9 @@ const points = Array.from({length: 50}, (_, i) => [47 - i * 1e-4, 16, 1000 - i *
 const pull = {size: 'medium' as const, onSize: vi.fn()}
 function card(p: Partial<FileCardProps> = {}) {
   vi.stubGlobal('navigator', {language: 'en'})
-  const f = {onAction: vi.fn(), onReport: vi.fn(), onMeta: vi.fn(), onCut: vi.fn(), onDropCut: vi.fn(), onCutJump: vi.fn(), onReset: vi.fn(), onPrev: vi.fn(), onNext: vi.fn(), onClose: vi.fn(), onDraft: vi.fn(), onEnd: vi.fn(), onScrub: vi.fn()}
+  const f = {onAction: vi.fn(), onReport: vi.fn(), onMeta: vi.fn(), onCut: vi.fn(), onDropCut: vi.fn(), onCutJump: vi.fn(), onReset: vi.fn(), onPrev: vi.fn(), onNext: vi.fn(), onClose: vi.fn(), onDraft: vi.fn(), onEnd: vi.fn(), onScrub: vi.fn(), onShowRemoved: vi.fn(), onPart: vi.fn(), onPutBack: vi.fn()}
   render(<LangProvider><FileCard row={row()} place={{n: 1, of: 8}} wide busy={false} pull={pull} reports={[]} resorts={[]} points={points} jumpList={[]} draft={draftFor(null, 50)}
-    editable scrub={null} jump={null} {...f} {...p}/></LangProvider>)
+    editable scrub={null} jump={null} showRemoved={false} removed={null} part={null} {...f} {...p}/></LangProvider>)
   return f
 }
 const button = (name: string) => screen.queryByRole('button', {name: new RegExp(`^${name}`)})
@@ -32,7 +32,7 @@ it('is titled by the skier, never by the raw id, with the date, the time and the
 })
 it('has every action at hand on a laptop', () => {
   const f = card()
-  click('Approve'); click('Bin'); click('Hide'); fireEvent.click(screen.getByRole('switch'))
+  click('Approve'); click('Bin'); click('Hide'); fireEvent.click(screen.getByRole('switch', {name: /^Official/}))
   expect(f.onAction.mock.calls.map(c => c[0])).toEqual(['approve', 'bin', 'hide', 'official'])
   expect(button('More')).toBeNull()
 })
@@ -42,7 +42,7 @@ it('keeps Approve and Bin at hand on a phone and the rest under More', () => {
   expect(button('Hide')).toBeNull(); expect(screen.queryByRole('switch')).toBeNull()
   click('More')
   click('Hide'); expect(f.onAction).toHaveBeenLastCalledWith('hide')
-  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
+  expect(screen.getByRole('switch', {name: /^Official/}).getAttribute('aria-checked')).toBe('false')
   click('Close'); expect(f.onClose).toHaveBeenCalled()
 })
 it('an official file says only that, its switch is on and takes the mark off', () => {
@@ -115,4 +115,23 @@ it('small on a phone it keeps the name, the arrows, Bin and Approve; More and a 
   fireEvent.click(screen.getByRole('button', {name: en['studio.card.more']})); expect(pull.onSize).toHaveBeenLastCalledWith('medium')
   cleanup(); pull.onSize.mockClear()
   card({...small, draft: {...draftFor(null, 50), cutFrom: 10, cutTo: 20}}); expect(pull.onSize).toHaveBeenLastCalledWith('medium')
+})
+
+const lost = {removed: [{span: [10, 90], why: 'slow', m: 640, drop: 95, points: [[47, 16, 1500], [47.001, 16, 1405]]}], private: false} as NonNullable<FileCardProps['removed']>
+it('says how much of the recording was kept, and when much of it is missing', () => {
+  card({row: row({km: 2.14, recorded: 23040, warnings: ['cleaned']})})
+  expect(document.body.textContent).toContain('2.1 of 23.0 km kept'); expect(document.body.textContent).toContain('Much skiing removed')
+})
+it('has a switch for the removed parts, on a phone under More; an archive file has none', () => {
+  const f = card()
+  fireEvent.click(screen.getByRole('switch', {name: 'Removed parts'})); expect(f.onShowRemoved).toHaveBeenCalledWith(true); cleanup()
+  card({wide: false}); click('More'); expect(screen.getByRole('switch', {name: 'Removed parts'})).toBeTruthy(); cleanup()
+  card({row: row({source: 'archive', label: 'a.gpx'})}); expect(screen.queryByRole('switch', {name: 'Removed parts'})).toBeNull()
+})
+it('says why the chosen part was removed, and puts it back', () => {
+  card({showRemoved: true, removed: lost}); expect(document.body.textContent).toContain('1 removed part'); cleanup()
+  const f = card({showRemoved: true, removed: lost, part: 0})
+  expect(screen.getByTestId('removed-part').textContent).toContain('Goes down, but too slow for skiing640 m long, 95 m down')
+  click('Put back'); expect(f.onPutBack).toHaveBeenCalled()
+  click('Cancel'); expect(f.onPart).toHaveBeenCalledWith(null)
 })

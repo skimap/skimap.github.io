@@ -6,6 +6,7 @@ Standard library plus the day package. Run with `python3 -m day.server` behind a
 from __future__ import annotations
 
 import base64
+import contextlib
 import hmac
 import json
 import os
@@ -30,6 +31,7 @@ from .mapwatch import MapWatch
 from .nightly import Nightly, fetch_descents, fetch_json, fetch_manifest, parse_at
 from .pace import MAX_ROUTES, PaceWatch
 from .passkey import PasskeyError
+from .removed import compare
 from .resorts import guess_resort, load_resorts
 from .slopes import load_slopes
 from .shortcut import language, said_added, said_not
@@ -482,12 +484,22 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 got = store.track_points(track_id)
             return self._json(200, {"row": row, **got})
+        if parts == ["studio", "removed"] and method == "GET":
+            self._staff()
+            track_id = parse_qs(urlsplit(self.path).query).get("id", [None])[0]
+            if not track_id:
+                raise ApiError(400, "bad_request")
+            with self._parse_slot():
+                got = store.removed_parts(track_id)
+            return self._json(200, got)
         if parts == ["studio", "track"] and method == "POST":
             account, _ = self._staff()
             body = self._read_json()
             if not isinstance(body.get("id"), str) or not isinstance(body.get("action"), str):
                 raise ApiError(400, "bad_request")
-            return self._json(200, store.track_action(account, body["id"], body["action"], body))
+            with self._parse_slot() if body["action"] == "put_back" else contextlib.nullcontext():
+                row = store.track_action(account, body["id"], body["action"], body)
+            return self._json(200, row)
         if parts == ["studio", "tracks"] and method == "POST":
             account, _ = self._staff()
             body = self._read_json()
@@ -661,6 +673,16 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- upload --
 
+    @contextlib.contextmanager
+    def _parse_slot(self):
+        """At most MAX_PARSES recordings are in memory; one more is told to come back."""
+        if not self.server.parse_slots.acquire(blocking=False):
+            raise ApiError(503, "busy", 5)
+        try:
+            yield
+        finally:
+            self.server.parse_slots.release()
+
     def _upload(self) -> None:
         server, store = self.server, self.server.store
         account, ip = self._account(), self._client_ip()
@@ -682,7 +704,7 @@ class Handler(BaseHTTPRequestHandler):
             count_attempt()  # failed attempts count too
             try:
                 segments = parse_gpx(data)
-                result = clean_day(segments, store.resorts, server.on_slope)
+                result, _ = compare(segments, store.resorts, server.on_slope)
             except GpxError as e:
                 raise ApiError(413 if e.code == "too_large" else 400, e.code) from None
             except CleanError as e:
@@ -827,7 +849,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.backup_token = backup_token.encode("utf-8")  # empty: nobody can report backups
     server.builds = builds if builds is not None else Builds("")
     server.pusher = pusher
-    server.on_slope = on_slope
+    server.on_slope = store.on_slope = on_slope
     server.clock = clock
     server.push_lock = threading.Lock()
     server.last_push = {}  # kind: when
@@ -888,7 +910,7 @@ def _tick_forever(jobs) -> None:
 def catch_up(store) -> None:
     """Bring days stored by an older version up to date, one job after the other: the last one changes the files the others read."""
     run_ticks([lambda: store.backfill_fingerprints(lambda b: clean_day(parse_gpx(b), store.resorts)),
-               store.backfill_dates, store.strip_originals])
+               store.backfill_dates, store.backfill_numbers, store.strip_originals])
 
 
 def _split(value: str) -> list[str]:

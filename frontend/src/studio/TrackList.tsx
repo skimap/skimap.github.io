@@ -36,8 +36,8 @@ export interface TrackListProps {
 }
 
 const FILTER_KEY = {todo: 'studio.list.filter.todo', done: 'studio.list.filter.done', all: 'studio.list.filter.all'} as const satisfies Record<Filter, StringKey>
-const WARN_KEY = {jump: 'studio.list.warn.jump', fast: 'studio.card.warn.fast', outside: 'studio.card.warn.outside'} as const satisfies Record<string, StringKey>
-const WARN_ORDER = ['jump', 'fast', 'outside'] as const
+const WARN_KEY = {jump: 'studio.list.warn.jump', fast: 'studio.card.warn.fast', outside: 'studio.card.warn.outside', cleaned: 'studio.card.warn.cleaned'} as const satisfies Record<string, StringKey>
+const WARN_ORDER = ['jump', 'fast', 'outside', 'cleaned'] as const
 const FIRST_VIEWPORT = 640
 /** Room under the last row on a phone, where the notice with Undo stands over the list. */
 const NOTICE_H = 64

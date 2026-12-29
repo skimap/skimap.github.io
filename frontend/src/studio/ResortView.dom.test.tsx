@@ -8,7 +8,7 @@ import type {SegTodoItem} from './segTodo'
 
 const mapProps = vi.hoisted(() => ({current: null as any}))
 const api = vi.hoisted(() => ({
-  studioResort: vi.fn(), studioTrack: vi.fn(), trackAction: vi.fn(), studioBatch: vi.fn(), studioDecisions: vi.fn(), decide: vi.fn(), undo: vi.fn(),
+  studioResort: vi.fn(), studioTrack: vi.fn(), studioRemoved: vi.fn(), trackAction: vi.fn(), studioBatch: vi.fn(), studioDecisions: vi.fn(), decide: vi.fn(), undo: vi.fn(),
 }))
 vi.mock('./StudioMap', () => ({default: (p: unknown) => { mapProps.current = p; return null }}))
 vi.mock('./api', () => api)
@@ -234,4 +234,26 @@ it('on a phone the list is large while files are ticked and half after that', as
   expect(list()).toBe('50%')
   await act(async () => { fireEvent.click(box()) }); expect(list()).toBe('85%')
   await act(async () => { fireEvent.click(box()) }); expect(list()).toBe('50%')
+})
+
+it('shows what the cleaning took off a ski day from file to file, and puts the tapped part back', async () => {
+  tracks = [row('day-x', {source: 'day', label: null, person: {id: 'p1', name: 'Anna'}}), row('day-y', {source: 'day', label: null, person: {id: 'p2', name: 'Bea'}})]
+  const part = (from: number) => ({span: [from, from + 50], why: 'slow', m: 640, drop: 95, points: [[47, 16, 1500], [47.001, 16, 1405]]})
+  api.studioRemoved.mockResolvedValue({ok: true, data: {removed: [part(10), part(100)], private: false}})
+  await open(); await pick('Anna')
+  expect(api.studioRemoved).not.toHaveBeenCalled()
+  await act(async () => { fireEvent.click(screen.getByRole('switch', {name: 'Removed parts'})) })
+  expect(api.studioRemoved).toHaveBeenLastCalledWith('day-x', 't')
+  expect(mapProps.current.removed.features).toHaveLength(2)
+  expect(mapProps.current.edit).toBe(false) // a tap that misses must not move the trim
+  await act(async () => { mapProps.current.onRemoved(1) })
+  expect(mapProps.current.removed.features[1].properties.chosen).toBe(true)
+  await press('Put back')
+  expect(api.trackAction).toHaveBeenLastCalledWith('day-x', 'put_back', {span: [100, 150]}, 't')
+  await press(/^Undo/); expect(api.undo).toHaveBeenLastCalledWith(1, 't')
+  await act(async () => { fireEvent.click(screen.getByRole('option', {name: /Bea/})) })
+  expect(api.studioRemoved).toHaveBeenLastCalledWith('day-y', 't')
+  api.studioRemoved.mockResolvedValue({ok: false, status: 404})
+  await act(async () => { fireEvent.click(screen.getByRole('option', {name: /Anna/})) })
+  expect(screen.getByRole('alert').textContent).toContain('could not be loaded')
 })

@@ -98,7 +98,11 @@ All distances are haversine metres (R = 6371000), summed in plain sequential loo
    when dropped_jumps > 0. season = season_of(day's first time).
 9. Limits, in this order: no parts -> CleanError("no_skiing"); more than MAX_PARTS ->
    "too_many_parts"; day span > MAX_DAY_H hours -> "too_long".
+
+Only here, not in the port: `restored` are the parts an editor put back (day/removed.py), as (from, to) in seconds from the
+recording's first point. Their points are no jumps (step 1), and what step 3 leaves of them belongs to a run after step 7.
 """
+import bisect
 import math
 from datetime import datetime, timezone
 from typing import TypedDict
@@ -141,6 +145,7 @@ TRIM_M = 300.0
 MAX_PARTS = 80
 MAX_DAY_H = 20
 EARTH_RADIUS = 6371000.0
+SPAN_SLACK_S = 0.002  # a restored span is stored to the millisecond
 
 
 class Part(TypedDict):
@@ -179,7 +184,11 @@ def _dist(a, b):
     return 2 * EARTH_RADIUS * math.asin(min(1.0, math.sqrt(h)))
 
 
-def _remove_jumps(seg):
+def _in_spans(t, spans):
+    return any(a - SPAN_SLACK_S <= t <= b + SPAN_SLACK_S for a, b in spans)
+
+
+def _remove_jumps(seg, forced=()):
     out, cur, run, dropped, pending = [], [seg[0]], 0, 0, []
     stack, pos = [], 1
     while stack or pos < len(seg):
@@ -190,7 +199,7 @@ def _remove_jumps(seg):
             pos += 1
         q = cur[-1]
         dt = p[3] - q[3]
-        bad = dt <= 0 or _dist(q, p) > MAX_SPEED_JUMP * dt or abs(p[2] - q[2]) > MAX_VRATE * dt
+        bad = not _in_spans(p[3], forced) and (dt <= 0 or _dist(q, p) > MAX_SPEED_JUMP * dt or abs(p[2] - q[2]) > MAX_VRATE * dt)
         if not bad:
             cur.append(p)
             run = 0
@@ -322,7 +331,24 @@ def _runout(pts, cum, speed, end, limit):
     return good
 
 
-def _piece_parts(pts):
+def _with_forced(pts, kept, forced):
+    """The kept runs and the restored spans, joined where they share a point."""
+    times = [p[3] for p in pts]
+    ranges = list(kept)
+    for a, b in forced:
+        s, e = bisect.bisect_left(times, a - SPAN_SLACK_S), bisect.bisect_right(times, b + SPAN_SLACK_S) - 1
+        if s < e:
+            ranges.append([s, e])
+    out = []
+    for s, e in sorted(ranges):
+        if out and s <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], e)
+        else:
+            out.append([s, e])
+    return out
+
+
+def _piece_parts(pts, forced=(), trace=None):
     """Ski parts of one trimmed piece: (parts, road_left_out, lift_m, flat_m)."""
     n = len(pts)
     cum, grad, speed = _analyse(pts)
@@ -349,10 +375,12 @@ def _piece_parts(pts):
         else:
             runs.append((list(st), [st]))
     parts, road, in_part = [], False, [False] * n
+    kept, dropped = [], []  # [first, last] of the runs that stay; (first, last, why) of those that do not
     for k, ((s, e), downhill) in enumerate(runs):
         drop = pts[s][2] - pts[e][2]
         length = cum[e] - cum[s]
         if drop < MIN_PART_DROP_M or length < MIN_PART_LEN_M:
+            dropped.append((s, e, "short"))
             continue
         if _p95(speed[s:e + 1]) > ROAD_P95_SPEED:
             down_drop = down_length = 0.0
@@ -362,8 +390,14 @@ def _piece_parts(pts):
             # stretches of one point each have no length: then the whole run's gradient counts
             if (down_drop / down_length if down_length > 0 else drop / length) < ROAD_MAX_GRAD:
                 road = True
+                dropped.append((s, e, "road"))
                 continue
-        e = _runout(pts, cum, speed, e, runs[k + 1][0][0] if k + 1 < len(runs) else n)
+        kept.append([s, _runout(pts, cum, speed, e, runs[k + 1][0][0] if k + 1 < len(runs) else n)])
+    if forced:
+        kept = _with_forced(pts, kept, forced)
+    if trace is not None:
+        trace["pieces"].append((pts, cum, kept, dropped))
+    for s, e in kept:
         drop = pts[s][2] - pts[e][2]
         length = cum[e] - cum[s]
         t0 = pts[s][3]
@@ -385,7 +419,8 @@ def _piece_parts(pts):
     return parts, road, lift_m, flat_m
 
 
-def clean_day(segments, resorts=None, on_slope=None):
+def clean_day(segments, resorts=None, on_slope=None, restored=(), trace=None):
+    """`trace`, an empty dict, is filled with what day/removed.py needs to tell what was removed."""
     dropped = 0
     pieces = []
     day_first = day_last = None
@@ -395,11 +430,16 @@ def clean_day(segments, resorts=None, on_slope=None):
                 day_first = p
             if day_last is None or p[3] > day_last[3]:
                 day_last = p
+    forced = [(day_first[3] + a, day_first[3] + b) for a, b in restored] if day_first else []
+    if trace is not None:
+        trace.update(pieces=[], jumps=[], first=day_first[3] if day_first else 0.0)
     for seg in segments:
         if not seg:
             continue
-        subs, d = _remove_jumps(seg)
+        subs, d = _remove_jumps(seg, forced)
         dropped += d
+        if trace is not None and d:
+            trace["jumps"].append((seg, subs))
         for sub in subs:
             pieces.extend(_split_gaps(sub))
     if not pieces:
@@ -459,9 +499,11 @@ def clean_day(segments, resorts=None, on_slope=None):
                 trimmed.append(cur)
             cur.append(p)
 
+    if trace is not None:
+        trace.update(total=total, private=sum(len(p) for p in trimmed) < len(seq), ends=ends)
     parts, road, lift_m, flat_m = [], False, 0.0, 0.0
     for piece in trimmed:
-        ps, r, lm, fm = _piece_parts(piece)
+        ps, r, lm, fm = _piece_parts(piece, forced, trace)
         parts.extend(ps)
         road = road or r
         lift_m += lm

@@ -12,12 +12,15 @@ import {buildStyle, segmentFilters, trackFilters, visibleHighlight} from '../map
 import {LIFT_COLOR, PISTE_LEGEND} from '../legend'
 import {CLIMB_CLASS} from './timelineModel'
 import {featureTrackId, pickAt, type LastClick} from './pickTracks'
+import {tapOrder} from './removedParts'
 
 const REMOVED: ExpressionSpecification = ['==', ['get', 'removed'], true]
+const CHOSEN: ExpressionSpecification = ['==', ['get', 'chosen'], true]
+const IS_LIFT: ExpressionSpecification = ['==', ['get', 'why'], 'lift']
 const REMOVED_GREY = '#8a8f98'
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color))
 const EMPTY: FeatureCollection = {type: 'FeatureCollection', features: []}
-export const STUDIO_LAYERS = ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-focus', 'studio-scrub'] as const
+export const STUDIO_LAYERS = ['studio-preview', 'studio-hidden', 'studio-edited', 'studio-removed', 'studio-focus', 'studio-scrub'] as const
 
 /** The studio layers, bottom to top. Added after buildStyle's layers with no beforeId; the focus outline and its line are last. */
 export function studioLayers(): LayerSpecification[] {
@@ -27,6 +30,11 @@ export function studioLayers(): LayerSpecification[] {
       paint: {'line-color': '#0d4fb0', 'line-width': 3}},
     {id: 'studio-hidden', type: 'fill', source: 'studio-hidden', paint: {'fill-color': '#8a8f98', 'fill-opacity': 0.6}},
     {id: 'studio-edited', type: 'line', source: 'studio-edited', paint: {'line-color': '#0d4fb0', 'line-width': 2}},
+    // What the cleaning took off the selected ski day: lifts lighter and below the rest, the chosen part blue.
+    {id: 'studio-removed-outline', type: 'line', source: 'studio-removed', layout: round,
+      paint: {'line-color': '#ffffff', 'line-width': ['case', CHOSEN, 10, 6], 'line-opacity': 0.85}},
+    {id: 'studio-removed', type: 'line', source: 'studio-removed', layout: {'line-join': 'round', 'line-sort-key': ['case', CHOSEN, 2, IS_LIFT, 0, 1]},
+      paint: {'line-color': ['case', CHOSEN, '#1d73d8', IS_LIFT, '#9a9fa8', '#474c55'], 'line-width': ['case', CHOSEN, 5, 3.5], 'line-dasharray': [1.6, 1.2]}},
     // The selected track: an outline below its line. A feature with `removed: true` is a part the edits take away.
     {id: 'studio-focus-outline', type: 'line', source: 'studio-focus', layout: round,
       paint: {'line-color': ['case', REMOVED, '#b3261e', '#ffb000'], 'line-width': 10}},
@@ -77,6 +85,8 @@ interface Props {
   preview: FeatureCollection
   /** the selected track or section: LineString and/or Polygon features */
   focus: FeatureCollection | null
+  /** what the cleaning took off the selected ski day (removedLines) */
+  removed?: FeatureCollection | null
   /** the point under the timeline's scrub line, as [lon, lat] */
   scrub?: [number, number] | null
   hiddenShapes: (Polygon | MultiPolygon)[]
@@ -99,6 +109,8 @@ interface Props {
   onPick: (ids: string[], index: number) => void
   onSegment: (id: string) => void
   onPoint: (at: [number, number]) => void
+  /** a tap on a removed part, by its place in the list */
+  onRemoved?: (index: number) => void
 }
 
 /** The padding cut back where it would leave less than a strip of the map to fit into (MapLibre then does nothing). */
@@ -125,13 +137,14 @@ export default function StudioMap(props: Props) {
   latest.current = props
   const applied = useRef<unknown[]>([])
   const lastClick = useRef<LastClick | null>(null)
+  const lastRemoved = useRef<LastClick | null>(null)
   const litRef = useRef<number[]>([])
   /** the person moved the map since it was last fitted */
   const moved = useRef(false)
 
   const dataOf = (p: Props) => ({
     'studio-preview': p.preview, 'studio-hidden': shapes(p.hiddenShapes),
-    'studio-edited': shapes(p.editedShapes), 'studio-focus': p.focus ?? EMPTY, 'studio-scrub': scrubPoint(p.scrub),
+    'studio-edited': shapes(p.editedShapes), 'studio-removed': p.removed ?? EMPTY, 'studio-focus': p.focus ?? EMPTY, 'studio-scrub': scrubPoint(p.scrub),
   })
 
   useEffect(() => {
@@ -151,6 +164,15 @@ export default function StudioMap(props: Props) {
       const q = latest.current
       const {x, y} = e.point
       const reach = window.matchMedia('(pointer: coarse)').matches ? 12 : 6
+      // The removed parts come first: the same slope may have been skied again. Another tap goes on to the one below.
+      const under = q.removed && map.getLayer('studio-removed')
+        ? map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], {layers: ['studio-removed']}) : []
+      if (under.length > 0) {
+        const part = pickAt(tapOrder(under.map(f => f.properties as {i: number; why: string})), lastRemoved.current, x, y)
+        lastRemoved.current = {x, y, index: part.index}
+        q.onRemoved?.(Number(part.ids[part.index]))
+        return
+      }
       if (q.edit && map.getLayer('studio-focus-line')
         && map.queryRenderedFeatures([[x - reach, y - reach], [x + reach, y + reach]], {layers: ['studio-focus-line']}).length > 0) {
         q.onPoint([e.lngLat.lng, e.lngLat.lat])
@@ -211,12 +233,12 @@ export default function StudioMap(props: Props) {
 
   const sources: [typeof STUDIO_LAYERS[number], FeatureCollection][] = [
     ['studio-preview', props.preview], ['studio-hidden', shapes(props.hiddenShapes)],
-    ['studio-edited', shapes(props.editedShapes)], ['studio-focus', props.focus ?? EMPTY], ['studio-scrub', scrubPoint(props.scrub)]]
+    ['studio-edited', shapes(props.editedShapes)], ['studio-removed', props.removed ?? EMPTY], ['studio-focus', props.focus ?? EMPTY], ['studio-scrub', scrubPoint(props.scrub)]]
   useEffect(() => {
     const map = mapRef.current
     for (const [id, data] of sources) (map?.getSource(id) as GeoJSONSource | undefined)?.setData(data)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.preview, props.focus, props.hiddenShapes, props.editedShapes, props.scrub])
+  }, [props.preview, props.focus, props.hiddenShapes, props.editedShapes, props.scrub, props.removed])
 
   useEffect(() => {
     moved.current = false

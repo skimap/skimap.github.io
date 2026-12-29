@@ -860,6 +860,35 @@ def test_studio_track_of_an_archive_file_is_busy_while_parse_slots_are_held(env,
     assert api.call("GET", "/day/studio/track?id=A", token=t)[0] == 200
 
 
+def test_studio_removed_parts_and_put_back(env, ec_k):
+    api, store, server = env
+    t = signed_in(api, ec_k, b"ed")
+    store._editors.add(store.account_for_token(t))
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "day", "lift_and_runs.gpx"), "rb") as f:
+        st, up, _ = api.call("POST", "/day/uploads", token=t, raw=f.read(), headers={"Content-Type": "application/gpx+xml"})
+    assert st == 201
+    tid = "day-" + up["id"]
+    st, out, _ = api.call("GET", "/day/studio/removed?id=" + tid, token=t)
+    assert st == 200 and out["private"] and set(out) == {"removed", "private"}
+    assert api.call("GET", "/day/studio/removed", token=t)[0] == 400
+    assert api.call("GET", "/day/studio/removed?id=day-nope", token=t)[0] == 404
+    span = out["removed"][0]["span"]
+    st, row, _ = api.call("POST", "/day/studio/track", {"id": tid, "action": "put_back", "span": span}, t)
+    assert st == 200 and row["restored"] and isinstance(row["log"], int)
+    after = api.call("GET", "/day/studio/removed?id=" + tid, token=t)[1]["removed"]
+    assert len(after) < len(out["removed"])
+    held = 0
+    while server.parse_slots.acquire(blocking=False):
+        held += 1
+    try:
+        for method, path, body in (("GET", "/day/studio/removed?id=" + tid, None),
+                                   ("POST", "/day/studio/track", {"id": tid, "action": "put_back", "span": span})):
+            assert api.call(method, path, body, t)[:2] == (503, {"error": "busy"})
+    finally:
+        for _ in range(held):
+            server.parse_slots.release()
+
+
 def test_studio_resort_names_with_slash_and_accents(tmp_path, ec_k):
     name = "Kaprun - Kitzsteinhorn/Maiskogel"
     store = DayStore(str(tmp_path / "data"), b"s" * 32, set(), resorts=[(name, 47.2, 12.7), ("Sölden", 46.9, 11.0)])
@@ -875,6 +904,7 @@ def test_studio_resort_names_with_slash_and_accents(tmp_path, ec_k):
         tid = "day-" + up["id"]
         routes = [("GET", "/day/studio/resorts"), ("GET", "/day/studio/resort?unknown=1"),
                   ("GET", "/day/studio/track?id=" + tid), ("GET", "/day/studio/bin"),
+                  ("GET", "/day/studio/removed?id=" + tid),
                   ("POST", "/day/studio/track"), ("POST", "/day/studio/bin/empty")]
         for method, path in routes:
             assert api.call(method, path, {} if method == "POST" else None)[0] == 401, path

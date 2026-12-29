@@ -79,12 +79,17 @@ export function MoreRow({text, icon, disabled, onClick}: {text: string; icon: Re
 export function OfficialSwitch({rows, wide, disabled, onAction}: {rows: Row[]; wide: boolean; disabled: boolean; onAction: (a: 'official' | 'unofficial') => void}) {
   const {t} = useLang()
   const on = markOf(rows)
+  return <DockSwitch on={on} text={t('studio.do.official')} icon={<StarIcon/>} chip="O" wide={wide} disabled={disabled} onChange={() => onAction(on ? 'unofficial' : 'official')}/>
+}
+
+/** A switch: a button-like box on a laptop, a line of the "More" list on a phone. */
+export function DockSwitch({on, text, icon, chip, wide, small, disabled, onChange}: {on: boolean; text: string; icon: ReactNode; chip?: string; wide: boolean; small?: boolean; disabled?: boolean; onChange: (on: boolean) => void}) {
   return (
-    <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onAction(on ? 'unofficial' : 'official')}
-      className={`flex items-center border-0 font-semibold text-ink active:opacity-70 disabled:opacity-40 ${RING} ${wide ? 'min-h-[44px] shrink-0 gap-2 rounded-btn bg-surface-2 pl-3.5 pr-2.5 text-subhead' : 'min-h-[48px] w-full gap-3 rounded-btn bg-transparent px-1 text-left text-callout'}`}>
-      {!wide && <StarIcon/>}
-      <span className={wide ? '' : 'flex-1'}>{t('studio.do.official')}</span>
-      {wide && <Chip>O</Chip>}
+    <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)}
+      className={`flex items-center border-0 font-semibold text-ink active:opacity-70 disabled:opacity-40 ${RING} ${wide ? `${small ? 'min-h-[36px]' : 'min-h-[44px]'} shrink-0 gap-2 rounded-btn bg-surface-2 pl-3.5 pr-2.5 text-subhead` : 'min-h-[48px] w-full gap-3 rounded-btn bg-transparent px-1 text-left text-callout'}`}>
+      {!wide && icon}
+      <span className={wide ? '' : 'flex-1'}>{text}</span>
+      {wide && chip && <Chip>{chip}</Chip>}
       <span aria-hidden="true" className={`flex h-[26px] w-[44px] shrink-0 rounded-full p-0.5 transition-colors motion-reduce:transition-none ${on ? 'bg-accent' : 'bg-field-border'}`}>
         <span className={`h-[22px] w-[22px] rounded-full bg-on-accent transition-transform motion-reduce:transition-none ${on ? 'translate-x-[18px]' : ''}`}/>
       </span>

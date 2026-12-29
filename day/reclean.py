@@ -26,6 +26,7 @@ What stays and what carries over:
   next old part, and is listed. An
   edit that cannot be placed at all is never dropped: the upload's new runs are all hidden and it is
   listed, so a trimmed track cannot go public untrimmed.
+- The parts an editor put back in the studio (uploads.restored) are cleaned in again (day/removed.py).
 - Before anything is replaced the old rows go into the table reclean_backup, one row per upload and
   run: `--revert RUN` puts them back (parts, flags, edits, reports and duplicate fingerprints as
   they were). Changes made to those uploads after the run are lost by a revert.
@@ -42,10 +43,11 @@ import json
 import os
 import sys
 
-from .clean import CleanError, clean_day
+from .clean import CleanError
 from .edits import EditError, normalize_edits
 from .fingerprint import fingerprint
 from .gpx import GpxError, parse_gpx
+from .removed import compare
 from .resorts import bbox_of, load_resorts
 from .slopes import load_slopes
 from .store import DayStore
@@ -203,12 +205,16 @@ def _read_original(store, upload_id):
         return gzip.decompress(f.read())
 
 
-def plan_upload(store, upload_id, resorts, secret=None, on_slope=None):
+def plan_upload(store, upload_id, resorts, secret=None, on_slope=None, restored=None):
     """A Plan, or None when the stored parts already equal the re-cleaned ones. Raises
-    FileNotFoundError, GpxError or CleanError when the upload cannot be re-cleaned."""
+    FileNotFoundError, GpxError or CleanError when the upload cannot be re-cleaned. `restored`: the spans an editor
+    put back, instead of the stored ones."""
     original = _read_original(store, upload_id)
     segments = parse_gpx(original)
-    result = clean_day(segments, resorts, on_slope)
+    if restored is None:
+        with store._lock:
+            restored = store._restored(upload_id)
+    result, _ = compare(segments, resorts, on_slope, restored)
     new_parts = [[list(p) for p in part["points"]] for part in result["parts"]]
     with store._lock:
         rows = store._db.execute("select id, n, points, official, hidden from parts where upload=? order by n",
@@ -293,6 +299,29 @@ def plan_upload(store, upload_id, resorts, secret=None, on_slope=None):
     return plan
 
 
+def replace_parts(store, plan):
+    """Write what the plan says in the caller's transaction. Lock held."""
+    db, upload = store._db, plan.upload
+    db.execute("delete from reports where kind='descent' and target in (select id from parts where upload=?)",
+               (upload,))
+    stay = {f"{upload}-{n}" for n in range(len(plan.new_parts))}
+    store._remember_gone([r[0] for r in db.execute("select id from parts where upload=?", (upload,))
+                          if r[0] not in stay])
+    db.execute("delete from parts where upload=?", (upload,))
+    for n, (points, (official, hidden)) in enumerate(zip(plan.new_parts, plan.flags_of)):
+        db.execute("insert into parts(id, upload, n, points, official, hidden) values(?,?,?,?,?,?)",
+                   (f"{upload}-{n}", upload, n, _dump(points), official, hidden))
+    db.executemany("insert or ignore into reports(account, kind, target, reason, resolved) values(?,?,?,?,?)",
+                   plan.moved + plan.converted)
+    _refresh_track(store, upload, plan.new_parts,
+                   plan.edits_text if plan.unsafe else (_dump(plan.new_edits) if plan.new_edits else None))
+    db.execute("update uploads set cleaned=? where id=?", (_dump(plan.result["numbers"]), upload))
+    if plan.refresh_fp:
+        db.execute("delete from fingerprints where upload=?", (upload,))
+        db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
+                       store._fp_rows(upload, plan.new_fp))
+
+
 def _apply(store, run, plan):
     db, upload = store._db, plan.upload
     extra = {"reports": [list(r) for r in plan.reports], "fingerprints": [list(f) for f in plan.fingerprints],
@@ -300,23 +329,7 @@ def _apply(store, run, plan):
     with store._lock, db:
         db.execute("insert into reclean_backup(run, upload, parts_json, edits_json, extra_json) values(?,?,?,?,?)",
                    (run, upload, _dump([list(r) for r in plan.rows]), plan.edits_text, _dump(extra)))
-        db.execute("delete from reports where kind='descent' and target in (select id from parts where upload=?)",
-                   (upload,))
-        stay = {f"{upload}-{n}" for n in range(len(plan.new_parts))}
-        store._remember_gone([r[0] for r in db.execute("select id from parts where upload=?", (upload,))
-                              if r[0] not in stay])
-        db.execute("delete from parts where upload=?", (upload,))
-        for n, (points, (official, hidden)) in enumerate(zip(plan.new_parts, plan.flags_of)):
-            db.execute("insert into parts(id, upload, n, points, official, hidden) values(?,?,?,?,?,?)",
-                       (f"{upload}-{n}", upload, n, _dump(points), official, hidden))
-        db.executemany("insert or ignore into reports(account, kind, target, reason, resolved) values(?,?,?,?,?)",
-                       plan.moved + plan.converted)
-        _refresh_track(store, upload, plan.new_parts,
-                       plan.edits_text if plan.unsafe else (_dump(plan.new_edits) if plan.new_edits else None))
-        if plan.refresh_fp:
-            db.execute("delete from fingerprints where upload=?", (upload,))
-            db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",
-                           store._fp_rows(upload, plan.new_fp))
+        replace_parts(store, plan)
 
 
 def _refresh_track(store, upload, parts, edits_text):
@@ -431,6 +444,7 @@ def revert(store, run, out=print):
             db.executemany("insert or ignore into reports(account, kind, target, reason, resolved) values(?,?,?,?,?)",
                            [tuple(r) for r in extra.get("reports", [])] + moved)
             _refresh_track(store, upload, [json.loads(r[2]) for r in saved], edits_json)
+            db.execute("update uploads set cleaned=null where id=?", (upload,))  # worked out at the next start
             if extra.get("fingerprints"):
                 db.execute("delete from fingerprints where upload=?", (upload,))
                 db.executemany("insert into fingerprints(upload, kind, value) values(?,?,?)",

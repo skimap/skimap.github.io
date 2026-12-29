@@ -1,6 +1,5 @@
-import {useEffect, useState} from 'react'
 import {format, useLang, type StringKey} from '../i18n'
-import {limits, type LimitRow, type Limits} from '../day/client'
+import type {LimitRow, Limits} from '../day/client'
 import {ListGroup, ListRow} from '../ui/List'
 
 const LABEL: Partial<Record<string, StringKey>> = {days: 'limits.days', shortcut: 'limits.shortcut', reports: 'limits.reports', names: 'limits.names'}
@@ -50,7 +49,7 @@ export function LimitsView({limits: {resets, account, network}}: {limits: Limits
   return (
     <div data-testid="account-limits" className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <ListGroup label={t('limits.title')} aside={format(t('limits.resets'), {time})}><Rows rows={account}/></ListGroup>
+        <ListGroup label={t('limits.account')} aside={format(t('limits.resets'), {time})}><Rows rows={account}/></ListGroup>
         <p className="m-0 px-4 text-footnote text-ink-2">{t(staff ? 'limits.hintStaff' : 'limits.hint')}</p>
       </div>
       <div className="flex flex-col gap-2">
@@ -59,16 +58,4 @@ export function LimitsView({limits: {resets, account, network}}: {limits: Limits
       </div>
     </div>
   )
-}
-
-/** In Account; nothing while it loads, or with a server from before this. */
-export default function LimitsGroup({token}: {token: string}) {
-  const [now, setNow] = useState<Limits | null>(null)
-  useEffect(() => {
-    let live = true
-    setNow(null)
-    void limits(token).then(r => { if (live && r.ok && Array.isArray(r.data?.account)) setNow(r.data) })
-    return () => { live = false }
-  }, [token])
-  return now && <LimitsView limits={now}/>
 }

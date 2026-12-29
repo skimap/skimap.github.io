@@ -32,15 +32,18 @@ describe('Modal', () => {
     it('renders no tab column without tabs', () => {
         expect(en(<Modal open onClose={noop} title="A" testId="m">x</Modal>)).not.toContain('role="tablist"');
     });
-    it('renders a tab column with the active tab, a count chip and a link tab', () => {
+    it('renders a tab column with the active tab, a note, a group and a link tab', () => {
         const h = en(<Modal open onClose={noop} title="A" testId="m" activeTab="days" onTab={noop}
-                            tabs={[{id: 'days', label: 'Days', count: 3}, {id: 'plain', label: 'Plain'}, {id: 'help', label: 'Help', href: 'https://example.com/h'}]}>x</Modal>);
+                            tabs={[{id: 'days', label: 'Days', note: {text: '3'}}, {id: 'plain', label: 'Plain'}, {id: 'warn', label: 'Limits', group: 'More', note: {text: 'Almost reached', tone: 'near', dot: true}}, {id: 'help', label: 'Help', group: 'More', href: 'https://example.com/h'}]}>x</Modal>);
         expect(h).toContain('role="tablist"');
         expect(h).toMatch(/<button[^>]*role="tab"[^>]*aria-selected="true"[^>]*>[\s\S]*Days/);
         expect(h).toMatch(/aria-selected="false"[^>]*>[\s\S]*Plain/);
-        expect(h).toContain('data-testid="m-tab-days-count"');
+        expect(h).toContain('data-testid="m-tab-days-note"');
         expect(h).toContain('>3<');
-        expect(h).not.toContain('m-tab-plain-count');
+        expect(h).not.toContain('m-tab-plain-note');
+        expect(h).toContain('aria-label="Almost reached"');
+        expect(h.match(/>More</g)).toHaveLength(1);
+        expect(h).toMatch(/<h3[^>]*>Days</);
         expect(h).toMatch(/<a[^>]*href="https:\/\/example.com\/h"[^>]*target="_blank"[^>]*rel="noopener"/);
     });
 });

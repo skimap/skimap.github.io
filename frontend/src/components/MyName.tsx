@@ -7,8 +7,8 @@ import {Button} from '../ui/Button'
 import {fieldClass} from '../ui/field'
 import {MAX_NAME} from './GroupSheet'
 
-/** "Your name" in Account. Nothing until the account has loaded, or with a server from before this. */
-export default function MyName({token}: {token: string}) {
+/** "Your name" in Account. Nothing until the account has loaded, or with a server from before this. `untitled`: the page says it already. */
+export default function MyName({token, untitled = false}: {token: string; untitled?: boolean}) {
   const {t} = useLang()
   const saved = usePersonName(token)
   const [text, setText] = useState('')
@@ -30,7 +30,7 @@ export default function MyName({token}: {token: string}) {
   const failed = said === 'live.badName' || said === 'shortcut.failed'
   return (
     <form data-testid="account-name" className="flex flex-col gap-2" onSubmit={e => { e.preventDefault(); if (!busy && name !== (saved ?? '')) void save() }}>
-      <label htmlFor="account-name-field" className="px-4 text-footnote font-semibold uppercase text-ink-2">{t('live.name')}</label>
+      <label htmlFor="account-name-field" className={untitled ? 'sr-only' : 'px-4 text-footnote font-semibold uppercase text-ink-2'}>{t('live.name')}</label>
       <div className="flex gap-2">
         <input id="account-name-field" type="text" maxLength={MAX_NAME} value={text} autoComplete="nickname" aria-describedby="account-name-hint"
                onChange={e => { setText(e.target.value); setSaid(null) }} className={`${fieldClass} min-w-0 flex-1`}/>

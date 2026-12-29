@@ -1,20 +1,23 @@
 import type maplibregl from 'maplibre-gl'
 import type {MyUpload} from '../day/client'
 import {useLang, type StringKey} from '../i18n'
-import {Button} from '../ui/Button'
 import Modal, {type ModalTab} from '../ui/Modal'
-import type {AccountState} from './AccountSheet'
-import {ProfileTab as ProfileCards, signOutAndClose, useAccountState} from './AccountSheet'
+import {shortcutUrl} from '../day/shortcut'
+import {isIos} from '../offline/install'
+import {ProfilePage, SectionPage} from './AccountPages'
+import {accountSections, type AccountSection, type SectionId} from './accountSections'
+import {signOutAndClose, useAccountState} from './AccountSheet'
+import {useAccountStatus} from './accountStatus'
+import {stillPaused} from './OwnerTools'
 import {DaysPanel} from './DaySheet'
 import {ReportsPanel, type ReportsTrack} from './ReportsSheet'
 import SidePanel from '../ui/SidePanel'
 import {IconButton} from '../ui/Button'
-import {ExpandIcon} from '../ui/icons'
+import {ExpandIcon, PersonIcon, SignOutIcon} from '../ui/icons'
 import {SignInBody} from './SignInSheet'
 
-export {ProfileTab, signOutAndClose} from './AccountSheet'
-
-export type AccountTab = 'profile' | 'days' | 'reports' | 'studio'
+/** The sections, and the person's name with what belongs to it. */
+export type AccountTab = 'profile' | SectionId
 
 /** What the window needs to know about the person. */
 export interface WindowSession {
@@ -25,17 +28,14 @@ export interface WindowSession {
     signOut: () => Promise<void>;
 }
 
-/** The tabs this person gets: Reports to check for the owner, Studio for editors and the owner. Sign out is not a tab. */
-export function accountTabs(s: Pick<WindowSession, 'owner' | 'reportCount'> & {editor: boolean}, t: (k: StringKey) => string): ModalTab[] {
-    const tabs: ModalTab[] = [{id: 'profile', label: t('account.tab.profile')}, {id: 'days', label: t('day.mine')}];
-    if (s.owner) tabs.push({id: 'reports', label: t('account.tab.reports'), count: s.reportCount});
-    if (s.owner || s.editor) tabs.push({id: 'studio', label: t('account.tab.studio'), href: '/studio/'});
-    return tabs;
-}
-
-/** The window's tabs: the studio shows once the account's own answer says this is an editor. */
-export function windowTabs(s: Pick<WindowSession, 'owner' | 'reportCount'>, a: Pick<AccountState, 'editor'>, t: (k: StringKey) => string): ModalTab[] {
-    return accountTabs({owner: s.owner, editor: a.editor, reportCount: s.reportCount}, t);
+/** The window's tabs, in the order of the phone's rows. The speed is on the first one. */
+export function accountTabs(sections: AccountSection[], t: (k: StringKey) => string): ModalTab[] {
+    return [{id: 'profile', label: t('account.tab.profile'), icon: <PersonIcon/>},
+        ...sections.filter(s => s.id !== 'speed').map(({id, title, icon, group, value, tone, minor, href}): ModalTab => ({
+            id, label: title, icon, href,
+            group: group === 'site' ? t('account.ownerSection') : undefined,
+            note: value && !minor ? {text: value, tone, dot: tone !== undefined && id === 'limits'} : undefined,
+        }))];
 }
 
 /** The wanted tab if this person has it (and it opens in the window), otherwise Profile. */
@@ -56,7 +56,6 @@ interface Props {
     onTab: (tab: AccountTab) => void;
     /** Signing in from inside the window: it stays open, on the same tab. */
     onSignedIn: () => void;
-    onAddDay: () => void;
     /** The days tab asks for a sign-in when a batch needs one (the account window itself shows it). */
     onNeedSignIn: () => void;
     /** A day tile was chosen: the window closes and the day is drawn on the map. */
@@ -77,9 +76,12 @@ interface Props {
 }
 
 /** The account as a window from 640 px. Signed out it holds the sign-in; signed in, the tabs. */
-export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onAddDay, onNeedSignIn, onShowDay, onAreas, onDayDrawn, resorts, paused, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
+export default function AccountWindow({open, onClose, session, tab, onTab, onSignedIn, onNeedSignIn, onShowDay, onAreas, onDayDrawn, resorts, paused = false, areasUrl, statusUrl, map = null, reportsTrack}: Props) {
     const {t} = useLang();
-    const account = useAccountState({open: open && session.signedIn, token: session.token, onClose});
+    const {token, owner, reportCount} = session;
+    const here = open && session.signedIn;
+    const account = useAccountState({open: here, token, signInPage: tab === 'signIn', onClose});
+    const status = useAccountStatus({open: here, token, owner, reloads: account.reloads, onSite: tab === 'site'});
     if (!session.signedIn) {
         return (
             <Modal open={open} onClose={onClose} title={t('account.signIn')} testId="account-window">
@@ -87,17 +89,19 @@ export default function AccountWindow({open, onClose, session, tab, onTab, onSig
             </Modal>
         );
     }
-    const tabs = windowTabs(session, account, t);
-    const active = resolveTab(tab, tabs);
-    const label = tabs.find(x => x.id === active)?.label ?? '';
+    const tabs = accountTabs(accountSections({status, owner, editor: account.editor, reportCount, paused: stillPaused(paused), ios: isIos(navigator), shortcut: shortcutUrl(), now: new Date()}, t), t);
+    const active = resolveTab(tab, tabs) as AccountTab;
+    const wide = active === 'days' || active === 'reports';
     return (
         <Modal open={open} onClose={onClose} title={t('account.title')} testId="account-window" tabs={tabs} activeTab={active} onTab={id => onTab(id as AccountTab)}
-               tabsFooter={<Button variant="plain" small data-testid="account-signout" className="w-full text-left" onClick={() => void signOutAndClose(session, onClose)}>{t('day.signOut')}</Button>}>
-            <div role="tabpanel" aria-label={label} data-testid={`account-tab-${active}`} className="flex flex-col gap-4">
-                {active === 'profile' && <ProfileCards a={account} token={session.token} onAddDay={onAddDay} onSeeAll={() => onTab('days')}
-                                                       owner={session.owner && session.token ? {token: session.token, paused, areasUrl, statusUrl} : undefined}/>}
-                {active === 'days' && <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay} onAreas={onAreas} onDrawn={onDayDrawn}/>}
-                {active === 'reports' && session.owner && <ReportsTab token={session.token} track={reportsTrack}/>}
+               tabsFooter={<button type="button" data-testid="account-signout" onClick={() => void signOutAndClose(session, onClose)}
+                                   className="w-full min-h-[44px] px-3 flex items-center gap-3 rounded-btn text-left text-callout text-ink bg-transparent active:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text">
+                   <span className="shrink-0 flex items-center text-ink-2"><SignOutIcon/></span>{t('day.signOut')}</button>}>
+            <div role="tabpanel" aria-label={tabs.find(x => x.id === active)?.label} data-testid={`account-tab-${active}`} className={wide ? '' : 'max-w-[600px]'}>
+                {active === 'days' ? <DaysTab session={session} map={map} resorts={resorts} onNeedSignIn={onNeedSignIn} onShowDay={onShowDay} onAreas={onAreas} onDrawn={onDayDrawn}/>
+                    : active === 'reports' ? <ReportsTab token={token} track={reportsTrack}/>
+                        : token && (active === 'profile' ? <ProfilePage token={token} status={status}/>
+                            : <SectionPage id={active} a={account} status={status} token={token} paused={paused} areasUrl={areasUrl} statusUrl={statusUrl}/>)}
             </div>
         </Modal>
     );
@@ -135,7 +139,7 @@ interface DockProps {
 export function ReportsDock({open, width, token, track, onUndock, onClose}: DockProps) {
     const {t} = useLang();
     return (
-        <SidePanel open={open} side="right" title={t('account.tab.reports')} width={width} onClose={onClose} onBack={onUndock}
+        <SidePanel open={open} side="right" title={t('account.reports')} width={width} onClose={onClose} onBack={onUndock}
                    actions={<IconButton label={t('reports.undock')} testId="reports-undock" onClick={onUndock}><ExpandIcon/></IconButton>}>
             <ReportsPanel open={open} token={token} track={track}/>
         </SidePanel>

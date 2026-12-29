@@ -898,7 +898,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                 <AccountWindow open={chrome.modal === 'account' && (isOpen(sheets, 'account') && daySession.signedIn || isOpen(sheets, 'signIn'))}
                                onClose={() => hide(isOpen(sheets, 'signIn') ? 'signIn' : 'account')} session={daySession} tab={accountTab} onTab={setAccountTab}
                                onSignedIn={() => setSheets(s => replaceTop(s, 'account'))}
-                               onAddDay={() => show('day')} onNeedSignIn={needDaySignIn} onShowDay={showDay} onAreas={openAreas} onDayDrawn={setDayDrawn} resorts={skiAreas} map={map} reportsTrack={reportsTrack}
+                               onNeedSignIn={needDaySignIn} onShowDay={showDay} onAreas={openAreas} onDayDrawn={setDayDrawn} resorts={skiAreas} map={map} reportsTrack={reportsTrack}
                                paused={!!manifest.paused}
                                areasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                statusUrl={manifest.eustatus ? tileUrl(manifest, 'eustatus') : undefined}/>

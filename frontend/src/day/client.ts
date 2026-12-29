@@ -1,5 +1,7 @@
 // The "add your day" server (day/server.py). With VITE_DAY_URL empty nothing here is called.
 
+import type {Person} from './person'
+
 /** VITE_DAY_URL is the repository variable DAY_URL, "https://live.siterkep.hu/day" (tools/fetch_day.py adds /export to it).
  *  Every path below starts with /day itself, so the suffix is taken off here. */
 export const DAY_URL: string = (import.meta.env.VITE_DAY_URL ?? '').replace(/\/+$/, '').replace(/\/day$/, '')
@@ -32,6 +34,8 @@ export interface MyUpload {
   sketch: number[][]
 }
 export interface ReportedItem {
+  /** Whose ski day it is about; null for anything else, missing from an older day server. */
+  person?: Person | null
   kind: 'descent' | 'segment' | 'track'
   target: string
   reasons: Record<string, number>
@@ -116,7 +120,10 @@ export const hiddenFiles = () => dayRequest<{keys?: string[]; files?: string[]; 
 
 export const admin = (token: string) => dayRequest<AdminView>('/day/admin', {}, token)
 /** The signed-in account's own id (an owner puts it in DAY_OWNERS) and whether it owns the site. */
-export const me = (token: string) => dayRequest<{id: string; owner: boolean; editor?: boolean; passkeys?: number; google?: boolean}>('/day/me', {}, token)
+export const me = (token: string) => dayRequest<{id: string; owner: boolean; editor?: boolean; passkeys?: number; google?: boolean;
+  /** The name the person gave their account, null when none. Missing from an older day server. */ name?: string | null}>('/day/me', {}, token)
+/** An empty name takes it away. The answer is the name as it is kept. */
+export const saveMyName = (name: string, token: string) => dayRequest<{name: string | null}>('/day/me', json('POST', {name}), token)
 
 /** One daily limit: `max` null where nothing stops this account. `what` a newer server may add is not shown. */
 export interface LimitRow {what: string; used: number; max: number | null}

@@ -3,6 +3,7 @@ import type {StringKey} from '../i18n'
 import {format, useLang} from '../i18n'
 import {deleteAccount, logoutOthers, me, myPasskeys, removePasskey, type DayResult, type PasskeyInfo} from '../day/client'
 import {googleClientId, linkGoogle, loadGoogle, linkPasskey, setToken, type LinkResult} from '../day/auth'
+import {notePersonName} from '../day/person'
 import {afterAccountDelete, createGuard, type ActionError} from '../day/dayState'
 import {Button} from '../ui/Button'
 import {formatDate} from '../map/descents'
@@ -14,6 +15,7 @@ import PriorityList from './PriorityList';
 import BottomSheet from './BottomSheet'
 import {ActionNote} from './DaySheet'
 import LimitsGroup from './Limits'
+import MyName from './MyName'
 import MySpeedGroup from './MySpeed'
 import ShortcutKey from './ShortcutKey'
 import {TellSwitch} from './TellDays'
@@ -192,6 +194,7 @@ export function useAccountState({open, token, onClose}: {open: boolean; token: s
             if (r.ok) {
                 setId(r.data.id);
                 setEditor(r.data.editor === true);
+                notePersonName(token, r.data.name);
                 setMethods(typeof r.data.passkeys === 'number' ? {passkeys: r.data.passkeys, google: r.data.google === true} : null);
             } else if (r.status === 401) { setToken(null); onClose(); }
             else setId(cur => cur ?? '');
@@ -316,6 +319,7 @@ export function AccountBody({id, owner, token, paused, areasUrl, statusUrl, repo
                 <ListRow testId="account-days" icon={<UploadIcon/>} title={t('day.mine')} chevron onClick={onYourDays}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
+            {token && <MyName token={token}/>}
             {token && <MySpeedGroup key={`speed-${reloads}`} token={token}/>}
             {token && <ShortcutKey key={reloads} token={token} owner={!!owner}/>}
             {methods && <SignInMethods methods={methods} keys={keys} busy={linking} googleSlot={googleSlot} onAddPasskey={onAddPasskey} onUsePasskey={onUsePasskey}
@@ -348,6 +352,7 @@ export function ProfileTab({a, onAddDay, onSeeAll, owner, token}: {a: AccountSta
                 <ListRow testId="account-see-all" title={t('account.seeAll')} chevron onClick={onSeeAll}/>
                 {token && <TellSwitch token={token}/>}
             </ListGroup>
+            {token && <MyName token={token}/>}
             {token && <MySpeedGroup key={`speed-${a.reloads}`} token={token}/>}
             {token && <ShortcutKey key={a.reloads} token={token} owner={!!owner}/>}
             {a.methods && <SignInMethods methods={a.methods} busy={a.linking} googleSlot={a.showGoogle ? a.slot : null} onAddPasskey={a.addPasskey} onUsePasskey={a.usePasskey}

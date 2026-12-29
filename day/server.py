@@ -294,7 +294,13 @@ class Handler(BaseHTTPRequestHandler):
             account = self._account()
             role = store.role_of(account)
             return self._json(200, {"id": account, "owner": role == "owner", "editor": role == "editor",
-                                    **store.sign_in_methods(account)})
+                                    "name": store.person_name(account), **store.sign_in_methods(account)})
+        if parts == ["me"] and method == "POST":
+            account = self._account()
+            body = self._read_json()
+            if "name" not in body:
+                raise ApiError(400, "bad_request")
+            return self._json(200, {"name": store.set_person_name(account, body["name"])})
         if parts == ["limits"] and method == "GET":
             return self._json(200, store.limits_of(self._account(), self._client_ip()))
         if parts == ["oops"] and method == "POST":

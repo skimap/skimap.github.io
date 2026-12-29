@@ -5,7 +5,7 @@ import {format, useLang, type StringKey} from '../i18n'
 import {decimal} from '../ui/num'
 import {formatDate} from '../map/descents'
 import {
-  baseName, clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, visibleOrder, windowRows,
+  clickSelect, filterCounts, filterRows, flatten, groupRows, isTypingTarget, moveSelection, selectAllFiltered, FILTERS, ROW_H, timeOf, trackName, visibleOrder, windowRows,
   type Filter, type Item, type Row,
 } from './listModel'
 
@@ -174,7 +174,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
 
 function RowView({row, selected, current, onClick, onCheck}: {row: Row; selected: boolean; current: boolean; onClick: (e: MouseEvent) => void; onCheck: () => void}) {
   const {t, lang} = useLang()
-  const name = row.source === 'archive' ? baseName(row.label ?? row.id) : row.skier ?? t('studio.skiDay')
+  const name = trackName(row, t)
   const warns = WARN_ORDER.filter(w => row.warnings?.includes(w))
   return (
     <div role="option" aria-selected={selected} aria-current={current ? 'true' : undefined} onClick={onClick}

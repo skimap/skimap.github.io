@@ -4,6 +4,7 @@ import {format, useLang, type Lang, type StringKey} from '../i18n'
 import {formatDate} from '../map/descents'
 import {Button} from '../ui/Button'
 import {emptyBin, studioBin, trackAction, type Role, type TrackRow} from './api'
+import {trackName} from './listModel'
 import {actionProblem} from './trackTools'
 
 type T = (key: StringKey) => string
@@ -34,7 +35,7 @@ function since(r: TrackRow, t: T, lang: Lang): string | null {
 
 function lineName(r: TrackRow, t: T, lang: Lang): string {
   if (r.source === 'archive') return r.id
-  return [t('studio.skiDay'), r.date, r.resort, since(r, t, lang)].filter(Boolean).join(' · ')
+  return [trackName(r, t), r.date, r.resort, since(r, t, lang)].filter(Boolean).join(' · ')
 }
 
 export function BinListView({tracks, role, confirming, busy, problem, t: tProp, lang: langProp, onRestore, onEmpty, onConfirm, onCancel}: ListProps) {

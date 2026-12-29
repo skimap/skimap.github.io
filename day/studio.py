@@ -78,10 +78,13 @@ class StudioMixin:
                    + ("where id < ? " if before is not None else "") + "order by id desc limit ?")
             args = ((before,) if before is not None else ()) + (limit + 1,)
             rows = self._db.execute(sql, args).fetchall()
+            names = {account: self.person_name(account) for account in {r[2] for r in rows}}
+            people = {r[0]: self._person_of(r[5], r[6]) for r in rows}
         entries = []
         for i, at, account, role, action, kind, target, b, a, undone, note in rows[:limit]:
             b, a = (json.loads(b) if b else None), (json.loads(a) if a else None)
-            entries.append({"id": i, "at": at, "role": role, "who": account[-6:], "action": action,
+            entries.append({"id": i, "at": at, "role": role, "who": account[-6:],
+                            "name": names[account], "person": people[i], "action": action,
                             "kind": kind, "target": target, "undone": bool(undone),
                             "undoable": self._undoable(action, kind, b, a, note)})
         return {"entries": entries, "more": len(rows) > limit}

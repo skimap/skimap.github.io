@@ -467,10 +467,10 @@ def test_me_names_the_signed_in_account_and_whether_it_owns_the_site(env, ec_k):
     t = signed_in(api, ec_k, b"cred-me")
     account = store.account_for_token(t)
     st, me, h = api.call("GET", "/day/me", token=t)
-    assert (st, me) == (200, {"id": account, "owner": False, "editor": False, "passkeys": 1, "google": False})
+    assert (st, me) == (200, {"id": account, "owner": False, "editor": False, "name": None, "passkeys": 1, "google": False})
     assert h["Cache-Control"] == "no-store"
     store._owners.add(account)
-    assert api.call("GET", "/day/me", token=t)[1] == {"id": account, "owner": True, "editor": False, "passkeys": 1, "google": False}
+    assert api.call("GET", "/day/me", token=t)[1] == {"id": account, "owner": True, "editor": False, "name": None, "passkeys": 1, "google": False}
 
 
 class FakeBuilds:
@@ -706,7 +706,7 @@ def test_track_report_and_owner_decision(env, ec_k):
     store._owners.add(store.account_for_token(t1))
     st, adm, _ = api.call("GET", "/day/admin", token=t1)
     assert adm["reported"] == [{"kind": "track", "target": "Mátra 5", "reasons": {"wrong_place": 1},
-                                "hidden": False, "official": False, "archive": True}]
+                                "hidden": False, "official": False, "person": None, "archive": True}]
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "hide"}, t1)[0] == 204
     assert api.call("GET", "/day/hidden")[1] == {"files": ["Mátra 5"], "segments": {}}
     assert api.call("POST", "/day/admin/track", {"target": "Mátra 5", "action": "nope"}, t1)[0] == 400
@@ -787,7 +787,7 @@ def test_editor_resolves_reports_but_is_not_the_owner(env, ec_k):
     store._editors.add(store.account_for_token(t_ed))
     store._owners.add(store.account_for_token(t_own))
     assert api.call("POST", "/day/reports", {"kind": "track", "target": "Mátra 5", "reason": "wrong_place"}, t_vis)[0] == 204
-    assert api.call("GET", "/day/me", token=t_ed)[1] == {"id": store.account_for_token(t_ed), "owner": False, "editor": True, "passkeys": 1, "google": False}
+    assert api.call("GET", "/day/me", token=t_ed)[1] == {"id": store.account_for_token(t_ed), "owner": False, "editor": True, "name": None, "passkeys": 1, "google": False}
     assert api.call("GET", "/day/admin", token=t_ed)[0] == 403          # the phone's owner check stays owner-only
     st, rep, _ = api.call("GET", "/day/studio/reports", token=t_ed)
     assert st == 200 and rep["reported"][0]["target"] == "Mátra 5"

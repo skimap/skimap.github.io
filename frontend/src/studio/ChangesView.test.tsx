@@ -47,3 +47,9 @@ it('names putting the map back, with no Undo', () => {
   const h = list({entries: [e({action: 'undo_map', kind: 'build', target: '20261222-0217-beef123', undoable: false})], now: new Date()})
   expect(h).toContain('>Put the previous map back<'); expect(h).not.toContain('data-testid="undo-')
 })
+it('names who made a change and whose ski day it was', () => {
+  expect(whoLabel(e({name: 'Éva'}), en)).toBe('Editor · Éva')
+  expect(whoLabel(e({name: null}), en)).toBe('Editor · …abc123')
+  expect(describeEntry(e({target: 'day-u1', person: {id: '4f2a1c', name: 'Anna'}}), en)).toBe('Moved to bin · Anna')
+  expect(describeEntry(e({kind: 'descent', target: 'u1-0', person: {id: '4f2a1c', name: null}}), en)).toBe('Moved to bin · Skier 4f2a1c')
+})

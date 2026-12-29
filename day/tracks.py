@@ -20,6 +20,7 @@ from .consts import SAFE_ORIG, clean_text as _text
 from .edits import EditError, apply_edits, normalize_edits, pieces_to_gpx
 from .errors import StoreError
 from .gpx import GpxError, parse_points
+from .people import as_person
 from .resorts import RESORT_KM, bbox_of, guess_resort
 
 STATES = ("map", "unsorted", "bin")
@@ -47,8 +48,8 @@ ROW_SQL = (
     "case when t.source='day' then coalesce((select max(p.official) from parts p where p.upload=t.orig), 0) "
     "else t.checked end, "
     "case when t.source='day' then coalesce((select min(p.hidden) from parts p where p.upload=t.orig), 0) "
-    "else exists(select 1 from hidden_tracks h where h.name=t.id) end, t.official "
-    "from tracks t ")
+    "else exists(select 1 from hidden_tracks h where h.name=t.id) end, t.official, o.account, a.name "
+    "from tracks t left join uploads o on t.source='day' and o.id=t.orig left join accounts a on a.id=o.account ")
 
 
 def date_from_name(name):
@@ -216,13 +217,14 @@ class TracksMixin:
 
     def _row_of(self, r):
         (tid, source, path, resort, skier, date, state, _checked, edits, points, bbox, added, changed,
-         parts, checked, hidden, official) = r
+         parts, checked, hidden, official, account, name) = r
         return {"id": tid, "source": source, "label": path if source == "archive" else None,
                 "resort": resort, "skier": skier, "date": date, "state": state, "checked": bool(checked),
                 "official": bool(official),
                 "edits": json.loads(edits) if edits else None, "points": points, "parts": parts,
                 "hidden": bool(hidden), "added": added, "changed": changed,
-                "bbox": json.loads(bbox) if bbox else None}
+                "bbox": json.loads(bbox) if bbox else None,
+                "person": as_person(account, name)}
 
     def track_row(self, track_id):
         with self._lock:

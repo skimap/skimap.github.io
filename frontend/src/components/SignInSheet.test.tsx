@@ -25,7 +25,7 @@ describe('SignInSheet', () => {
     const h = await html('')
     expect(h).toContain('Sign in to add your ski day')
     expect(h).toContain('Continue with a passkey')
-    expect(h).toContain('We keep no name and no email.')
+    expect(h).toContain('We keep no email, and a name only if you type one in your account.')
     expect(h).not.toContain('no dates')
     expect(h).toMatch(/class="[^"]*text-subhead text-ink-2[^"]*"/)
     expect(h).toContain('Cancel')
@@ -58,7 +58,7 @@ describe('SignInSheet', () => {
   it('speaks Hungarian', async () => {
     const h = await html('', 'hu')
     expect(h).toContain('Jelentkezz be a síelős napod hozzáadásához')
-    expect(h).toContain('Nevet és e-mail-címet nem tárolunk.')
+    expect(h).toContain('E-mail-címet nem tárolunk, nevet csak akkor, ha a fiókodban megadsz egyet.')
     expect(h).toContain('Folytatás hozzáférési kulccsal')
   })
 })

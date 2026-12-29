@@ -1,7 +1,7 @@
 // The small card over the map where several tracks lie under a click: one entry per track, the one chosen marked.
 import {format, useLang} from '../i18n'
 import {formatDate} from '../map/descents'
-import {baseName, timeOf, type Row} from './listModel'
+import {timeOf, trackName, type Row} from './listModel'
 
 interface Props {
   rows: Row[]
@@ -21,7 +21,7 @@ export function PickCard({rows, current, onChoose, onHover}: Props) {
       </p>
       <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0" onMouseLeave={() => onHover(null)}>
         {rows.map(r => {
-          const name = r.source === 'archive' ? baseName(r.label ?? r.id) : r.skier ?? t('studio.skiDay')
+          const name = trackName(r, t)
           const when = [formatDate(r.date, lang), timeOf(r)].filter(Boolean).join(' ')
           return (
             <li key={r.id}>

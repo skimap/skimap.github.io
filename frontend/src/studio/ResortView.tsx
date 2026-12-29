@@ -6,6 +6,7 @@ import {format, useLang, type StringKey} from '../i18n'
 import {formatDate, loadDescentStats, type DescentStats} from '../map/descents'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {adminAction, adminTrack} from '../day/client'
+import {personLabel} from '../day/person'
 import {
   decide, studioBatch, studioDecisions, studioResort, studioTrack, trackAction, undo,
   type BatchAction, type DecisionRow, type Edits, type ResortData, type StudioReport, type TrackRow,
@@ -19,7 +20,7 @@ import {decisionFor, type SegTodoItem} from './segTodo'
 import {afterUndo, pushUndo} from './undoStack'
 import {decideBody, hiddenSections, mapShapes, segState, statsFor} from './segTools'
 import {handleKey, type Action} from './shortcuts'
-import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, visibleOrder, type Filter, type Row} from './listModel'
+import {cleanRows, filterRows, flatten, groupRows, moveSelection, nextAfter, pruneSelection, trackName, visibleOrder, type Filter, type Row} from './listModel'
 import {ToolOptions, ToolRail, toolOf, type Tool} from './ToolRail'
 import {CleanDialog} from './CleanDialog'
 import {TrackList} from './TrackList'
@@ -98,13 +99,13 @@ export function TodoListView({groups, selected, pending, tracks, onSelect, t: tP
     </section>
   )
   const trackLabel = (row: TrackRow) => row.source === 'day'
-    ? format(t('studio.item.day'), {date: (row.added && formatDate(row.added.slice(0, 10), lang.lang)) || row.added || ''})
+    ? format(t('studio.item.day'), {name: trackName(row, t), date: (row.added && formatDate(row.added.slice(0, 10), lang.lang)) || row.added || ''})
     : row.label ?? row.id
   // A report reads like its track's row; with no row, a plain "Ski day" / "Recorded run", never the raw id.
   const reportLabel = (r: StudioReport) => {
     if (r.kind === 'segment') return r.target
     const row = tracks?.find(x => x.id === (r.track ?? r.target))
-    return row ? trackLabel(row) : t(r.kind === 'descent' ? 'reports.descent' : 'reports.track')
+    return row ? trackLabel(row) : personLabel(r.person, t) ?? t(r.kind === 'descent' ? 'reports.descent' : 'reports.track')
   }
   return (
     <div className="p-3">

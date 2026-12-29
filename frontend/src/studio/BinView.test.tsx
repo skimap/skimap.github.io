@@ -43,3 +43,6 @@ it('words the empty confirmation for anything in the bin and keeps the count', (
   expect(h).toContain('2'); expect(h).not.toContain('ski days')
   expect(STRINGS.hu['studio.emptyConfirm']).toContain('lomtár teljes tartalmát')
 })
+it('names a binned ski day by its skier', () => {
+  expect(bin({role: 'owner', tracks: [{...row, person: {id: '4f2a1c', name: 'Anna'}}]})).toContain('Anna · 2026-12-01 · Mátra')
+})

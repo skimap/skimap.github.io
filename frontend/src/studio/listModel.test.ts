@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
+  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, trackName, visibleOrder, windowRows, flatten,
   type Row,
 } from './listModel'
 
@@ -194,5 +194,15 @@ describe('pruneSelection', () => {
     expect([...pruneSelection(rows, new Set(['a', 'zzz']), 'all', '')]).toEqual(['a'])
     const same = new Set(['a'])
     expect(pruneSelection(rows, same, 'new', '')).toBe(same)
+  })
+})
+describe('whose ski day', () => {
+  const day = mk('day-1', {label: null, person: {id: '4f2a1c', name: 'Árvai Anna'}})
+  it('is its name, and an archive file keeps its own', () => {
+    expect(trackName(day, k => k)).toBe('Árvai Anna')
+    expect(trackName(mk('x', {source: 'archive', label: 'dir/x.gpx'}), k => k)).toBe('x.gpx')
+  })
+  it('is found by name and by the end of the id', () => {
+    for (const q of ['arvai', '4F2A']) expect(filterRows([day, ...rows], 'all', q).map(r => r.id)).toEqual(['day-1'])
   })
 })

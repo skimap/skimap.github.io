@@ -87,7 +87,7 @@ export function TodoListView({groups, selected, pending, tracks, onSelect, t: tP
               return (
                 <li key={key}>
                   <button type="button" onClick={() => onSelect(item)} aria-current={key === selected ? 'true' : undefined}
-                    className={`min-h-[44px] w-full rounded-btn px-2 py-1 text-left text-body text-ink ${key === selected ? 'bg-accent-soft font-semibold' : ''}`}>
+                    className={`min-h-[44px] w-full rounded-btn px-2 py-1 text-left text-body text-ink ${key === selected ? 'bg-accent-tint font-semibold' : ''}`}>
                     <span className="block break-words">{label}</span>
                     {note && <span className="block text-footnote text-ink-2">{note}</span>}
                   </button>
@@ -109,7 +109,7 @@ export function TodoListView({groups, selected, pending, tracks, onSelect, t: tP
   }
   return (
     <div className="p-3">
-      {pending > 0 && <p className="m-0 rounded-btn bg-accent-soft p-2 text-subhead text-ink">{t('studio.pending')}</p>}
+      {pending > 0 && <p className="m-0 rounded-btn bg-accent-tint p-2 text-subhead text-ink">{t('studio.pending')}</p>}
       <Group title="studio.col.new" items={groups.new.map(row => ({item: {kind: 'track', row}, label: trackLabel(row), note: t('studio.item.unchecked')}))}/>
       <Group title="studio.col.reports" items={groups.reports.map(report => ({item: {kind: 'report', report}, label: reportLabel(report)}))}/>
       <Group title="studio.col.unsorted" items={groups.unsorted.map(row => ({item: {kind: 'track', row}, label: trackLabel(row)}))}/>
@@ -570,7 +570,7 @@ export default function ResortView({token, manifest, data, decisions, segItems, 
         {loaded === 'failed' && <p role="alert" className="m-3 text-body text-danger">{t('studio.loadFailed')}</p>}
         <SectionsList items={sectionItems} onOpen={openSection}/>
         {queueEnd && (
-          <p role="status" className="m-0 flex shrink-0 items-center gap-2 border-b border-separator bg-accent-soft px-3 py-2 text-subhead text-ink">
+          <p role="status" className="m-0 flex shrink-0 items-center gap-2 border-b border-separator bg-accent-tint px-3 py-2 text-subhead text-ink">
             <span className="min-w-0 flex-1">{t('studio.queue.end')}</span>
             <button type="button" onClick={() => { setFilter('all'); setIds(pruneSelection(listRows, ids, 'all', query)); setQueueEnd(false) }}
               className="min-h-[28px] border-0 bg-transparent px-1 text-subhead font-semibold text-accent-text">{t('studio.queue.all')}</button>

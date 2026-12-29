@@ -132,7 +132,7 @@ export function TrackList({rows, filter, query, selected, current, onFilter, onQ
         <div role="group" aria-label={t('studio.list.filters')} className="flex flex-wrap gap-1">
           {FILTERS.map(f => (
             <button key={f} type="button" onClick={() => onFilter(f)} aria-pressed={f === filter}
-              className={`min-h-[32px] rounded-btn border-0 px-2 text-footnote text-ink ${f === filter ? 'bg-accent-soft font-semibold' : 'bg-surface-2'}`}>
+              className={`min-h-[32px] rounded-btn border-0 px-2 text-footnote text-ink ${f === filter ? 'bg-accent-tint font-semibold' : 'bg-surface-2'}`}>
               {t(FILTER_KEY[f])} <span className="tabular-nums text-ink-2">{counts[f]}</span>
             </button>
           ))}
@@ -178,7 +178,7 @@ function RowView({row, selected, current, onClick, onCheck}: {row: Row; selected
   const warns = WARN_ORDER.filter(w => row.warnings?.includes(w))
   return (
     <div role="option" aria-selected={selected} aria-current={current ? 'true' : undefined} onClick={onClick}
-      className={`flex h-8 cursor-default select-none items-center gap-2 pl-6 pr-2 text-footnote text-ink ${selected ? 'bg-accent-soft' : ''} ${current ? 'font-semibold' : ''}`}>
+      className={`flex h-8 cursor-default select-none items-center gap-2 pl-6 pr-2 text-footnote text-ink ${selected ? 'bg-accent-tint' : ''} ${current ? 'font-semibold' : ''}`}>
       <input type="checkbox" checked={selected} onChange={onCheck} onClick={e => e.stopPropagation()}
         aria-label={name} className="m-0 h-4 w-4 shrink-0"/>
       <span className="w-10 shrink-0 tabular-nums text-ink-2">{timeOf(row)}</span>

@@ -44,7 +44,7 @@ const renderWith = (reports: StudioReport[], tracks: TrackRow[]) => renderToStat
 it('labels a report by its track row, or generically, never by the raw id', () => {
   const day = row('day-AbCdEfGhIjKlMnOpQrStUv', {added: '2026-12-01'})
   const known = renderWith([rep({track: day.id}), rep({kind: 'track', target: day.id, track: day.id})], [day])
-  expect(known).toContain('Ski day added'); expect(known).not.toContain('day-AbCdEf')
+  expect(known).toContain('Ski day, added'); expect(known).not.toContain('day-AbCdEf')
   const unknown = renderWith([rep({track: 'day-ZzZzZzZzZzZzZzZzZzZzZz'}), rep({kind: 'track', target: 'day-QqQqQqQqQqQqQqQqQqQqQq', track: 'day-QqQqQqQqQqQqQqQqQqQqQq'})], [])
   expect(unknown).toContain('Recorded run'); expect(unknown).toContain('Ski day'); expect(unknown).not.toContain('day-ZzZz'); expect(unknown).not.toContain('day-QqQq')
   expect(renderWith([rep({kind: 'segment', target: 'seg-1', track: undefined as never})], [])).toContain('seg-1')
@@ -78,4 +78,10 @@ it('offers Undo after a change only when the server logged it', () => {
   expect(cutUndoable({log: 0})).toBe(true)
   expect(cutUndoable({log: undefined})).toBe(false)
   expect(cutUndoable({log: null})).toBe(false)  // the batch endpoint marks "not logged" with null
+})
+it('calls a ski day and the reports on it by the skier', () => {
+  const anna = {id: '4f2a1c', name: 'Anna'}
+  expect(renderWith([rep({track: 'day-1'})], [row('day-1', {person: anna})])).toContain('Anna, added 1 December 2026')
+  const gone = renderWith([rep({person: anna}), rep({kind: 'track', target: 'day-1', person: {id: '4f2a1c', name: null}})], [])
+  expect(gone).toContain('>Anna<'); expect(gone).toContain('>Skier 4f2a1c<')
 })

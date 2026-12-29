@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {cleanName, type Meet, type Member} from '../live/client'
 import {metres} from '../live/eta'
@@ -215,6 +215,8 @@ export interface GroupSheetProps {
     status: LiveState['status'];
     /** The name in use while sharing; the field's starting text otherwise. */
     sessionName: string;
+    /** The name of the signed-in account: it goes in the field until the person types one. */
+    suggested?: string | null;
     members: Member[];
     me: string;
     noPosition?: boolean;
@@ -259,6 +261,9 @@ export default function GroupSheet(p: GroupSheetProps) {
     const {t, lang} = useLang();
     useBackClose(p.open, p.onClose);
     const [name, setName] = useState(p.sessionName);
+    const typed = useRef(false);
+    const suggested = p.suggested;
+    useEffect(() => { if (suggested && !typed.current) setName(suggested); }, [suggested]);
     const [starting, setStarting] = useState(false);
     const [error, setError] = useState<StringKey | null>(null);
     useEffect(() => { if (p.open) setError(null); }, [p.open]);
@@ -275,7 +280,7 @@ export default function GroupSheet(p: GroupSheetProps) {
     const openLink = p.onOpenLink && ((l: PastedLink) => { p.onClose(); p.onOpenLink!(l); });
     const body = (
         <GroupBody lang={lang} status={p.status} name={sharing ? p.sessionName : name} members={p.members} me={p.me} noPosition={p.noPosition} elapsed={p.elapsed}
-                   starting={starting} error={error} onName={setName} onStart={() => void start()}
+                   starting={starting} error={error} onName={v => { typed.current = true; setName(v); }} onStart={() => void start()}
                    onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
                    onOpenLink={shell === 'popover' ? openLink : undefined} onMeetHere={p.onMeetHere} onMeetOnMap={p.onMeetOnMap}
                    onSuggestMeet={p.onSuggestMeet} suggesting={p.suggesting}

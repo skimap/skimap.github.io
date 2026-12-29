@@ -21,7 +21,7 @@ const failureKey = (why: string): StringKey =>
  * the screen being on or off, friends' dots on the map, and the invite link. Inert without VITE_LIVE_URL.
  * Which sheet shows is the app's to say; `onLeaveSheet` asks it to close the group sheet (after stop, or a fly to a friend).
  */
-export function useLive(map: maplibregl.Map | null, invite: string | null, getHash: () => string, onToast: (k: StringKey) => void, onLeaveSheet: () => void) {
+export function useLive(map: maplibregl.Map | null, invite: string | null, getHash: () => string, onToast: (k: StringKey) => void, onLeaveSheet: () => void, /** the signed-in account's name */ suggested: string | null = null) {
     const {t} = useLang();
     const session = useMemo(() => LIVE_URL !== '' ? defaultSession() : null, []);
     const [state, setState] = useState<LiveState | null>(session?.state ?? null);
@@ -31,7 +31,11 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
     /** The join card is about the group of the last visit. */
     const [resuming, setResuming] = useState(false);
     const invited = useRef(joining !== null);
-    const [joinName, setJoinName] = useState(session?.state.name ?? '');
+    const [joinName, setName] = useState(session?.state.name ?? '');
+    const typed = useRef(false);
+    const setJoinName = useCallback((v: string) => { typed.current = true; setName(v); }, []);
+    // A group of the last visit goes on under the name used in it.
+    useEffect(() => { if (suggested && !typed.current && !resuming) setName(suggested); }, [suggested, resuming]);
     const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
     const toast = useRef(onToast);
     toast.current = onToast;
@@ -50,7 +54,7 @@ export function useLive(map: maplibregl.Map | null, invite: string | null, getHa
         setState(session.state);
         // After more than a few minutes the join card asks, so opening the map does not share a position unasked.
         const ask = session.resume();
-        if (ask && !invited.current) { setJoining(ask); setResuming(true); }
+        if (ask && !invited.current) { setName(session.state.name); setJoining(ask); setResuming(true); }
         return off;
     }, [session]);
 

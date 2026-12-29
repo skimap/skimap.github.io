@@ -134,3 +134,11 @@ describe('owner: reported tracks', () => {
     expect(h).not.toContain('>Hide<')
   })
 })
+it('names a reported ski day by its skier', () => {
+  const base = {reasons: {gps_error: 1}, hidden: true, official: false}
+  const h = render({status: 'ready', view: {recent: [], reported: [
+    {kind: 'track', target: 'day-abc', person: {id: '4f2a1c', name: 'Anna'}, ...base}, {kind: 'descent', target: 'abc-1', person: {id: '4f2a1c', name: null}, ...base}]}})
+  expect(h).toContain('>Anna (hidden)<')
+  expect(h).toContain('Recorded run · Skier 4f2a1c (hidden)')
+  expect(h).not.toContain('day-abc<')
+})

@@ -14,7 +14,7 @@
 - No tool modes. Dragging an end of the timeline trims and saves when it is let go, with Undo. Dragging across the middle marks a part; "Kivágom" cuts it out. A click on the open file's line on the map moves the nearest end the same way. "Ugrás kivágása" cuts out a jump, "Vágások vissza" takes all of it back.
 - "Hivatalos" is one switch. On also approves, off keeps the approval. The file stays open. An official file shows only that mark.
 - The numbers of a slope section explain themselves: pointing at one (a tap on a phone) says what it means; otherwise the line says why the section waits.
-- A ski day is named after the skier. The name comes from one function (`fileName`), where the optional usernames plug in; until then a day without a name is "Síelős nap". Never the raw id.
+- A ski day is named after the skier (`trackName`, from the optional usernames), never by the raw id.
 - Phones: map on top, list or card as a bottom sheet. Laptops: the list floats on the left, the card at the bottom, the map fills the rest. Dark mode too.
 - Keys for approve, bin, hide, official, undo, next, previous and the jumps stay. V, T, X go with the tools; S switches between files and sections.
 

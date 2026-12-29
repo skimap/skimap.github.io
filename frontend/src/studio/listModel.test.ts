@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {
-  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, visibleOrder, windowRows, flatten,
+  cleanRows, clickSelect, filterCounts, filterRows, groupRows, isTypingTarget, moveSelection, pruneSelection, selectAllFiltered, seasonOf, selectRange, shortDate, trackName, visibleOrder, windowRows, flatten,
   type Row,
 } from './listModel'
 
@@ -196,13 +196,15 @@ describe('pruneSelection', () => {
     expect(pruneSelection(rows, same, 'new', '')).toBe(same)
   })
 })
-
-import {fileName, shortDate} from './listModel'
-it('names a ski day after the skier and an archive file after its file, never by the raw id', () => {
-  const day = {id: 'day-AbCd', source: 'day', label: null, skier: null} as unknown as Row
-  expect(fileName({...day, skier: 'Lili'}, 'Ski day')).toBe('Lili')
-  expect(fileName(day, 'Ski day')).toBe('Ski day')
-  expect(fileName({...day, source: 'archive', label: 'a/2025-02-08_11.gpx'}, 'Ski day')).toBe('2025-02-08_11.gpx')
+describe('whose ski day', () => {
+  const day = mk('day-1', {label: null, person: {id: '4f2a1c', name: 'Árvai Anna'}})
+  it('is its name, and an archive file keeps its own', () => {
+    expect(trackName(day, k => k)).toBe('Árvai Anna')
+    expect(trackName(mk('x', {source: 'archive', label: 'dir/x.gpx'}), k => k)).toBe('x.gpx')
+  })
+  it('is found by name and by the end of the id', () => {
+    for (const q of ['arvai', '4F2A']) expect(filterRows([day, ...rows], 'all', q).map(r => r.id)).toEqual(['day-1'])
+  })
 })
 it('writes a date short, with the year only when it is not from the last months', () => {
   const now = new Date('2026-12-29T12:00:00')

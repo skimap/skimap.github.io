@@ -20,12 +20,12 @@ it('shows the count, the first 20 names, a confirm with the count and a cancel',
   expect(h).toContain('role="dialog"')
 })
 it('lists a day file by its skier and has no "more" line when all fit', () => {
-  const h = render([{...row(1), source: 'day', label: null, skier: 'Anna'} as Row])
+  const h = render([{...row(1), source: 'day', label: null, person: {id: '4f2a1c', name: 'Anna'}} as Row])
   expect(h).toContain('Anna'); expect(h).not.toContain('more')
   expect(h).toContain('Approve 1 file')
 })
 it('sends at most 500 ids in one batch and says how many go', () => {
-  const plan = cleanPlan(many(CLEAN_MAX + 30))
+  const plan = cleanPlan(many(CLEAN_MAX + 30), k => k)
   expect(plan.ids).toHaveLength(CLEAN_MAX); expect(plan.total).toBe(CLEAN_MAX + 30)
   expect(plan.names).toHaveLength(CLEAN_NAMES)
   const h = render(many(CLEAN_MAX + 30))

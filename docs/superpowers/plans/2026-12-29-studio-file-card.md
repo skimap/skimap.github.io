@@ -24,9 +24,9 @@
 - No raw id as a title.
 
 ### Task 1: pure parts
-- [ ] `fileActions.ts`: `applies`, `callFor`, `targetsOf` (moved), `showSteps`. `fileName`, `shortDate` in `listModel`. `undoStack`: entries of several log rows.
-- [ ] `timelineModel`: `grabAt`, `dragTo`, `laneShapes`; an end keeps at least two points.
-- [ ] `shortcuts`: no tools, S switches the tab, O toggles.
+- [x] `fileActions.ts`: `applies`, `callFor`, `targetsOf` (moved), `showSteps`. `shortDate` in `listModel`. `undoStack`: entries of several log rows.
+- [x] `timelineModel`: `grabAt`, `dragTo`, `laneShapes`; an end keeps at least two points.
+- [x] `shortcuts`: no tools, S switches the tab, O toggles.
 
 ### Task 2: the parts of the card
 - [ ] `dock.tsx` (card, buttons, switch, notice), `Timeline`, `DetailsForm`, `FileCard`, `SeveralCard`, `SectionCard`, `SectionList`.

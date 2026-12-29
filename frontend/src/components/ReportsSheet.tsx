@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {setToken} from '../day/auth';
 import {admin, adminAction, adminTrack, decideName, deleteUpload, type AdminAction, type AdminView, type NameDecision, type RecentUpload, type ReportedItem, type TrackAction} from '../day/client';
 import {createGuard, createLife} from '../day/dayState';
+import {personLabel} from '../day/person';
 import {noteReported, toReview} from '../day/owner';
 import {afterAdminAction, type AdminProblem} from '../day/reportState';
 import {countKey, format, StringKey, useLang} from '../i18n';
@@ -60,10 +61,11 @@ function ReportedRow({item, busy, confirming, onAct, onAsk, onDelete, onCancel, 
     const {t} = useLang();
     const flags = [item.hidden ? t('reports.hidden') : null, item.official ? t('reports.official') : null].filter(Boolean).join(', ');
     const descent = item.kind === 'descent';
+    const who = personLabel(item.person, t);
     return (
         <div data-testid="reports-reported-row" className="px-4 py-2 flex flex-col gap-2">
             <div className="min-h-[44px] flex flex-col justify-center">
-                <p className="m-0 text-body font-semibold break-words">{t(descent ? 'reports.descent' : 'reports.segment')} {item.target}{flags && ` (${flags})`}</p>
+                <p className="m-0 text-body font-semibold break-words">{t(descent ? 'reports.descent' : 'reports.segment')} {who ? `· ${who}` : item.target}{flags && ` (${flags})`}</p>
                 <p className="m-0 text-subhead text-ink-2">{reasonCounts(item.reasons, t)}</p>
             </div>
             {!confirming && (
@@ -118,11 +120,12 @@ function TrackRow({item, busy, confirming, onTrack, onAsk, onDelete, onCancel, s
     const {t} = useLang();
     const archive = item.archive ?? !item.target.startsWith('day-');
     const flags = [item.hidden ? t('reports.hidden') : null, !archive && item.official ? t('reports.official') : null].filter(Boolean).join(', ');
+    const who = personLabel(item.person, t);
     const act = (a: TrackAction) => () => onTrack(item.target, a);
     return (
         <div data-testid="reports-reported-row" className="px-4 py-2 flex flex-col gap-2">
             <div className="min-h-[44px] flex flex-col justify-center">
-                <p className="m-0 text-body font-semibold break-words">{t(archive ? 'reports.archive' : 'reports.track')} {item.target}{flags && ` (${flags})`}</p>
+                <p className="m-0 text-body font-semibold break-words">{who ?? `${t(archive ? 'reports.archive' : 'reports.track')} ${item.target}`}{flags && ` (${flags})`}</p>
                 <p className="m-0 text-subhead text-ink-2">{reasonCounts(item.reasons, t)}</p>
             </div>
             {!confirming && (

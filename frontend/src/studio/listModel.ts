@@ -1,6 +1,7 @@
 // The studio's file list, as pure logic: which rows a chip and a search keep, how they group by
 // season and day, how clicks change the selection and which rows are drawn for a scroll position.
-import type {Lang} from '../i18n'
+import type {Lang, StringKey} from '../i18n'
+import {personLabel} from '../day/person'
 import {formatDate} from '../map/descents'
 import type {TrackRow} from './api'
 
@@ -21,8 +22,8 @@ const MATCH: Record<Filter, (r: Row) => boolean> = {
 }
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-/** What a search looks at: the file name (or the skier's name for a ski day) and the date. */
-const haystack = (r: Row) => plain([r.label ?? r.id, r.skier ?? '', r.date ?? ''].join('\n'))
+/** What a search looks at: the file name (or whose ski day it is) and the date. */
+const haystack = (r: Row) => plain([r.label ?? r.id, r.skier ?? '', r.person?.name ?? '', r.person?.id ?? '', r.date ?? ''].join('\n'))
 
 export function filterRows(rows: Row[], filter: Filter, query: string): Row[] {
   const q = plain(query.trim())
@@ -70,10 +71,9 @@ export interface Group { key: string; label: string | null; season: string | nul
 
 /** The last part of an archive file's path. */
 export const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
-/** What a file is called everywhere in the studio: an archive file by its file name, a ski day by its skier, and by
- *  `unnamed` when the skier has no name. */
-export const fileName = (r: TrackRow, unnamed: string): string =>
-  r.source === 'archive' ? baseName(r.label ?? r.id) : r.skier ?? unnamed
+/** What a file is called everywhere in the studio: an archive file by its name, a ski day by its skier. */
+export const trackName = (r: TrackRow, t: (k: StringKey) => string): string =>
+  r.source === 'archive' ? baseName(r.label ?? r.id) : personLabel(r.person, t) ?? r.skier ?? t('studio.skiDay')
 const RECENT_MS = 270 * 24 * 3600_000
 /** A date in few letters: "dec. 27.", with the year when it is not from the last months. */
 export function shortDate(date: string | null, lang: Lang, now = new Date()): string | null {

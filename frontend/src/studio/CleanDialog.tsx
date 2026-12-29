@@ -1,16 +1,14 @@
 // "Approve clean files": says how many files qualify, names the first 20, and asks once. At most 500 go in one batch
 // (the server's limit), so a bigger set is approved in rounds, each one Undo-able on its own.
-import {format, useLang} from '../i18n'
-import type {Row} from './listModel'
+import {format, useLang, type StringKey} from '../i18n'
+import {trackName, type Row} from './listModel'
 
 export const CLEAN_MAX = 500
 export const CLEAN_NAMES = 20
 
-const nameOf = (r: Row) => r.label ? r.label.slice(r.label.lastIndexOf('/') + 1) : r.skier ?? r.id
-
 /** What the dialog offers: every qualifying file counted, the ids that go in this batch, the names it shows. */
-export function cleanPlan(rows: Row[]): {total: number; ids: string[]; names: string[]} {
-  return {total: rows.length, ids: rows.slice(0, CLEAN_MAX).map(r => r.id), names: rows.slice(0, CLEAN_NAMES).map(nameOf)}
+export function cleanPlan(rows: Row[], t: (k: StringKey) => string): {total: number; ids: string[]; names: string[]} {
+  return {total: rows.length, ids: rows.slice(0, CLEAN_MAX).map(r => r.id), names: rows.slice(0, CLEAN_NAMES).map(r => trackName(r, t))}
 }
 
 interface Props {
@@ -23,7 +21,7 @@ interface Props {
 
 export function CleanDialog({rows, busy, onConfirm, onCancel}: Props) {
   const {t} = useLang()
-  const plan = cleanPlan(rows)
+  const plan = cleanPlan(rows, t)
   const going = plan.ids.length
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">

@@ -10,12 +10,12 @@ vi.mock('../live/client', async orig => ({...await orig<object>(), LIVE_URL: 'ht
 
 const geo = {watchPosition: vi.fn(() => 7), clearWatch: vi.fn()}
 /** A fresh copy of the app's one session, as after opening the page. */
-async function open(invite: string | null = null) {
+async function open(invite: string | null = null, suggested: string | null = null) {
     vi.resetModules()
     const {useLive} = await import('./useLive')
     const {LangProvider: Lang} = await import('../i18n') as {LangProvider: typeof LangProvider}
     const toast = vi.fn(), leave = vi.fn(), hash = () => ''
-    const hook = renderHook(() => useLive(null, invite, hash, toast, leave), {wrapper: ({children}: {children: ReactNode}) => <Lang>{children}</Lang>})
+    const hook = renderHook(({name}) => useLive(null, invite, hash, toast, leave, name), {initialProps: {name: suggested}, wrapper: ({children}: {children: ReactNode}) => <Lang>{children}</Lang>})
     return {...hook, toast, leave}
 }
 beforeEach(() => {
@@ -68,4 +68,19 @@ it('makes no group for a name that shows nothing', async () => {
     await act(async () => { said = await result.current.start(' \u200b ') })
     expect(said).toBe('live.badName')
     expect(net.createGroup).not.toHaveBeenCalled()
+})
+it('joins an invitation under the name of the account, unless another was typed', async () => {
+    const {result, rerender} = await open(GROUP)
+    expect(result.current.joinName).toBe('')
+    rerender({name: 'Anna'})
+    expect(result.current.joinName).toBe('Anna')
+    await act(async () => result.current.setJoinName('Panni'))
+    rerender({name: 'Anna B'})
+    expect(result.current.joinName).toBe('Panni')
+})
+it('goes back to the group of the last visit under the name used in it', async () => {
+    saved(60)
+    const {result} = await open(null, 'Account name')
+    expect(result.current.resuming).toBe(true)
+    expect(result.current.joinName).toBe('Anna')
 })

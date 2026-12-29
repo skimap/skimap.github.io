@@ -61,3 +61,10 @@ it('lists the reports of the track with the actions the server accepts', () => {
 it('shows a problem line', () => {
   expect(panel({row: dayRow, editable: true, pieces: P, problem: 'studio.err.in_bin'})).toContain('restore it first')
 })
+it('is titled by the skier of the day, never by the raw id', () => {
+  const title = (row: TrackRow) => /<h2[^>]*>(.*?)<\/h2>/.exec(panel({row, editable: true, pieces: P}))![1]
+  expect(title({...dayRow, person: {id: '4f2a1c', name: 'Anna'}})).toBe('Anna')
+  expect(title({...dayRow, person: {id: '4f2a1c', name: null}})).toBe('Skier 4f2a1c')
+  expect(title(dayRow)).toBe('Ski day') // an older server
+  expect(title(unsortedArchive)).toBe('a/b.gpx')
+})

@@ -38,6 +38,7 @@ import {toastMs} from '../ui/toastTime'
 import GroupChip from './GroupChip'
 import {Button} from '../ui/Button'
 import GroupSheet, {JoinCard} from './GroupSheet'
+import {usePersonName} from '../day/person'
 import LinkSheet from './LinkSheet'
 import type {RoutePlaceActions} from './RouteHereButton'
 import RouteSheet, {liftsStopped, type AddPlace, type PlannedRoute, type RouteInitial, type Which} from './RouteSheet'
@@ -542,7 +543,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const c = map?.getCenter();
         return map && c ? hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, activeLayer) : window.location.hash;
     }, [map, activeLayer]);
-    const live = useLive(map, opening.invite, currentHash, showToast, closeGroup);
+    const myName = usePersonName(daySession.token, isOpen(sheets, 'group') || isOpen(sheets, 'join')) ?? null;
+    const live = useLive(map, opening.invite, currentHash, showToast, closeGroup, myName);
     useMeetMarker(map, live.meet, openGroup);
     // The Friends button toggles its window: pressed while open, it closes (once) instead of reopening.
     const toggleGroup = () => { if (friendsPress(sheets.top) === 'close') closeGroup(); else openGroup(); };
@@ -863,7 +865,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {live.enabled && <JoinCard open={isOpen(sheets, 'join')} resuming={live.resuming} name={live.joinName} onName={live.setJoinName}
                                        onJoin={live.join} onCancel={live.dismissJoin}/>}
             {live.enabled && <GroupSheet open={isOpen(sheets, 'group')} onClose={closeGroup} status={live.status}
-                                         sessionName={live.name} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
+                                         sessionName={live.name} suggested={myName} members={live.members} me={live.me} noPosition={live.noPosition} elapsed={live.elapsed} onStart={live.start}
                                          onInvite={() => void live.sendInvite()} onStop={live.stop} onFly={live.fly} onPasteInvite={openLinks}
                                          meet={live.meet} wide={wide} anchor={groupAnchor} rightWidth={chrome.rightWidth} count={live.count}
                                          onOpenLink={applyPastedLink} onMeetHere={meetHere} onMeetOnMap={live.canMeet ? meetOnMap : undefined}

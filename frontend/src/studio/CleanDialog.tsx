@@ -28,7 +28,7 @@ export function CleanDialog({rows, busy, onConfirm, onCancel}: Props) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="clean-title"
-        className="flex max-h-full w-full max-w-md flex-col gap-3 overflow-hidden rounded-card bg-surface p-4 shadow-xl">
+        className="flex max-h-full w-full max-w-md flex-col gap-3 overflow-hidden rounded-sheet bg-surface p-4 shadow-xl">
         <h2 id="clean-title" className="m-0 text-headline font-semibold text-ink">{t('studio.clean.title')}</h2>
         {plan.total === 0
           ? <p className="m-0 text-body text-ink-2">{t('studio.clean.none')}</p>

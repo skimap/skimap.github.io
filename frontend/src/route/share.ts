@@ -1,9 +1,9 @@
 import type {LatLon, Mode} from './graph'
-import {MAX_AVOIDED, MAX_STOPS, type AvoidKind, type Avoided} from './ways'
+import {BREAKS, MAX_AVOIDED, MAX_STOPS, type AvoidKind, type Avoided} from './ways'
 import {format} from '../i18n'
 
 export interface PinLink { kind: 'pin'; at: LatLon; label: string | null; time: string | null }
-export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; /** Prefers sunny slopes. */ sunny?: true; stops?: LatLon[]; avoided?: Avoided[] }
+export interface RouteLink { kind: 'route'; from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; /** Prefers sunny slopes. */ sunny?: true; stops?: LatLon[]; /** Minutes of break at each stop; absent without breaks. */ pauses?: number[]; avoided?: Avoided[] }
 export type SharedLink = PinLink | RouteLink
 
 const MODES: readonly Mode[] = ['fastest', 'blue', 'red']
@@ -22,8 +22,14 @@ function parseLatLon(s: string | null): LatLon | null {
 
 const present = <T>(x: T | null): x is T => x !== null
 
-/** "47.1,12.1;47.2,12.2": what cannot be read is left out. */
-const parseStops = (s: string | null): LatLon[] => (s ?? '').split(';').map(parseLatLon).filter(present).slice(0, MAX_STOPS)
+/** "47.1,12.1;47.2,12.2", and "45;0" for the breaks: a stop that cannot be read is left out with its break, a break that
+ *  cannot be chosen in the app is none. */
+function parseStops(via: string | null, breaks: string | null): {stops?: LatLon[]; pauses?: number[]} {
+  const minutes = (breaks ?? '').split(';').map(Number)
+  const all = (via ?? '').split(';').map((s, i) => ({at: parseLatLon(s), pause: BREAKS.find(b => b === minutes[i]) ?? 0}))
+    .filter((s): s is {at: LatLon; pause: number} => s.at !== null).slice(0, MAX_STOPS)
+  return {...(all.length ? {stops: all.map(s => s.at)} : {}), ...(all.some(s => s.pause) ? {pauses: all.map(s => s.pause)} : {})}
+}
 
 /** "47.1,12.1,l;47.2,12.2,s", with the first letter of a kind; r for a whole slope ("run"). */
 const parseAvoided = (s: string | null): Avoided[] => (s ?? '').split(';').map((one): Avoided | null => {
@@ -56,9 +62,9 @@ export function parseShared(search: string): SharedLink | null {
     const old = raw === 'nolifts'
     const mode = old ? 'fastest' : raw as Mode | null
     if (!from || !to || !mode || !MODES.includes(mode)) return null
-    const stops = parseStops(q.get('via')), avoided = parseAvoided(q.get('avoid'))
+    const avoided = parseAvoided(q.get('avoid'))
     return {kind: 'route', from, to, mode, noLifts: old || q.get('nolifts') === '1', ...(q.get('sun') === '1' ? {sunny: true as const} : {}),
-      ...(stops.length ? {stops} : {}), ...(avoided.length ? {avoided} : {})}
+      ...parseStops(q.get('via'), q.get('break')), ...(avoided.length ? {avoided} : {})}
   }
   return null
 }
@@ -77,6 +83,7 @@ export function sharedUrl(base: string, link: SharedLink, hash: string): string 
     if (link.noLifts) q.set('nolifts', '1')
     if (link.sunny) q.set('sun', '1')
     if (link.stops?.length) q.set('via', link.stops.map(fmt).join(';'))
+    if (link.pauses?.some(m => m > 0)) q.set('break', link.pauses.join(';'))
     if (link.avoided?.length) q.set('avoid', link.avoided.map(a => `${fmt(a.at)},${a.kind[0]}`).join(';'))
   }
   return `${base}?${q.toString()}${hash}`

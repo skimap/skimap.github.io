@@ -27,7 +27,7 @@ it('says how often it was right, how far off it was and what each resort changes
         resorts: [{name: 'Kitzsteinhorn', shift: -1.3, days: 12}, {name: 'Stuhleck', shift: 0.4, days: 5}, {name: 'Hochkar', shift: 0.1, days: 1}],
         version: {id: 3, made: '2027-01-14', answers: 300}, next: {seen: 7, of: 20}})
     for (const part of ['of 312 answers', 'Overall71%', 'Week of 4 Jan59% · 40/68', 'By one step78By more13Most often it said hard and it was perfect', 'Kitzsteinhorn12 daysharder',
-        'Stuhleck5 daysa little softer', 'Hochkar1 dayhardly any yet', 'Different days17', '14 January 2027', 'Test of the next version7 of 20 answers']) expect(text).toContain(part)
+        'Stuhleck5 daysa little softer', 'Hochkar1 dayhardly at all', 'Different days17', '14 January 2027', 'Test of the next version7 of 20 answers']) expect(text).toContain(part)
     expect(text).not.toContain('So far it knows')
 })
 it('is in Hungarian too', () => {

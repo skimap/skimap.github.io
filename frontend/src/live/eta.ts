@@ -1,6 +1,6 @@
 import {route, snap, type LatLon, type Mode, type RouteGraph, type RouteResult} from '../route/graph'
 import {NO_FIX_S} from '../route/follow'
-import type {Meet} from './client'
+import type {Meet, WayKind} from './client'
 
 export const ARRIVED_M = 50, FIX_MAX_AGE_MS = 60_000, SNAP_MAX_M = 300, ETA_MAX_S = 86_400
 
@@ -27,7 +27,9 @@ export function planner(g: RouteGraph): Planner {
 }
 
 export interface EtaInput {
-  meet: Pick<Meet, 'lat' | 'lon' | 'mode' | 'noLifts'>
+  meet: Pick<Meet, 'lat' | 'lon' | 'mode' | 'noLifts' | 'split'>
+  /** The way this person took, where the group splits up. */
+  way?: WayKind | null
   /** t in ms, same clock as `now` */
   fix: {at: LatLon; t: number} | null
   now: number
@@ -43,14 +45,15 @@ export function computeEta(i: EtaInput): number | null {
   return s === null || s > ETA_MAX_S ? null : s
 }
 
-function estimate({meet, fix, now, planner, following}: EtaInput): number | null {
+function estimate({meet, way, fix, now, planner, following}: EtaInput): number | null {
   if (!fix || now - fix.t > FIX_MAX_AGE_MS) return null
   const to: LatLon = [meet.lat, meet.lon]
   if (metres(fix.at, to) <= ARRIVED_M) return 0
   if (following && now - following.at < NO_FIX_S * 1000 && metres(following.to, to) <= ARRIVED_M) {
     return Math.round(following.timeLeft)
   }
-  if (!planner) return null
+  // Where they are on the harder way is only known while it is followed; the quickest way from here would be another one.
+  if (!planner || (meet.split && way === 'hard')) return null
   const d = planner.snapDist(fix.at, meet.mode)
   if (d === null || d > SNAP_MAX_M) return null
   const r = planner.route(fix.at, to, meet.mode, {noLifts: meet.noLifts})

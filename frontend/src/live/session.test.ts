@@ -38,8 +38,9 @@ function setup(initial: Record<string, string> = {}) {
     }
     t = end
   }
+  const setTime = (ms: number) => { t = ms }
   const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
-  return {deps, post, leave, setMeet, clearMeet, store, timers, advance, flush, session: new LiveSession(deps)}
+  return {deps, setTime, post, leave, setMeet, clearMeet, store, timers, advance, flush, session: new LiveSession(deps)}
 }
 
 describe('LiveSession', () => {
@@ -322,7 +323,7 @@ describe('LiveSession', () => {
       s.session.setFix(47, 19, 5)
       expect(s.post.mock.calls[1][1]).toMatchObject({eta: 420})
       expect(src).toHaveBeenCalledTimes(1)
-      expect(src).toHaveBeenCalledWith(meet, {at: [47, 19], t: 0}, 0)
+      expect(src).toHaveBeenCalledWith(meet, {at: [47, 19], t: 0}, 0, null)
     })
     it('posts eta null without an eta source or without a fix', async () => {
       await withMeet()
@@ -434,6 +435,95 @@ describe('LiveSession', () => {
       expect(s.session.state).toMatchObject({meet: null, supportsMeet: false})
       release({members: [], meet}); await p
       expect(s.session.state.meet).toBeNull()
+    })
+  })
+
+  describe('a group that split up', () => {
+    const split: Meet = {...meet, split: {id: 'one', via: [[47.1, 12.6]]}}
+    const friend: Member = {...mem('b'), way: 'hard', due: 600, there: false}
+    const reply = (m: Meet | null = split): PostOk => ({members: [mem('a'), friend], meet: m, split: true})
+    const last = () => s.post.mock.calls[s.post.mock.calls.length - 1][1] as Record<string, unknown>
+    const begin = async () => { s.post.mockResolvedValue(reply()); s.session.start(G, 'A'); s.session.setFix(47, 12, 5); await s.flush(); await s.advance(15000); await s.flush() }
+
+    it('is offered only by a server that knows it', async () => {
+      s.session.start(G, 'A'); await s.flush()
+      expect(s.session.state.supportsSplit).toBe(false)
+      s.post.mockResolvedValueOnce(reply(null))
+      await s.advance(15000); await s.flush()
+      expect(s.session.state.supportsSplit).toBe(true)
+    })
+    it('sends the chosen way at once with the time planned for it, and the way alone after that', async () => {
+      await begin()
+      s.session.setWay('hard', 700); await s.flush()
+      expect(last()).toMatchObject({pick: {split: 'one', way: 'hard'}, eta: 700})
+      expect(s.session.state.way).toBe('hard')
+      await s.advance(15000)
+      expect(last()).toMatchObject({pick: {split: 'one', way: 'hard'}, eta: null})
+    })
+    it('keeps the planned time until it has gone out, less what has passed', async () => {
+      await begin()
+      s.post.mockResolvedValueOnce('offline')
+      s.session.setWay('easy', 700); await s.flush()
+      await s.advance(15000)
+      expect(last()).toMatchObject({eta: 685})
+    })
+    it('forgets the way with its split', async () => {
+      await begin()
+      s.session.setWay('hard', 700); await s.flush()
+      s.post.mockResolvedValue(reply({...split, split: {id: 'two', via: [[47.1, 12.6]]}}))
+      await s.advance(15000); await s.flush()
+      expect(s.session.state.way).toBeNull()
+      await s.advance(15000)
+      expect(last().pick).toBeUndefined()
+    })
+    it('sends no old position when the phone is taken out, and the first new one as soon as the server takes it', async () => {
+      await begin()
+      s.session.setWay('hard', 700); await s.flush()
+      s.session.setVisible(false); await s.advance(600_000)
+      s.session.setVisible(true); await s.flush()
+      expect(last()).toMatchObject({lat: null, eta: null, pick: {way: 'hard'}})
+      const n = s.post.mock.calls.length
+      await s.advance(1000); s.session.setFix(47.2, 12.7, 5)
+      await s.advance(4000); expect(s.post).toHaveBeenCalledTimes(n)
+      await s.advance(300); expect(s.post).toHaveBeenCalledTimes(n + 1)
+      expect(last()).toMatchObject({lat: 47.2})
+    })
+
+    const reopened = (after: number) => {
+      const again = setup(Object.fromEntries(s.store))
+      again.setTime(after)
+      again.post.mockResolvedValue('offline')
+      const session = new LiveSession(again.deps)
+      return {...again, session}
+    }
+    it('is there again without a network after the page was closed, with the news as old as they are and no positions', async () => {
+      await begin()
+      s.session.setWay('hard', 700); await s.flush()
+      const r = reopened(15000 + 20 * 60_000)
+      expect(r.session.resume()).toBeNull()
+      await r.flush()
+      expect(r.session.state).toMatchObject({status: 'offline', group: G, way: 'hard', meet: {split: {id: 'one'}, age: 1200}})
+      expect(r.session.state.members[1]).toMatchObject({id: 'b', way: 'hard', due: -600, age: 1200, lat: null})
+    })
+    it('does not make old news new when it is saved again', async () => {
+      await begin()
+      s.post.mockResolvedValue('offline')
+      await s.advance(60_000)
+      s.session.setWay('hard', 700); await s.flush()
+      expect(JSON.parse(s.store.get('skimap-live')!)).toMatchObject({at: 75_000, split: {at: 15_000}})
+    })
+    it('asks before it goes on after an hour, and without a chosen way after five minutes', async () => {
+      await begin()
+      expect(reopened(15000 + 6 * 60_000).session.resume()).toBe(G)
+      s.session.setWay('hard', 700); await s.flush()
+      expect(reopened(15000 + 61 * 60_000).session.resume()).toBe(G)
+    })
+    it('is gone when the meeting point is over, ended or the group is left', async () => {
+      await begin()
+      s.session.setWay('hard', 700); await s.flush()
+      expect(await s.session.clearMeet()).toBe('ok')
+      expect(s.session.state).toMatchObject({meet: null, way: null})
+      expect(JSON.parse(s.store.get('skimap-live')!).split).toBeUndefined()
     })
   })
 })

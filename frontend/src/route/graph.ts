@@ -334,7 +334,7 @@ export type RouteResult =
     | {ok: false; reason: 'start-off-network' | 'end-off-network' | 'no-route'; leg?: number}
 
 /** `step`: the step that begins at the stop (the number of steps when the way ends there); `at`: seconds from departure. */
-export interface PassedStop {step: number; at: number}
+export interface PassedStop {step: number; at: number; /** Metres along `step`, for a point in the middle of it that is no stop. */ along?: number}
 
 function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false, avoid?: ReadonlySet<number>): boolean {
     if (avoid?.has(ei)) return false

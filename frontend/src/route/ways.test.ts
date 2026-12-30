@@ -153,5 +153,7 @@ describe('points on the way', () => {
         expect(names({})).toEqual(['West', 'West'])
         const x = trip(g, ll(0, 3000), ll(0, 0), 'fastest', {...at, through: true}).result
         expect(x.ok && [x.steps.map(s => [s.name, Math.round(s.time)]), x.stops?.length]).toEqual([[['West', 660]], 1])
+        expect(x.ok && x.stops?.[0]).toMatchObject({step: 0, at: expect.closeTo(165, 3)})
+        expect(x.ok && x.stops?.[0].along).toBeCloseTo(1061, -1)
     })
 })

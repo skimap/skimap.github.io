@@ -106,7 +106,7 @@ export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
 /** How many of the route's stops lie behind: their place on the route is reached, to ARRIVE_M. */
 export function stopsPassed(r: RouteOk, f: Follow): number {
     const toEnd = r.steps[f.step] ? stepLength(r.steps[f.step]) - f.along : 0
-    return (r.stops ?? []).filter(s => s.step <= f.step || (f.lastFix !== null && s.step === f.step + 1 && toEnd <= ARRIVE_M)).length
+    return (r.stops ?? []).filter(s => s.along !== undefined ? s.step < f.step || (s.step === f.step && f.along >= s.along - ARRIVE_M) : s.step <= f.step || (f.lastFix !== null && s.step === f.step + 1 && toEnd <= ARRIVE_M)).length
 }
 
 function isWaiting(f: Follow, now: number): boolean {
@@ -147,6 +147,6 @@ export function barInfo(r: RouteOk, f: Follow, now: number, today = 1): BarInfo 
         timeLeft += time(r.steps[j])
     }
     if (f.arrived) distLeft = timeLeft = 0
-    const at = (r.stops ?? []).findIndex(s => s.step === i + 1), stop = at >= 0 && at >= stopsPassed(r, f) ? at : null
+    const at = (r.stops ?? []).findIndex(s => s.step === i + 1 && s.along === undefined), stop = at >= 0 && at >= stopsPassed(r, f) ? at : null
     return {step, next: r.steps[i + 1] ?? null, stop, distLeft, timeLeft, waiting: isWaiting(f, now), arrived: f.arrived}
 }

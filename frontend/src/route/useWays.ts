@@ -70,6 +70,9 @@ export function troubleOf(r: RouteResult, stops: number, free: () => boolean): T
     return {kind: 'stop', stop: Math.min(r.leg, stops - 1), off: r.reason === 'end-off-network'}
 }
 
+/** So much longer than before, in seconds, and the points of an agreed way are not worth going back for. */
+const ASTRAY_S = 300
+
 let ids = 0
 const NOTHING: Reported[] = []
 
@@ -98,13 +101,22 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         }
         // The reports are of today, so they say nothing about a way that leaves tomorrow. Where nothing else leads there, the way
         // goes over what is reported closed: the report may be wrong.
-        const plan = (at: Date) => {
+        const planned = (at: Date) => {
             opts = shut.length && at.toDateString() === now.toDateString() ? without : all
             const r = search(at)
             if (r.result.ok || opts === all) return r
             opts = all
             const anyway = search(at)
             return anyway.result.ok ? anyway : r
+        }
+        const was = latest.current?.result
+        const plan = (at: Date) => {
+            const r = planned(at)
+            if (!through || !following || !stops.length || !was?.ok || (r.result.ok && r.result.total <= was.total + ASTRAY_S)) return r
+            // They went another way, and the points of the agreed one lie behind or above them by now: straight on to the place.
+            opts = {...opts, stops: []}
+            const on = search(at)
+            return on.result.ok ? on : r
         }
         let leaves = departure(now, {leave: following ? null : leave, close, lifts: false})
         let r = plan(leaves.at)

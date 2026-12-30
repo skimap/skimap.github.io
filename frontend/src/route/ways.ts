@@ -87,6 +87,8 @@ export function groomed(g: RouteGraph): RouteGraph {
 const joined = (a: Step, b: Step): Step => ({...a, time: a.time + b.time, coords: [...a.coords, ...b.coords.slice(1)], est: a.est || b.est,
     grade: a.grade === null || b.grade === null ? a.grade ?? b.grade : Math.max(a.grade, b.grade)})
 
+const lengthOf = (s: Step) => s.coords.reduce((n, c, i) => i ? n + metres(s.coords[i - 1], c) : 0, 0)
+
 /** planned() through the stops, in their order. */
 export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops = [], through, ...opts}: TripOptions = {}): Planned {
     if (!stops.length) return planned(g, from, to, mode, opts)
@@ -109,7 +111,10 @@ export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops
         }
         r.steps.forEach((s, i) => {
             const before = steps[steps.length - 1]
-            if (through && i === 0 && before?.kind === 'ski' && s.kind === 'ski' && s.run === before.run) steps[steps.length - 1] = joined(before, s)
+            if (through && i === 0 && before?.kind === 'ski' && s.kind === 'ski' && s.run === before.run) {
+                for (const p of passed) if (p.step === steps.length) Object.assign(p, {step: steps.length - 1, along: lengthOf(before)})
+                steps[steps.length - 1] = joined(before, s)
+            }
             else steps.push({...s, startOffset: s.startOffset + time})
         })
         for (const [e, t] of p.used) used.set(e, (used.get(e) ?? 0) + t)

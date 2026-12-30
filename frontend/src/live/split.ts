@@ -1,11 +1,11 @@
 // "Split up and meet again": the bottoms of lifts that an easier and a harder way lead to, for a group at one place, and
 // what one phone plans once such a place is agreed (docs/superpowers/specs/2026-12-30-split-and-rejoin-design.md).
 import type {RouteOk} from '../route/follow'
+import type {WayKind} from './client'
 import {edgesNear, GRADE_LIMIT, Heap, LIFT, SKI, snap, WALK, type LatLon, type Planned, type RouteGraph} from '../route/graph'
 import {groomed, trip, walked} from '../route/ways'
 
 export type Limit = 'blue' | 'red'
-export type WayKind = 'easy' | 'hard'
 /** One more ride for the harder way: its lift, the points that lead over it, and the way. */
 export interface Lap {lift: string; via: LatLon[]; hard: RouteOk}
 export interface SplitPlace {at: LatLon; lift: string; limit: Limit; easy: RouteOk; hard: RouteOk; /** Points on the harder way (at most 3). */ via: LatLon[]; lap: Lap | null}
@@ -203,6 +203,7 @@ function oneMore(f: Finder, node: number, at: LatLon, easy: number[], easyS: num
   const tries: {gap: number; lift: number; own: number[]}[] = []
   g.edges.forEach((l, i) => {
     if (l.kind !== LIFT || l.down || l.name === null || f.o.closed?.has(i) || down.cost[l.from] === Infinity) return
+    if (metres(g.nodes[l.from], g.nodes[node]) <= SAME_PLACE_M) return // the ride would begin where they meet
     const first = pathOf(g, down, l.from), before = f.time(first, FAST) + l.time
     if (before > easyS || f.foot(first) > WALK_S) return
     for (const home of homes) {
@@ -222,12 +223,22 @@ function oneMore(f: Finder, node: number, at: LatLon, easy: number[], easyS: num
   return null
 }
 
+/** The points of the harder way that still lie ahead: whoever is below one of them does not ride a lift back up to it. */
+export function viaAhead(own: RouteGraph, from: LatLon, to: LatLon, via: LatLon[], closed?: ReadonlySet<number>): LatLon[] {
+  const down = (p: LatLon) => { const {result: r} = trip(own, from, p, 'fastest', {avoid: closed}); return r.ok && r.lifts === 0 }
+  const k = via.findIndex(down)
+  // From somewhere else a lift is needed either way: then the whole of it.
+  return k >= 0 ? via.slice(k) : down(to) ? [] : via
+}
+
+export interface OwnWays extends Record<WayKind, RouteOk | null> {via: LatLon[]}
+
 /** What one phone plans for an agreed place, from where it is and at its owner's speed (`g`). */
-export function planSplit(g: RouteGraph, from: LatLon, to: LatLon, limit: Limit, via: LatLon[], closed?: ReadonlySet<number>): Record<WayKind, RouteOk | null> {
-  const own = groomed(g)
+export function planSplit(g: RouteGraph, from: LatLon, to: LatLon, limit: Limit, via: LatLon[], closed?: ReadonlySet<number>): OwnWays {
+  const own = groomed(g), ahead = viaAhead(own, from, to, via, closed)
   const plan = (kind: WayKind) => {
-    const {result} = trip(own, from, to, kind === 'easy' ? limit : 'fastest', {avoid: closed, through: true, stops: kind === 'easy' ? [] : via})
+    const {result} = trip(own, from, to, kind === 'easy' ? limit : 'fastest', {avoid: closed, through: true, stops: kind === 'easy' ? [] : ahead})
     return result.ok ? result : null
   }
-  return {easy: plan('easy'), hard: plan('hard')}
+  return {easy: plan('easy'), hard: plan('hard'), via: ahead}
 }

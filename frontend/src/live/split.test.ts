@@ -52,6 +52,12 @@ describe('planSplit', () => {
     const w = planSplit(g, top, p.at, 'red', p.via)
     expect([names(w.easy!), names(w.hard!), min(w.easy!), min(w.hard!)]).toEqual([['Mid'], ['East'], 10, 13])
   })
+  it('leaves out the points that lie behind, with no lift back up to them', () => {
+    const w = planSplit(g, ll(0, 1000), p.at, 'red', p.via)
+    expect([w.via, names(w.hard!)]).toEqual([[], ['Mid']])
+    expect(planSplit(g, top, p.at, 'red', p.via).via).toEqual(p.via)
+  })
+  it('leads there with a lift from the valley', () => { expect(planSplit(g, valley, p.at, 'red', p.via).via).toEqual(p.via) })
   it('says which way there is none for', () => {
     const w = planSplit(g, top, p.at, 'red', p.via, new Set([4, 5]))
     expect([w.easy !== null, w.hard]).toEqual([true, null])

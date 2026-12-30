@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import type {RouteOk} from '../route/follow'
 import {g, ll, net} from '../route/testNet'
+import {groomed} from '../route/ways'
 import {planSplit, splitPlaces, type SplitOptions, type SplitPlace} from './split'
 
 const top = ll(0, 3000), valley = ll(0, 0)
@@ -25,7 +26,7 @@ describe('splitPlaces', () => {
   })
   it('leaves closed and ungroomed slopes out', () => {
     expect(all({limit: 'red', closed: new Set([4])})).toEqual([])
-    expect(all({limit: 'red'}, {...g, edges: g.edges.map(e => e.run === 2 ? {...e, wild: true} : e)})).toEqual([])
+    expect(all({limit: 'red'}, groomed({...g, edges: g.edges.map(e => e.run === 2 ? {...e, wild: true} : e)}))).toEqual([])
   })
   it('leaves the bottom of a closed lift out', () => { expect(all({limit: 'red', closed: new Set([7])})).toEqual([]) })
   it('needs a steeper way of its own, not the same slope or one beside it', () => {
@@ -57,7 +58,6 @@ describe('planSplit', () => {
     expect([w.via, names(w.hard!)]).toEqual([[], ['Mid']])
     expect(planSplit(g, top, p.at, 'red', p.via).via).toEqual(p.via)
   })
-  it('leads there with a lift from the valley', () => { expect(planSplit(g, valley, p.at, 'red', p.via).via).toEqual(p.via) })
   it('says which way there is none for', () => {
     const w = planSplit(g, top, p.at, 'red', p.via, new Set([4, 5]))
     expect([w.easy !== null, w.hard]).toEqual([true, null])

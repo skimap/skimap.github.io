@@ -3,7 +3,7 @@
 import type {RouteOk} from '../route/follow'
 import type {WayKind} from './client'
 import {edgesNear, GRADE_LIMIT, Heap, LIFT, SKI, snap, WALK, type LatLon, type Planned, type RouteGraph} from '../route/graph'
-import {groomed, trip, walked} from '../route/ways'
+import {trip, walked} from '../route/ways'
 
 export type Limit = 'blue' | 'red'
 /** One more ride for the harder way: its lift, the points that lead over it, and the way. */
@@ -153,10 +153,10 @@ function startsOf(g: RouteGraph, from: LatLon, closed?: ReadonlySet<number>): [n
   return !s ? [] : 'node' in s ? [[s.node, s.dist * ON_FOOT, -1]] : [[g.edges[s.edge].to, g.edges[s.edge].time * (1 - s.frac), -1]]
 }
 
-/** The places for a group at `from`, the one where nobody waits long first. Every turn is some work: it gives a place, or
+/** The places for a group at `from`, the one where nobody waits long first. `g`: without the ungroomed routes (ways.ts, groomed). Every turn is some work: it gives a place, or
  *  null where the planner's own ways turned out not to be of the two kinds. */
-export function* splitPlaces(all: RouteGraph, from: LatLon, o: SplitOptions): Generator<SplitPlace | null, void> {
-  const g = groomed(all), f = new Finder(g, from, o), closed = o.closed
+export function* splitPlaces(g: RouteGraph, from: LatLon, o: SplitOptions): Generator<SplitPlace | null, void> {
+  const f = new Finder(g, from, o), closed = o.closed
   const seeds = startsOf(g, from, closed)
   if (!seeds.length) return
   const easy = tree(g, seeds, f.cost(null)), hards = PULLS.map(p => tree(g, seeds, f.cost(p)))
@@ -224,20 +224,21 @@ function oneMore(f: Finder, node: number, at: LatLon, easy: number[], easyS: num
 }
 
 /** The points of the harder way that still lie ahead: whoever is below one of them does not ride a lift back up to it. */
-export function viaAhead(own: RouteGraph, from: LatLon, to: LatLon, via: LatLon[], closed?: ReadonlySet<number>): LatLon[] {
-  const down = (p: LatLon) => { const {result: r} = trip(own, from, p, 'fastest', {avoid: closed}); return r.ok && r.lifts === 0 }
-  const k = via.findIndex(down)
-  // From somewhere else a lift is needed either way: then the whole of it.
-  return k >= 0 ? via.slice(k) : down(to) ? [] : via
+export function viaAhead(g: RouteGraph, from: LatLon, to: LatLon, via: LatLon[], closed?: ReadonlySet<number>): LatLon[] {
+  const lifts = (p: LatLon) => { const {result: r} = trip(g, from, p, 'fastest', {avoid: closed}); return r.ok ? r.lifts : null }
+  const up = via.map(lifts), k = up.indexOf(0)
+  if (k >= 0) return via.slice(k)
+  // From somewhere else a lift is needed either way: then the whole of it. A point that nothing leads to any more is closed.
+  return up.includes(null) || lifts(to) !== 0 ? via : []
 }
 
 export interface OwnWays extends Record<WayKind, RouteOk | null> {via: LatLon[]}
 
-/** What one phone plans for an agreed place, from where it is and at its owner's speed (`g`). */
+/** What one phone plans for an agreed place, from where it is and at its owner's speed (`g`, without the ungroomed routes). */
 export function planSplit(g: RouteGraph, from: LatLon, to: LatLon, limit: Limit, via: LatLon[], closed?: ReadonlySet<number>): OwnWays {
-  const own = groomed(g), ahead = viaAhead(own, from, to, via, closed)
+  const ahead = viaAhead(g, from, to, via, closed)
   const plan = (kind: WayKind) => {
-    const {result} = trip(own, from, to, kind === 'easy' ? limit : 'fastest', {avoid: closed, through: true, stops: kind === 'easy' ? [] : ahead})
+    const {result} = trip(g, from, to, kind === 'easy' ? limit : 'fastest', {avoid: closed, through: true, stops: kind === 'easy' ? [] : ahead})
     return result.ok ? result : null
   }
   return {easy: plan('easy'), hard: plan('hard'), via: ahead}

@@ -30,7 +30,7 @@ export function stripPieces(steps: Step[]): {kind: Step['kind']; color: string; 
 
 /** The way in one line: slopes in their colours, lifts striped and walks dotted, each as long as it takes. It has a white edge
  *  as the line on the map has, so that black slopes show on a dark screen. */
-function Strip({steps}: {steps: Step[]}) {
+export function Strip({steps}: {steps: Step[]}) {
     return (
         <span aria-hidden="true" className="flex gap-px p-[2px] rounded-full bg-on-accent overflow-hidden">
             {stripPieces(steps).map((p, i) => (

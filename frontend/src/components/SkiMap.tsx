@@ -4,6 +4,13 @@ import SkiAreaSelector from './SkiAreaSelector'
 import ContactSheet from './ContactSheet'
 import HutSheet from './HutSheet'
 import LiftSheet from './LiftSheet'
+import HomeButton from './HomeButton'
+import HomeRow from './HomeRow'
+import HomeSheet from './HomeSheet'
+import {useHomeMarker, useHomeWay} from './useHomeMarker'
+import {setHome, useHome, type Home} from '../home/store'
+import {nearHome, useLeave} from '../home/useLeave'
+import {lowestWithout} from '../route/home'
 import InfoSheet from './InfoSheet'
 import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
@@ -114,12 +121,12 @@ import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, lowEdge} from '../map/segments'
-import type {LatLon, Mode} from '../route/graph'
+import {NODE_SNAP_M, type LatLon, type Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, putAway, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {subscribeOffer, updatedNotice, updateOffered, UpdateResult} from '../offline/update'
 import {updateAppAndMap} from '../map/newBuild'
 import {holdPage} from '../offline/openWork'
-import {positionFeed} from '../map/position'
+import {locate as locateMe, positionFeed} from '../map/position'
 import type {Fix} from '../route/follow'
 
 interface SkiMapProps {
@@ -439,7 +446,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [sheets, together]);
 
     // The next tap on the map is the meeting point; any window that opens ends the wait.
-    const [meetPicking, setMeetPicking] = useState(false);
+    const [mapPick, setMapPick] = useState<'meet' | 'home' | null>(null);
+    const meetPicking = mapPick !== null;
     const mark = useRef<HTMLDivElement>(null);
     // The page of a ski area: offered after a pick in the search or once the map is zoomed into it, or opened by its address.
     const {resort, offered: resortOffered, pick: pickResort, openSlug: openResort, flyToRun, close: closeResortChip} = useResort({
@@ -507,17 +515,24 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setMeetDraft({at, label, mode, noLifts});
         show('meetSet');
     }, [show]);
-    const stopMeetPicking = useCallback(() => setMeetPicking(false), []);
+    const stopMeetPicking = useCallback(() => setMapPick(null), []);
     useBackClose(meetPicking, stopMeetPicking);
-    useEffect(() => { if (sheets.top !== null && sheets.top !== 'route') setMeetPicking(false); }, [sheets.top]);
-    const meetOnMap = useCallback(() => { hide('group'); setMeetPicking(true); }, [hide]);
+    useEffect(() => { if (sheets.top !== null && sheets.top !== 'route') setMapPick(null); }, [sheets.top]);
+    const meetOnMap = useCallback(() => { hide('group'); setMapPick('meet'); }, [hide]);
+    // Where they are staying: from a card, the map or the sheet of the way home.
+    const stayAt = useCallback((at: LatLon, label: string | null) => {
+        setHome({at, label: cleanLabel(label) || null});
+        setSheets(s => (['home', 'pin', 'hut', 'lift', 'more'] as const).reduce<Sheets>(closeSheet, s));
+        showToast('home.saved');
+    }, [showToast]);
+    const leaveHome = useCallback(() => { setHome(null); hide('home'); showToast('home.removed'); }, [hide, showToast]);
     const onPick = useCallback((at: LatLon) => {
-        if (meetPicking) { setMeetPicking(false); openMeetSet(at, '', 'fastest', false); return; }
+        if (mapPick) { setMapPick(null); if (mapPick === 'home') stayAt(at, null); else openMeetSet(at, '', 'fastest', false); return; }
         const which = picking ?? wants;
         if (which) setPicked({which, at});
         // A tap beside every slope closes nothing: the route window ends that wait itself.
         if (which !== 'avoid') setPicking(null);
-    }, [picking, wants, meetPicking, openMeetSet]);
+    }, [picking, wants, mapPick, openMeetSet, stayAt]);
     const dropPin = useCallback((at: LatLon) => {
         setPin({at, label: null, time: null, mine: true});
         tapped('pin', at);
@@ -590,7 +605,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [map, sunPanelShown, panelHeight, wide, viewportWidth, chrome.bottomBar, chrome.leftWidth, chrome.rightWidth, barShown, barHeight]);
     // "Route me there": plan to the meeting point; Go starts by itself once that plan is ready, unless a follow is
     // already running (it is then re-planned in place, and never started or stopped here).
-    const pace = usePace(daySession.token, sheets.route || following || !!live.meet, following);
+    const staying = useHome();
+    const pace = usePace(daySession.token, sheets.route || following || !!live.meet || staying !== null, following);
     const progress = useRef<{timeLeft: number; at: number} | null>(null);
     useEffect(() => { if (!following) progress.current = null; }, [following]);
     // "Where shall we meet?": the answer is a place to set, with everybody and the place on the map above the card.
@@ -611,15 +627,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.
     const [pendingGo, setPendingGo] = useState<PendingGo | null>(null);
     const [report, setReport] = useState<SheetReport | null>(null);
-    const routeToMeet = useCallback((meet: Meet) => {
-        const start = meetRouteStart(meet, String(Date.now()));
+    const routeAndGo = useCallback((start: RouteStart, to: LatLon) => {
         setRouteStart(start);
         setPlanned(null);
         setReport(null);
         show('route');
-        setPendingGo(following ? null : {to: [meet.lat, meet.lon], key: start.key});
+        setPendingGo(following ? null : {to, key: start.key});
+    }, [following, show]);
+    const routeToMeet = useCallback((meet: Meet) => {
+        routeAndGo(meetRouteStart(meet, String(Date.now())), [meet.lat, meet.lon]);
         dismissBanner();
-    }, [following, show, dismissBanner]);
+    }, [routeAndGo, dismissBanner]);
+
     useEffect(() => {
         if (!pendingGo || !report) return;
         const d = decideAutoGo(pendingGo, report);
@@ -687,7 +706,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             return;
         }
         if (id === 'tour') { setSheets(putAway); setTour('menu'); return; }
-        const sheet: Record<Exclude<MoreRowId, 'language' | 'update' | 'tour'>, SheetId> = {offline: 'offline', link: 'link', contact: 'contact', about: 'info'};
+        const sheet: Record<Exclude<MoreRowId, 'language' | 'update' | 'tour'>, SheetId> = {home: 'home', offline: 'offline', link: 'link', contact: 'contact', about: 'info'};
         if (id !== 'language') show(sheet[id]);
     }, [show, hide, showToast, takeUpdate]);
     // The top-chrome buttons use the same sheets as the old More rows until the new windows take over.
@@ -790,6 +809,41 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         offline,
         unsaved: offlineAt === 'unsaved',
     });
+    // When to leave for home: the button under the location button, its sheet, and a line on the cards of places.
+    const homeOpen = isOpen(sheets, 'home');
+    const placeAt = sheets.top === 'lift' && lift ? lift.at : tapAt;
+    const leave = useLeave({manifest, pace, status: reports, place: placeAt, open: homeOpen});
+    const {home, me} = leave;
+    const [homeInView, setHomeInView] = useState(false);
+    useEffect(() => {
+        if (!map || !home) return;
+        const look = () => { const c = map.getCenter(); setHomeInView(nearHome(home, [c.lat, c.lng])); };
+        look();
+        map.on('moveend', look);
+        return () => { map.off('moveend', look); };
+    }, [map, home]);
+    const mine4home = useMemo(() => me && nearHome(home, me) ? leave.answer(me, true) : null, [leave.answer, me, home]); // eslint-disable-line react-hooks/exhaustive-deps
+    const homeButton = hasRoutes(manifest) && home && (me ? nearHome(home, me) : homeInView)
+        ? <HomeButton answer={mine4home} onClick={() => { show('home'); if (!me) void leave.ask(); }}/> : undefined;
+    const stranded = mine4home?.kind === 'noway' || (mine4home?.kind === 'way' && mine4home.state === 'late');
+    const low = useMemo(() => homeOpen && stranded && leave.graph && me ? lowestWithout(leave.graph, me) : undefined, [homeOpen, stranded, leave.graph, me]);
+    useHomeMarker(map, home?.at ?? null, useCallback(() => show('home'), [show]));
+    const [homeWay, setHomeWay] = useState(false);
+    useHomeWay(map, homeOpen && homeWay && !sheets.route && mine4home?.kind === 'way' ? mine4home.way : null, (w, h) => fitPadding(w, h, wide));
+    const startHome = () => {
+        if (mine4home?.kind !== 'way' || !home) return;
+        const {way} = mine4home, to = way.walk > NODE_SNAP_M ? way.ends : home.at;
+        hide('home');
+        routeAndGo({key: `home:${Date.now()}`, initial: {to, sunny: false, keep: way.keys}}, to);
+    };
+    const startDown = () => {
+        if (!low) return;
+        hide('home');
+        routeAndGo({key: `down:${Date.now()}`, initial: {to: low.at, noLifts: true, sunny: false}}, low.at);
+    };
+    /** The line on the card of a place. `label`: it can be a home, and that is what it is called. */
+    const homeRow = (label?: Home['label']) => hasRoutes(manifest) && placeAt && (home || label !== undefined)
+        ? <HomeRow answer={nearHome(home, placeAt) ? leave.answer(placeAt) : null} onHere={label !== undefined ? () => stayAt(placeAt, label) : undefined} onRemove={leaveHome}/> : undefined;
     const openAccount = useCallback(() => {
         setAccountTab('profile');
         setDocked(false);
@@ -843,7 +897,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     the search field and the map controls (a row, centred on the field) share the first line, the
                     status line goes under the field. */}
                 <div ref={underSearch} className="flex items-start justify-between gap-2 sm:contents">
-                    <div ref={statusBox} className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned}) ? 'sm:mt-[52px]' : ''}`}>
+                    <div ref={statusBox} className={`contents sm:block sm:col-start-1 sm:col-span-2 sm:row-start-2 sm:min-w-0 ${statusBelowCompass(chrome, {viewportWidth, wide, turned: mapTurned || !!homeButton}) ? mapTurned && homeButton ? 'sm:mt-[104px]' : 'sm:mt-[52px]' : ''}`}>
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})} onClose={closeToast}/>}
                         {status?.kind === 'meet' && live.meet && banner &&
@@ -858,12 +912,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
                     </StatusLine>
                     </div>
-                    {!wide && <div className="ml-auto"><MapControls locate={locate} compass={compass}/></div>}
+                    {!wide && <div className="ml-auto shrink-0 w-11 flex flex-col items-end gap-3"><MapControls locate={locate} compass={compass}/>{homeButton}</div>}
                 </div>
             </div>
 
             {wide && <Toolbar onDay={dayEnabled() ? openDay : undefined} onGroup={live.enabled ? toggleGroup : undefined} groupRef={groupButton} onAccount={dayEnabled() ? openAccount : undefined}
-                              onMore={openMore} locate={locate} compass={compass} signedIn={daySession.signedIn} initial={null}
+                              onMore={openMore} locate={locate} compass={compass} home={homeButton} signedIn={daySession.signedIn} initial={null}
                               sharing={live.sharing ? {count: live.count} : null} offset={chrome.toolbarOffset} compact={chrome.toolbarCompact} searchHidden={chrome.searchHidden}/>}
             <BottomBar visible={chrome.bottomBar && !meetPicking} onRoute={hasRoutes(manifest) ? openRoute : undefined} onDay={dayEnabled() ? openDay : undefined}
                        onGroup={live.enabled ? openGroup : undefined} onMore={openMore} sharingCount={live.sharing ? live.count : null}/>
@@ -871,7 +925,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {meetPicking && <MapCross markRef={mark} inset={{bottom: 120}}/>}
             {meetPicking && (
                 <div role="status" data-testid="meet-pick" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:w-[380px] rounded-sheet glass text-ink p-2 shadow-control mb-[env(safe-area-inset-bottom)]">
-                    <p className="m-0 px-2 pt-1 pb-2 text-body font-semibold">{t('meet.tapMap')}</p>
+                    <p className="m-0 px-2 pt-1 pb-2 text-body font-semibold">{t(mapPick === 'home' ? 'home.tapMap' : 'meet.tapMap')}</p>
                     <div className="flex items-stretch gap-2">
                         <Button variant="secondary" small className="flex-1 flex items-center justify-center gap-2" onClick={() => { const at = placeUnder(map, mark.current); if (at) onPick(at); }}><CrossIcon size={18}/>{t('route.mapCentre')}</Button>
                         <Button variant="plain" small className="shrink-0" onClick={stopMeetPicking}>{t('route.cancel')}</Button>
@@ -929,7 +983,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   onUndock={() => setDocked(false)} onClose={() => { setDocked(false); hide('account'); }}/>}
             </>}
             <OfflineSheet map={map} manifest={manifest} open={isOpen(sheets, 'offline')} onClose={closeOffline}/>
-            {pin && <PinCard open={isOpen(sheets, 'pin')} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
+            {pin && <PinCard open={isOpen(sheets, 'pin')} home={homeRow(pin.label)} editable={pin.mine} label={pin.label} time={pin.time} onClose={() => hide('pin')}
                              onLabel={v => setPin(p => p && {...p, label: v})} onTime={v => setPin(p => p && {...p, time: v || null})}
                              onRouteHere={routeFromMe} place={placeOn('pin', {name: pin.label?.trim() || null})} onBox={setCardBox}
                              onMeetHere={live.canMeet ? () => openMeetSet(pin.at, cleanLabel(pin.label), 'fastest', false) : undefined}
@@ -960,18 +1014,23 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                          weather={{sun: manifest.sun ? tileUrl(manifest, 'sun') : undefined, areas: manifest.areas ? tileUrl(manifest, 'areas') : undefined}} onOwnWeather={explainOwnWeather}
                          onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
+            {hasRoutes(manifest) && <HomeSheet open={homeOpen} onClose={() => hide('home')} home={home} ownSpeed={pace !== null} low={low} onWay={setHomeWay}
+                                              answer={!me ? 'where' : !nearHome(home, me) ? 'far' : leave.failed ? 'failed' : mine4home} board={leave.board} onBoard={leave.setBoard}
+                                              onStart={startHome} onDown={startDown} onAsk={() => void leave.ask().then(ok => { if (!ok) showToast('locate.unavailable'); })}
+                                              onMark={() => { setSheets(putAway); setMapPick('home'); }} onRemove={leaveHome} onOpenAgain={r => leave.own.mark(r.lines, true)}
+                                              onHere={() => void locateMe().then(at => stayAt(at, null), () => showToast('locate.unavailable'))}/>}
             <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
             {shownDay && <ShownDaySheet day={shownDay} numbers={dayNumbers} stops={stops} open={isOpen(sheets, 'shownDay')} onClose={() => hide('shownDay')} onShare={() => void dayPicture.share()} busy={dayPicture.busy}/>}
-            <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} place={placeOn('descent', {kind: 'slope'})} onBox={setCardBox}/>
-            <HutSheet hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}
+            <DescentSheet home={homeRow()} statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} place={placeOn('descent', {kind: 'slope'})} onBox={setCardBox}/>
+            <HutSheet home={homeRow(hut?.name ?? null)} hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}
                       onRouteHere={hasRoutes(manifest) && hut ? () => routeTo(hut.at) : undefined} place={placeOn('hut', {name: hut?.name ?? (hut && t(HUT_LABEL[hut.kind]))})}
                       onMeetHere={live.canMeet && hut ? () => openMeetSet(hut.at, cleanLabel(hut.name ?? t(HUT_LABEL[hut.kind])), 'fastest', false) : undefined}/>
-            <LiftSheet lift={isOpen(sheets, 'lift') ? lift : null} onClose={() => hide('lift')} onBox={setCardBox}
+            <LiftSheet home={homeRow(lift?.name ?? null)} lift={isOpen(sheets, 'lift') ? lift : null} onClose={() => hide('lift')} onBox={setCardBox}
                        status={LIVE_URL ? {...liftReports, now: reports.now, own: reports.own, faint: faintLines} : undefined}
                        onRouteHere={hasRoutes(manifest) && lift ? () => routeTo(lift.at, lift) : undefined} place={placeOn('lift', {kind: 'lift', name: lift?.name, lift: lift ?? undefined})}/>
-            <EstimateSheet status={reports} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
-            {manifest.segstats && <SegmentSheet status={reports} lines={segmentLines} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
+            <EstimateSheet home={homeRow()} status={reports} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
+            {manifest.segstats && <SegmentSheet home={homeRow()} status={reports} lines={segmentLines} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
             {tourShown && <Tour intro={tour === 'first'} parts={{routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled()}} wide={wide} onEnd={endTour}
                                 onSignIn={dayEnabled() && !daySession.signedIn ? () => { endTour(); openAccount(); } : undefined}/>}
         </div>

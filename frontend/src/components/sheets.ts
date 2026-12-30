@@ -34,6 +34,7 @@ export type SheetId =
   | 'embed'
   | 'areas'
   | 'shownDay'
+  | 'home'
 
 export interface Sheets {
   top: SheetId | null

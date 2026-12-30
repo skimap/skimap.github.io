@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import {useEffect, useState} from 'react'
 import {trackOf} from '../day/reportState'
 import {useLang} from '../i18n'
@@ -11,6 +12,8 @@ import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 
 interface DescentSheetProps {
+    /** When to leave from there for home. */
+    home?: ReactNode;
     /** URL of descents.json */
     statsUrl: string;
     id: number | null;
@@ -43,7 +46,7 @@ export function DescentBody({stats, onReport}: { stats: DescentStats; onReport?:
 }
 
 /** Numbers for one tapped descent. Project 2's segment sheet replaces it. */
-export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHere, place, onBox}: DescentSheetProps) {
+export default function DescentSheet({home, statsUrl, id, onClose, onReport, onRouteHere, place, onBox}: DescentSheetProps) {
     const {lang, t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     useBackClose(id !== null, onClose);
@@ -67,6 +70,7 @@ export default function DescentSheet({statsUrl, id, onClose, onReport, onRouteHe
             <div className="flex flex-col gap-3" data-testid="descent-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
+                {home}
                 {state.status === 'ready' && <DescentBody stats={state.stats} onReport={onReport}/>}
             </div>
         </BottomSheet>

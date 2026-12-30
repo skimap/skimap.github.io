@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import type {Lang} from '../i18n'
 import {STRINGS, StringKey, useLang} from '../i18n'
 import type {LatLon, Mode} from '../route/graph'
@@ -78,17 +79,20 @@ export function PinActions(p: Omit<PinBodyProps, 'label' | 'time' | 'onLabel' | 
 }
 
 interface PinCardProps extends Omit<PinBodyProps, 'lang'> {
+    /** When to leave from there for home. */
+    home?: ReactNode;
     open: boolean;
     onBox?: (box: SheetBox | null) => void;
 }
 
-export default function PinCard({open, onBox, ...body}: PinCardProps) {
+export default function PinCard({open, onBox, home, ...body}: PinCardProps) {
     const {t, lang} = useLang();
     useBackClose(open, body.onClose);
     return (
         <BottomSheet open={open} onBox={onBox} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
                      footer={<PinActions lang={lang} editable={body.editable} onRouteHere={body.onRouteHere} place={body.place} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
             <PinBody lang={lang} {...body}/>
+            {home && <div className="mt-2">{home}</div>}
         </BottomSheet>
     );
 }

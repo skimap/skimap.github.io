@@ -146,12 +146,14 @@ export function* otherWays(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, 
 
 /** How much more a stretch off the chosen way counts, on the way back to it. */
 const OFF_IT = 4
+/** ...and off a way that has to be kept to. */
+const NEVER_OFF_IT = 40
 
 /** From where the skier is now, on along the chosen way: it stays the chosen one, unless that has become much longer
- *  than `plain`. */
-export function backTo(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, chosen: ReadonlySet<number>, plain: Way): Way {
-    const w = asWay(trip(g, from, to, mode, {...opts, lessWalking: e => !chosen.has(e), weight: e => chosen.has(e) ? 1 : OFF_IT}))
-    return w && inTime(w, plain, walksLess(w, plain)) ? w : plain
+ *  than `plain`. `keep`: also then (the way home, where the quicker one goes over a lift that stops sooner). */
+export function backTo(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: TripOptions, chosen: ReadonlySet<number>, plain: Way, keep = false): Way {
+    const w = asWay(trip(g, from, to, mode, {...opts, lessWalking: e => !chosen.has(e), weight: e => chosen.has(e) ? 1 : keep ? NEVER_OFF_IT : OFF_IT}))
+    return w && (keep || inTime(w, plain, walksLess(w, plain))) ? w : plain
 }
 
 /** The lines of the closed edges, to draw them. */

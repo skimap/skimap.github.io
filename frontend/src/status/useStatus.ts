@@ -94,13 +94,18 @@ function useAreasAround(places: [number, number][], areasUrl: string | undefined
 const NO_AREAS: string[] = []
 const NOWHERE = new Map<string, string>()
 
+/** All that is reported around some places. */
+export function useReportsNear(places: [number, number][], areasUrl: string | undefined, status: Status | undefined): ResortStatus[] {
+    const areas = useAreasAround(places, areasUrl, status !== undefined) ?? NO_AREAS
+    const {all} = useReports(areas, areasUrl, status?.now ?? START), shown = status?.all
+    return useMemo(() => [...new Map([...all, ...shown ?? []].map(s => [s.ties.key, s])).values()], [all, shown])
+}
+
 /** What today's reports call closed around some places: line -> the time of the report. The map may never have been there:
  *  a route can come from a link. The same map as long as nothing changes. */
 export function useClosedAround(places: [number, number][], areasUrl: string | undefined, status: Status | undefined): ReadonlyMap<string, string> {
-    const areas = useAreasAround(places, areasUrl, status !== undefined) ?? NO_AREAS
-    const now = status?.now ?? START
-    const {all} = useReports(areas, areasUrl, now)
-    const next = useMemo(() => status ? closedAt([...all, ...status.all], now) : NOWHERE, [all, status?.all, now]) // eslint-disable-line react-hooks/exhaustive-deps
+    const all = useReportsNear(places, areasUrl, status), now = status?.now ?? START
+    const next = useMemo(() => status ? closedAt(all, now) : NOWHERE, [all, now, status === undefined]) // eslint-disable-line react-hooks/exhaustive-deps
     return useSame(next, JSON.stringify([...next].sort()))
 }
 const START = new Date(0)

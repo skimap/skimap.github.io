@@ -531,7 +531,7 @@ export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | n
 }
 
 /** What a new route starts with. `lift`: `to` is a place on this lift, and the way leads to its bottom station. */
-export interface RouteInitial {lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; avoided?: Avoided[]}
+export interface RouteInitial {/** The way to keep to (route/useWays.ts, Plan). */ keep?: readonly string[]; lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; avoided?: Avoided[]}
 /** A stop or a place to avoid from another card; a new object each time. `kind`: what was tapped, when the card knows. `lift`: a stop there is at its bottom station. */
 export interface AddPlace {what: 'stop' | 'avoid'; at: LatLon; kind?: AvoidKind; name?: string | null; lift?: AimedLift}
 /** The route as the rest of the app sees it. `stops`: what its stops are called. */
@@ -650,7 +650,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && hasSun && (sunny || to !== null), at: from.at});
     // Moving is no change of plan: the way that was chosen stays chosen.
     const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided, [...known ?? []], off]);
-    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, avoid, shut, leave: leaveAt, close, following, again, intent});
+    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, avoid, shut, leave: leaveAt, close, following, again, intent, keep: initial?.keep});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.

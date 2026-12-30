@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import {format, useLang} from '../i18n'
 import type {SheetBox} from '../map/keepInView'
 import type {Lift} from '../map/lifts'
@@ -12,8 +13,10 @@ import {useBackClose} from './useBackClose'
 export interface LiftStatus extends CardStatus { waiting: boolean; faint: readonly string[] }
 
 /** A tapped lift: whether it is open, and why the map draws it faint. */
-export default function LiftSheet({lift, onClose, onRouteHere, place, onBox, status}: {
+export default function LiftSheet({home, lift, onClose, onRouteHere, place, onBox, status}: {
     lift: Lift | null; onClose: () => void;
+    /** When to leave from there for home. */
+    home?: ReactNode;
     /** Absent on a map without routes. */
     onRouteHere?: () => void;
     /** While a route is planned. */
@@ -34,6 +37,7 @@ export default function LiftSheet({lift, onClose, onRouteHere, place, onBox, sta
                 {status?.faint.includes(lift.id.slice(0, ID_LENGTH)) && <p className="m-0 text-subhead text-ink-2">{t('lift.faint')}</p>}
                 {status && !known && !status.waiting && <p className="m-0 text-subhead text-ink-2">{t('lift.noReport')}</p>}
                 {hours && <p className="m-0 text-subhead text-ink-2 tabular-nums">{format(t('lift.today'), {hours})}</p>}
+                {home}
             </div>}
         </BottomSheet>
     );

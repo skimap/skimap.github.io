@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {sunRoute, type SunAnswer, type SunField} from '../sun/routeSun'
 import type {LatLon, Mode, RouteGraph, RouteResult} from './graph'
+import {edgeKey} from './home'
 import {departure, type Departure} from './plan'
 import {reportedIn, type Reported} from './reported'
 import type {RouteSunStatus} from './useRouteSun'
@@ -58,6 +59,8 @@ export interface Plan {
     again: number
     /** What the person asked for, as a text. A chosen way counts as long as this stays the same: not when they only moved. */
     intent: string
+    /** The way to begin with and to keep to (home.ts, edgeKey), instead of the quickest one. */
+    keep?: readonly string[]
 }
 
 /** What stops the way that was not found. `free`: planned without the avoided places, there is one. */
@@ -76,7 +79,8 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
     const [computed, setComputed] = useState<Ways | null>(null)
     const latest = useRef(computed)
     latest.current = computed
-    const chosen = useRef<{intent: string; edges: ReadonlySet<number>} | null>(null)
+    const chosen = useRef<{intent: string; edges: ReadonlySet<number>; keep?: boolean} | null>(null)
+    const asked = useRef(p.keep)
     const wasFollowing = useRef(false)
     const intent = useRef(p.intent)
     intent.current = p.intent
@@ -119,6 +123,11 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         const first = asWay(r), plain = asWay(r.plain)
         const today = shut.length > 0 && depart.toDateString() === now.toDateString(), only = today && first !== null && opts === all
         const out = today && first && !only ? reportedIn(graph, trip(graph, from, to, mode, all).used.keys(), shut) : []
+        if (asked.current) {
+            const keys = new Set(asked.current)
+            asked.current = undefined
+            chosen.current = {intent: intent.current, keep: true, edges: new Set(graph.edges.flatMap((_, i) => keys.has(edgeKey(graph, i)) ? [i] : []))}
+        }
         // Go, and its end, change where the way starts, not what was asked for.
         if (chosen.current && wasFollowing.current !== following) chosen.current.intent = intent.current
         wasFollowing.current = following
@@ -127,7 +136,7 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         const ways: Way[] = first ? [first] : []
         let at = 0
         if (first && mine) {
-            const w = backTo(graph, from, to, mode, opts, mine.edges, first)
+            const w = backTo(graph, from, to, mode, opts, mine.edges, first, mine.keep)
             if (following) ways[0] = w
             else if (wayKey(w) !== wayKey(first)) at = ways.push(w) - 1
         }

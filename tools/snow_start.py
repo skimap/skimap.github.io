@@ -98,7 +98,7 @@ def moments(weathers, seed=1):
 
 
 def learn(answers):
-    """The start model, and how often it gives the rules' word or the one beside it, on days it did not learn from."""
+    """The start model, and how often it gives the rules' word or the one beside it, on moments it did not learn from."""
     rng = random.Random(2)
     known = [n in KNOWN for n in NAMES]
     answers = [([v if k else 0.0 for v, k in zip(x, known)], *rest) for x, *rest in answers]

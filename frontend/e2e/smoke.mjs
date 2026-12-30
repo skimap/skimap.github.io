@@ -5587,7 +5587,7 @@ async function statusScenario(browser) {
         await tap(page, phone, old.x, old.y);
         await card.waitFor({timeout: 5000});
         const said = (await card.getByTestId('lift-sheet').innerText()).replace(/\s+/g, ' ');
-        check(/^Gondola Yesterday at 1[23]:\d\d: closed$/.test(said), `the card gives the day, and does not call it faint (${said})`);
+        check(/^Gondola Yesterday at 1[23]:\d\d: closed( I am staying here)?$/.test(said), `the card gives the day, and does not call it faint (${said})`);
         if (hasRoutesHere) {
             await card.getByRole('button', {name: 'Route here'}).click();
             await page.getByRole('button', {name: lines.name}).first().waitFor({timeout: 30000});

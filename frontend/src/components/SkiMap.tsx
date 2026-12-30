@@ -3,6 +3,7 @@ import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import ContactSheet from './ContactSheet'
 import HutSheet from './HutSheet'
+import LiftSheet from './LiftSheet'
 import InfoSheet from './InfoSheet'
 import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
@@ -59,7 +60,8 @@ import {useSun} from './useSun'
 import {cleanLabel, decideAutoGo, type PendingGo, type SheetReport, everyoneMin, meetRouteStart, clearedRouteStart} from '../live/meetLogic'
 import type {Meet} from '../live/client'
 import {LayerId} from '../legend'
-import {NAMES_STORAGE_KEY, NamesShown, storedNames} from '../map/names'
+import type {Lift} from '../map/lifts'
+import {drawsNames, NAMES_STORAGE_KEY, NamesShown, storedNames} from '../map/names'
 import {RECORDED_STORAGE_KEY, recordedValue, storedRecorded} from '../map/recorded'
 import {format, StringKey, useLang} from '../i18n'
 import {clearShared, parseShared, shareLink, shareText, sharedUrl, type SharedLink} from '../route/share'
@@ -101,7 +103,7 @@ import {cardHidden, useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
 import {CLOSED_STORAGE_KEY, closedValue, storedClosed} from '../map/closed'
 import {useSegmentLines} from '../status/useSegmentLines'
-import {useStatus} from '../status/useStatus'
+import {useReportsAround, useStatus} from '../status/useStatus'
 import {hiddenFile, type ReportKind, segmentTracks, trackFiles} from '../day/reportState'
 import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
@@ -230,12 +232,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setLayerState(l);
         if (l !== 'piste') setSheets(s => closeSheet(closeSheet(closeSheet(s, 'descent'), 'segment'), 'estimate'));
         if (l !== 'sun') setSheets(s => closeSheet(s, 'sun'));
+        if (!drawsNames(l)) setSheets(s => closeSheet(s, 'lift'));
         try { localStorage.setItem(LAYER_STORAGE_KEY, l); } catch { /* private mode */ }
     }, []);
     const activeLayer: LayerId = resolveLayer(layer, manifest);
     const [names, setNamesState] = useState<NamesShown>(loadNames);
     const setNames = useCallback((n: NamesShown) => {
         setNamesState(n);
+        if (!n.lifts) setSheets(s => closeSheet(s, 'lift'));
         try { localStorage.setItem(NAMES_STORAGE_KEY, JSON.stringify(n)); } catch { /* private mode */ }
     }, []);
     const [recordedOn, setRecordedOn] = useState(loadRecorded);
@@ -419,12 +423,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // A section hidden while its card is open: the card closes with it.
     useEffect(() => { if (cardHidden(segment, hiddenSegments)) selectSegment(null, null); }, [segment, hiddenSegments, selectSegment]);
     const selectEstimate = useCallback((e: Estimate | null, at: LatLon | null) => { setEstimate(e); tapped('estimate', at); if (e !== null) show('estimate'); else hide('estimate'); }, [show, hide, tapped]);
+    const [lift, setLift] = useState<Lift | null>(null);
+    const selectLift = useCallback((l: Lift | null) => { setLift(l); if (l) show('lift'); else hide('lift'); }, [show, hide]);
     const selectHut = useCallback((h: Hut | null) => { setHut(h); if (h) show('hut'); else hide('hut'); }, [show, hide]);
     useEffect(() => {
         if (!held(sheets, 'descent')) setSelected(null);
         if (!held(sheets, 'segment')) { setSegment(null); setHighlight(h => h.length ? [] : h); }
         if (!held(sheets, 'estimate')) setEstimate(null);
         if (!held(sheets, 'hut')) setHut(null);
+        if (!held(sheets, 'lift')) setLift(null);
         if (!held(sheets, 'pin') && !sheets.route) setPin(null);
         if (!routeOpen(sheets, together)) setPicking(null);
         // Held, not on top: a run tapped beside the sheet opens over it, and without its draft the sheet that comes back takes no letters.
@@ -441,6 +448,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
     });
     const reports = useStatus(resort, manifest.areas ? tileUrl(manifest, 'areas') : undefined);
+    const liftReports = useReportsAround(lift, manifest.areas ? tileUrl(manifest, 'areas') : undefined, reports);
+    const faintLines = faint && activeLayer === 'piste' ? reports.closed : NO_LINES;
     const segmentLines = useSegmentLines(map, segment);
     const {circles, others} = useCircles(skiAreas, manifest.resorts ? tileUrl(manifest, 'resorts') : undefined,
         manifest.areas ? tileUrl(manifest, 'areas') : undefined, map);
@@ -516,11 +525,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [show, tapped]);
     // The tapped place of the card on top stays clear of that card.
     const tapAt = sheets.top === 'segment' || sheets.top === 'descent' || sheets.top === 'estimate' || sheets.top === 'pin' ? taps[sheets.top] ?? null
-        : sheets.top === 'hut' ? hut?.at ?? null : null;
+        : sheets.top === 'hut' ? hut?.at ?? null : sheets.top === 'lift' ? lift?.at ?? null : null;
     const [cardBox, setCardBox] = useState<SheetBox | null>(null);
     useKeepInView(map, tapAt, cardBox, {topInset: wide ? 72 : 120, off: following});
-    const routeTo = useCallback((at: LatLon) => {
-        setRouteStart({key: `pin:${at}:${Date.now()}`, initial: {to: at}});
+    const routeTo = useCallback((at: LatLon, lift?: Lift) => {
+        setRouteStart({key: `pin:${at}:${Date.now()}`, initial: {to: at, lift}});
         show('route');
     }, [show]);
     const routeFromMe = useCallback(() => { if (pin) routeTo(pin.at); }, [pin, routeTo]);
@@ -532,8 +541,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const [add, setAdd] = useState<AddPlace | null>(null);
     const wayTap = useRef<((i: number) => void) | null>(null);
     const onWay = useCallback((i: number) => wayTap.current?.(i), []);
-    const placeOn = (id: 'segment' | 'descent' | 'estimate' | 'pin' | 'hut', say: Pick<AddPlace, 'kind' | 'name'>): RoutePlaceActions | undefined => {
-        const at = id === 'hut' ? hut?.at : taps[id];
+    const placeOn = (id: 'segment' | 'descent' | 'estimate' | 'pin' | 'hut' | 'lift', say: Pick<AddPlace, 'kind' | 'name' | 'lift'>): RoutePlaceActions | undefined => {
+        const at = id === 'hut' ? hut?.at : id === 'lift' ? lift?.at : taps[id];
         if (!sheets.route || !planned || !at) return undefined;
         const put = (what: AddPlace['what']) => () => { hide(id); setAdd({at, ...say, what}); show('route'); };
         return {onStop: put('stop'), onAvoid: id === 'hut' ? undefined : put('avoid')};
@@ -809,7 +818,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faint && activeLayer === 'piste' ? reports.closed : NO_LINES} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={sun.selectEdge} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={sun.selectEdge} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -958,6 +967,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <HutSheet hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}
                       onRouteHere={hasRoutes(manifest) && hut ? () => routeTo(hut.at) : undefined} place={placeOn('hut', {name: hut?.name ?? (hut && t(HUT_LABEL[hut.kind]))})}
                       onMeetHere={live.canMeet && hut ? () => openMeetSet(hut.at, cleanLabel(hut.name ?? t(HUT_LABEL[hut.kind])), 'fastest', false) : undefined}/>
+            <LiftSheet lift={isOpen(sheets, 'lift') ? lift : null} onClose={() => hide('lift')} onBox={setCardBox}
+                       status={LIVE_URL ? {...liftReports, now: reports.now, own: reports.own, faint: faintLines} : undefined}
+                       onRouteHere={hasRoutes(manifest) && lift ? () => routeTo(lift.at, lift) : undefined} place={placeOn('lift', {kind: 'lift', name: lift?.name, lift: lift ?? undefined})}/>
             <EstimateSheet status={reports} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
             {manifest.segstats && <SegmentSheet status={reports} lines={segmentLines} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
             {tourShown && <Tour intro={tour === 'first'} parts={{routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled()}} wide={wide} onEnd={endTour}

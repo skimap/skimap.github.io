@@ -30,6 +30,14 @@ describe('closed lines', () => {
         expect([runs(['aaaaaaaaa1'], null, ID), runs(['aaaaaaaaa1'], null, 'b' + ID), runs(['aaaaaaaaa1'], ID, ID), runs([], null, ID)]).toEqual([true, false, false, false])
         expect([lies(veilFilters(['aaaaaaaaa1'], null)['closed-lifts'], ID, 'run'), lies(veilFilters(['aaaaaaaaa1'], null)['closed-lifts'], ID, 'lift')]).toEqual([false, true])
     })
+    it('show the lift whose card is open as it is, also beside a shown day', () => {
+        expect(opacity(faint(1, ['aaaaaaaaa1'], ID), ID)).toBe(1)
+        expect(opacity(faint(0.35, ['aaaaaaaaa1'], ID), ID)).toBe(1)
+        expect(opacity(faint(0.35, [], ID), 'b' + ID)).toBe(0.35)
+        expect(opacity(faint(1, ['aaaaaaaaa1', 'baaaaaaaaa'], 'b' + ID), ID)).toBeCloseTo(0.3)
+        const lifts = (picked: string | null) => lies(veilFilters(['aaaaaaaaa1'], null, picked)['closed-lifts'], ID, 'lift')
+        expect([lifts(null), lifts(ID), lifts('b' + ID)]).toEqual([true, false, true])
+    })
     it('lie above the colours and under a picked section and the names', () => {
         const all = style(['aaaaaaaaa1'])
         for (const below of ['eu-runs', 'pieces-piste', 'surface-wash', 'segment-grade']) expect(order(all, below), below).toBeLessThan(order(all, 'closed-runs'))

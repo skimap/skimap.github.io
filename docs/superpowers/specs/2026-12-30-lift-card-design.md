@@ -2,7 +2,7 @@
 
 Approved by the owner on 30 December 2026, as a bullet list.
 
-**Why.** Closed lifts are drawn faint since the live status came, but a tap on a lift did nothing, so nobody could learn why it is faint. The card of a closed slope already says "Closed, as of 13:40".
+**Why.** Closed lifts are drawn faint since the live status came, but a lift had no card: a tap on it did nothing, or opened a recorded track that happened to pass there. So nobody could learn why it is faint. The card of a closed slope already says "Closed, as of 13:40".
 
 **What the owner approved**
 
@@ -24,7 +24,7 @@ Approved by the owner on 30 December 2026, as a bullet list.
 
 **Details**
 
-- `map/lifts.ts` finds the lift: its name first, before any slope; its line last, in the same rings around the finger as the slopes. The line is 1 to 3 px wide, so it is asked with 7 px more: as wide as the invisible lines of the slopes. The place of the tap becomes the nearest point on the lift: at zoom 14 a finger beside it is over 100 m away, and "Avoid" looks within 50 m.
+- `map/lifts.ts` finds the lift: its name first, before any slope; then its line, right under the finger, unless a slope section or an official run is drawn there; last its line in the same rings around the finger as the slopes. Recorded tracks do not come before a lift that is under the finger: where days are recorded they run beside and over nearly every lift, and at the Kitzsteinhorn hardly any lift could be tapped otherwise. The line is 1 to 3 px wide, so it is asked with 7 px more: as wide as the invisible lines of the slopes. The place of the tap becomes the nearest point on the lift: at zoom 14 a finger beside it is over 100 m away, and "Avoid" looks within 50 m.
 - "It is why the map draws it faint" is said only when it is: the switch is on, the view is Steepness, and the lift is in the list that the map draws faint (today's report, from 09:00 on, of a resort that is open).
 - "We have no report" must not be said of a lift that a neighbouring area reports on, because the map only asks for the area it shows. So the card also asks for the areas around the lift, as the route planner does for its ends, and says nothing until they have answered.
 - "Route here" and "Stop" lead to the bottom station: nobody can get to the middle of a lift, and the router would take the nearest slope instead. The route network knows the station; it is about 1 MB, so the route window finds it once it has loaded the network, not the card. Without the lift in the network the tapped place stays.

@@ -20,7 +20,7 @@ class Copy:
         self.weather = SnowWeather("http://127.0.0.1:1/", self.open, lambda: self.now)
 
     def open(self, url, timeout):
-        assert timeout <= 30
+        assert timeout <= 35  # the app waits 40
         self.urls.append(url)
         if self.body is None:
             raise OSError

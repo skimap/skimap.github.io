@@ -19,7 +19,7 @@ KEEP_S = 3600
 FAILED_S = 60  # after a failure nobody asks again for this long
 PLACES = 200  # kept in memory, about 70 KB each
 AT_ONCE = 3
-TIMEOUT_S = 25  # a new area takes a few seconds, the very first after a restart up to half a minute
+TIMEOUT_S = 32  # a new area takes a few seconds, the very first after a restart up to half a minute
 MAX_BYTES = 1024 * 1024
 
 Weather = namedtuple("Weather", "elev start hours")

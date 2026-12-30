@@ -20,39 +20,39 @@ const row = (a: Answer | null, onHere?: () => void) => renderToStaticMarkup(<Lan
 describe('the sheet of the way home', () => {
     it('gives one time, each last ride and when to be there', () => {
         const s = sheet({})
-        for (const x of ['Haza: Hotel', 'Indulj 15:05-ig', '1 óra 5 perc, 2 felvonó, a saját tempódban', 'Borest utolsó menet 16:30 15:10-ig', 'Cir utolsó menet 16:30 16:15-ig', 'Fekete pálya', 'Indítás']) expect(s).toContain(x)
-        expect(s).not.toContain('Becslés')
+        for (const x of ['Home to Hotel', 'Leave by 15:05', '1 h 5 min, 2 lifts, at your own speed', 'Borest last ride 16:30 by 15:10', 'Cir last ride 16:30 by 16:15', 'a black slope', 'Start']) expect(s).toContain(x)
+        expect(s).not.toContain('Estimate')
     })
     it('a guess says so and asks for the time on the board', () => {
         const s = sheet({answer: way('fine', [lift('A', T(15, 15), T(15, 30), 'guess')])})
-        for (const x of ['Indulj ≈15:05-ig', 'Becslés.', '15:30-cal', 'Utolsó menet a táblán', 'utolsó menet talán 15:30']) expect(s).toContain(x)
+        for (const x of ['Leave by ≈15:05', 'Estimate.', 'count with 15:30', 'Last ride on the board', 'last ride perhaps 15:30']) expect(s).toContain(x)
     })
     it('too late: which lift, and the way down without one', () => {
         const s = sheet({answer: way('late'), low: {at: [46, 11], secs: 1080, name: 'Dantercëpies I', lift: true}})
-        for (const x of ['valószínűleg elment', 'Cir : utolsó menet 16:30', 'Dantercëpies I alja (18 perc)', 'Út lefelé', 'Mutasd a felvonós utat']) expect(s).toContain(x)
-        expect(s).not.toContain('Indítás')
-        expect(sheet({answer: way('late'), low: null})).toContain('nem lehet lejjebb jutni')
+        for (const x of ['has probably gone', 'last ride 16:30', 'the bottom of Dantercëpies I (18 min)', 'Way down', 'Show the way with lifts']) expect(s).toContain(x)
+        expect(s).not.toContain('Start')
+        expect(sheet({answer: way('late'), low: null})).toContain('cannot get lower')
     })
     it('a closed lift on the only way is named, and can be called open', () => {
         const s = sheet({answer: {kind: 'noway', shut: [{name: 'Cir', lift: true, grade: null, lines: ['x'], edges: [1], at: ''}]}, low: null})
-        for (const x of ['nem találunk utat haza', 'zárva jelentették', 'Cir', 'Nyitva van']) expect(s).toContain(x)
+        for (const x of ['no way home', 'reported closed', 'Cir', 'It is open']) expect(s).toContain(x)
     })
     it('without a home it asks for one, and says that it stays on the phone', () => {
-        expect(sheet({home: null, answer: 'where'})).toMatch(/Csak ezen a telefonon marad.*Megjelölöm a térképen/)
+        expect(sheet({home: null, answer: 'where'})).toMatch(/stays on this phone only.*Mark it on the map/)
     })
 })
 
 it('the button: calm, orange, red', () => {
     expect(button(way('fine'))).toMatch(/data-state="calm".*15:05/)
     expect(button(way('soon'))).toMatch(/data-state="soon".*15:05/)
-    expect(button(way('now'))).toMatch(/data-state="bad".*Indulj!/)
-    expect(button(way('late'))).toMatch(/data-state="bad".*Késő/)
+    expect(button(way('now'))).toMatch(/data-state="bad".*Leave!/)
+    expect(button(way('late'))).toMatch(/data-state="bad".*Too late/)
     expect(button(way('none'))).toContain('✓')
     expect(button(null)).not.toContain('<span>')
 })
 it('the line on a card', () => {
-    expect(row(way('fine'), no)).toMatch(/Innen haza: indulj 15:05-ig.*Itt lakom/)
-    expect(row(way('fine'))).not.toContain('Itt lakom')
-    expect(row({kind: 'home'}, no)).toMatch(/Ez az otthonod.*Már nem itt lakom/)
+    expect(row(way('fine'), no)).toMatch(/From here: leave by 15:05.*I am staying here/)
+    expect(row(way('fine'))).not.toContain('I am staying here')
+    expect(row({kind: 'home'}, no)).toMatch(/This is your home.*I am not staying here any more/)
     expect(row(null)).toBe('')
 })

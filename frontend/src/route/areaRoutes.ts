@@ -46,11 +46,11 @@ export function hasRoutes(m: Manifest): boolean {
 export function mergeGraphs(graphs: RouteGraph[]): RouteGraph {
     if (graphs.length === 1) return graphs[0]
     const nodes: RouteGraph['nodes'] = [], ids: string[] = [], edges: RouteGraph['edges'] = []
-    const runs: RouteGraph['runs'] = [], geoms: RouteGraph['geoms'] = [], cum: number[][] = []
+    const runs: RouteGraph['runs'] = [], geoms: RouteGraph['geoms'] = [], cum: number[][] = [], z: (number | null)[] = []
     for (const g of graphs) {
         const nodeAt = nodes.length, geomAt = geoms.length, runAt = runs.length, edgeAt = edges.length
         nodes.push(...g.nodes)
-        for (let i = 0; i < g.nodes.length; i++) ids.push(g.ids[i] ?? '')
+        for (let i = 0; i < g.nodes.length; i++) { ids.push(g.ids[i] ?? ''); z.push(g.z?.[i] ?? null) }
         runs.push(...g.runs)
         geoms.push(...g.geoms)
         cum.push(...g.cum)
@@ -60,5 +60,5 @@ export function mergeGraphs(graphs: RouteGraph[]): RouteGraph {
                 ...(e.up === undefined ? {} : {up: e.up + edgeAt}), ...(e.back === undefined ? {} : {back: e.back + edgeAt})})
         }
     }
-    return {nodes, ids, edges, runs, geoms, cum, ...outEdges(nodes.length, edges)}
+    return {nodes, ids, edges, runs, geoms, cum, ...outEdges(nodes.length, edges), z}
 }

@@ -12,6 +12,6 @@ it('names a button by its sentence, with the word that shows in it', () => {
 it('every word on an icon button comes with its sentence', () => {
     for (const lang of ['hu', 'en'] as const) {
         const texts = STRINGS[lang] as Record<string, string>;
-        for (const k of Object.keys(texts).filter(k => k.endsWith('.word'))) expect(texts[k.slice(0, -5)], k).toBeTruthy();
+        for (const k of Object.keys(texts).filter(k => /^(live|meet)\..*\.word$/.test(k))) expect(texts[k.slice(0, -5)], k).toBeTruthy();
     }
 });

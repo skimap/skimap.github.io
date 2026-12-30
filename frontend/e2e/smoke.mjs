@@ -267,17 +267,19 @@ async function touchDrag(page, x, y, dy, ms) {
     await cdp.detach();
 }
 
-/** A screen point on a descent, inside the free middle of the screen (no controls or legend). */
+/** A screen point on a descent, inside the free middle of the screen (no controls or legend), and not on a lift, which would open instead. */
 const descentPoint = page => page.evaluate(() => {
     const m = window.__map;
     const {width, height} = m.getCanvas().getBoundingClientRect();
     const inside = q => q.x > 40 && q.x < width - 40 && q.y > 90 && q.y < height * 0.55;
+    const lifts = ['lift-lines', 'lift-names'].filter(id => m.getLayer(id));
+    const onLift = q => lifts.length > 0 && m.queryRenderedFeatures([[q.x - 8, q.y - 8], [q.x + 8, q.y + 8]], {layers: lifts}).length > 0;
     for (const f of m.queryRenderedFeatures({layers: ['descents-hit']})) {
         const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
         for (const line of lines) {
             for (const xy of line) {
                 const q = m.project(xy);
-                if (inside(q)) {
+                if (inside(q) && !onLift(q)) {
                     const hits = m.queryRenderedFeatures([q.x, q.y], {layers: ['descents-hit']});
                     if (hits.length) return {x: q.x, y: q.y, d: hits[0].properties.d};
                 }
@@ -309,7 +311,9 @@ const emptyPoint = page => page.evaluate(() => {
     const {width, height} = m.getCanvas().getBoundingClientRect();
     for (let y = 125; y < height * 0.5; y += 17) {
         for (let x = 30; x < width - 70; x += 17) {
-            const box = [[x - 12, y - 12], [x + 12, y + 12]];
+            const box = [[x - 12, y - 12], [x + 12, y + 12]], wide = [[x - 19, y - 19], [x + 19, y + 19]];
+            const lifts = ['lift-lines', 'lift-names'].filter(id => m.getLayer(id));
+            if (lifts.length && m.queryRenderedFeatures(wide, {layers: lifts}).length) continue;
             if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names']}).length) {
                 return {x, y};
             }

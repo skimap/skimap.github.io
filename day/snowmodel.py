@@ -97,7 +97,7 @@ def inputs(weather, at, lat, lon, aspect=None, slope=None):
         "thaw": min(2, sum(max(v, 0) for v in recent[-24:]) / 48), "refrozen": refrozen,
         "night": max(-1, min(2, -min(recent[-18:]) / 10)), "clear": sum(clear) / len(clear) if clear else 0,
         "sun": min(2, shine), "sunwarm": min(2, shine) * max(0, min(1.5, (t + 5) / 10)),
-        "fresh": min(3, sum(snow[-24:]) / 10), "older": min(2, sum(snow[:-24]) / 20), "rain": min(3, sum(rain[-24:]) / 5),
+        "fresh": min(3, sum(snow[-24:]) / 10), "older": min(2, sum(snow[:-24]) / 20), "rain": min(2, sum(rain[-6:]) / 5),
         "wind": min(2, (hours["wind_speed_10m"][now] or 0) / 30), "fog": foggy / 7,
         "high": max(-2, min(2, (weather.elev - 1800) / 1000)),
         "steep": max(-1.5, min(2, ((slope if slope is not None else 25) - 25) / 15)),

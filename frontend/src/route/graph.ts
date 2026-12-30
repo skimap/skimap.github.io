@@ -26,7 +26,7 @@ export const GRADE_LIMIT = {blue: 25, red: 40}
 export type LatLon = [number, number]
 type LonLat = [number, number]
 
-const LIFT = 0, SKI = 1, WALK = 2
+export const LIFT = 0, SKI = 1, WALK = 2
 /** Riding a gondola down counts this much more, in seconds, when ways are compared: it is for where no slope leads. */
 const DOWN_COST_S = 3600
 /** A walk shorter than this is no step of its own: a position is not known better. */
@@ -73,7 +73,9 @@ export interface RouteGraph {
         /** a slope: the edge of the walk up it */
         back?: number
         /** the lifts and slopes of the map that it is made of: the beginnings of their ids (status/status.ts, ID_LENGTH) */
-        lines?: readonly string[]}[]
+        lines?: readonly string[]
+        /** a ski route that no machine prepares */
+        wild?: boolean}[]
     /** format 2: the run each edge belongs to; empty in format 1 */
     runs: {label: string | null; grade: number | null}[]
     geoms: LonLat[][]
@@ -150,6 +152,7 @@ export function parseRoutes(json: unknown): RouteGraph {
                 max: (e[4] ?? null) as number | null, avg: null, n: 0,
                 name: run >= 0 ? runs[run]?.label ?? null : null, geom: e[7] as number,
                 grade: (e[4] ?? null) as number | null, est: e[5] === 1, run, len: lenOf(e[7] as number), ...(its.length ? {lines: its} : {}),
+                ...(e[9] === 1 ? {wild: true} : {}),
             }
         })
     } else {
@@ -364,7 +367,7 @@ function cut(g: RouteGraph, ei: number, f0: number, f1: number): [number, number
     return pts
 }
 
-class Heap {
+export class Heap {
     private d: number[] = []
     private v: number[] = []
     get size() { return this.d.length }

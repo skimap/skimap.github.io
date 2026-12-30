@@ -48,6 +48,8 @@ export interface Plan {
     sunStatus: RouteSunStatus
     /** The stops still ahead. */
     stops: LatLon[]
+    /** They are only points on the way (ways.ts). */
+    through?: boolean
     avoid: ReadonlySet<number>
     /** What today's reports call closed there. */
     shut?: Reported[]
@@ -80,12 +82,12 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
     const wasFollowing = useRef(false)
     const intent = useRef(p.intent)
     intent.current = p.intent
-    const {graph, open, from, to, mode, noLifts, stops, avoid, shut = NOTHING, leave, close, following, again} = p
+    const {graph, open, from, to, mode, noLifts, stops, through, avoid, shut = NOTHING, leave, close, following, again} = p
     const field = p.sunny ? p.field : null, sunStatus = p.sunny ? p.sunStatus : 'off'
 
     useEffect(() => {
         if (!open || !graph || !from || !to) { setComputed(null); return }
-        const now = new Date(), all = {noLifts, stops, avoid}
+        const now = new Date(), all = {noLifts, stops, through, avoid}
         const without = {...all, avoid: new Set([...avoid, ...shut.flatMap(r => r.edges)])}
         let opts = all
         // Until the sun data is here, and where there is none, the plain way shows.
@@ -142,7 +144,7 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         if (allThere) at = Math.max(0, same.indexOf(ways[at]))
         setComputed({
             id, ways: shown, at, result: shown[at]?.result ?? r.result, shut: {out, only}, sun, depart, why: leaves.why, settled: !first || following,
-            trouble: troubleOf(r.result, stops.length, () => avoid.size > 0 && trip(graph, from, to, mode, {noLifts, stops}).result.ok),
+            trouble: troubleOf(r.result, stops.length, () => avoid.size > 0 && trip(graph, from, to, mode, {noLifts, stops, through}).result.ok),
             for: wanted,
         })
         if (!first || following) return
@@ -164,7 +166,7 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         }
         timer = window.setTimeout(turn)
         return () => window.clearTimeout(timer)
-    }, [open, graph, from, to, mode, noLifts, field, sunStatus, stops, avoid, shut, leave, close, following, again])
+    }, [open, graph, from, to, mode, noLifts, field, sunStatus, stops, through, avoid, shut, leave, close, following, again])
 
     const choose = useCallback((i: number) => {
         const c = latest.current, w = c?.ways[i]

@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {edgesNear, planned, route} from './graph'
 import {g, ll} from './testNet'
-import {asWay, avoidedAt, backTo, closedBy, closedEdges, otherWays, trip, wayKey, type Way} from './ways'
+import {asWay, avoidedAt, backTo, closedBy, closedEdges, groomed, otherWays, trip, wayKey, type Way} from './ways'
 
 const top = ll(0, 3000), valley = ll(0, 0)
 const way = (p: ReturnType<typeof trip>): Way => { const w = asWay(p); if (!w) throw new Error('no way'); return w }
@@ -130,5 +130,28 @@ describe('the chosen way while following', () => {
     it('is given up when the skier has left it for good', () => {
         const at = ll(0, 1400)
         expect(names(backTo(g, at, valley, 'fastest', {}, chosen, way(trip(g, at, valley, 'fastest'))))).toEqual(['Mid'])
+    })
+})
+
+describe('groomed', () => {
+    const wild = {...g, edges: g.edges.map(e => e.run === 0 ? {...e, wild: true} : e)}
+    it('is the same network where every slope is groomed', () => { expect(groomed(g)).toBe(g) })
+    it('leaves the ungroomed routes out, and the walks up the others still know their slope', () => {
+        const r = groomed(wild)
+        expect(r.edges.some(e => e.wild)).toBe(false)
+        for (const [i, e] of r.edges.entries()) if (e.back !== undefined) expect(r.edges[e.back].up).toBe(i)
+        const names = (n: typeof g) => { const x = trip(n, ll(0, 3000), ll(0, 0), 'fastest').result; return x.ok ? x.steps.map(s => s.name) : null }
+        expect(names(wild)).toEqual(['Mid'])
+        expect(names(r)).toEqual(['West'])
+    })
+})
+
+describe('points on the way', () => {
+    it('split no slope, while a stop does', () => {
+        const at = {stops: [ll(-750, 2250)]}
+        const names = (o: object) => { const x = trip(g, ll(0, 3000), ll(0, 0), 'fastest', {...at, ...o}).result; return x.ok ? x.steps.map(s => s.name) : null }
+        expect(names({})).toEqual(['West', 'West'])
+        const x = trip(g, ll(0, 3000), ll(0, 0), 'fastest', {...at, through: true}).result
+        expect(x.ok && [x.steps.map(s => [s.name, Math.round(s.time)]), x.stops?.length]).toEqual([[['West', 660]], 1])
     })
 })

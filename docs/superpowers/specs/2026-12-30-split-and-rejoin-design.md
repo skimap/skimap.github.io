@@ -18,7 +18,7 @@ A group stands at the top of a lift. Some want the easier way down, some the har
 ## Not included
 
 - Positions from a closed app: a web app cannot send them.
-- Notifications when somebody arrives: asked separately, a later pull request.
+- Notifications when somebody arrives: the owner said no, the news stays in the app.
 - Leaving ungroomed ski routes out of the ordinary route planner.
 - More than two ways; a place in the middle of a slope or at a hut.
 

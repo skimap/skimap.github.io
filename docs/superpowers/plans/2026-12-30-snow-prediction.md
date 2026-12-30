@@ -24,7 +24,7 @@
 - The weather copy is down or slow: 503 soon, no thread kept waiting for ever, the tile folds away (tasks 2, 5).
 - An answer that waited offline: judged by its own time, dropped after 48 hours (tasks 3, 5).
 - All answers the same, or none: training stays finite and close to the start (task 1).
-- A phone's clock that is wrong: a time in the future is refused (task 3).
+- A phone's clock that is wrong: the phone says how long the answer waited, not when it was given (task 3).
 
 ### Task 1: The model
 
@@ -50,7 +50,7 @@
 
 **Produces:** `SnowMixin.add_snow(place, answer, x, ip)`, `.snow_people(run, lat, lon, elev, shown)`, `.snow_model()`, `.learn_snow()`, `.snow_view()`; the HTTP shapes of the spec.
 
-- [ ] Tests: two agree and the headline changes, one does not, an old answer or one 400 m higher does not count; the same phone replaces its answer; the phone's hash goes after a day; limits; a future and an old time; candidate promoted, dropped, waiting; the owner's numbers leave out answers to people's headline; 503 without weather; 403 for others
+- [ ] Tests: two agree and the headline changes, one does not, an old answer or one 400 m higher does not count; the same phone replaces its answer; the phone's hash goes after a day; limits; a too old one; candidate promoted, dropped, waiting; the owner's numbers leave out answers to people's headline; 503 without weather; 403 for others
 - [ ] Implement, run, commit
 
 ### Task 4: Client and tile

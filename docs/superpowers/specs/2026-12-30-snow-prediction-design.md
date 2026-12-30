@@ -22,26 +22,26 @@
 
 **The model.** One hidden number runs from hard to soft; four cut points divide it into the five words (ordered logit). It is a weighted sum of what the weather was, so each weight says "harder" or "softer". The prediction is the word that the number falls into.
 
-- The inputs are worked out for the slope's height, direction and steepness: degrees above and below zero now, thaw in the last day, frost after thaw or rain, the coldest hour of the last night, how clear the night was, sun on the slope in the last 3 hours (alone and with warmth), fresh snow of the last day and of the two days before it, rain, wind, fog on the day before, height, steepness, hour of the day.
+- The inputs are worked out for the slope's height, direction and steepness: degrees above and below zero now, thaw in the last day, frost after thaw or rain, the coldest hour of the last 18, how clear the last night was, sun on the slope in the last 3 hours (alone and with warmth), fresh snow of the last day and of the two days before it, rain of the last 6 hours, wind, fog on the day before, height, steepness, hour of the day.
 - Learning is a maximum of the likelihood with a normal prior around the weights of the start, so few answers move it little. The answers of one resort on one day are not independent: together they weigh the square root of their number.
 - The correction of a resort is a shift of the hidden number. Every day there weighs 1 in total, shrunk so that it counts by half after 10 days.
 - A trained version waits as a candidate until 20 answers have arrived that neither version has seen. Then the better one on those answers (log loss) stays; a tie goes to the new one.
-- Fog on the day before starts at zero in the start model: nobody knows its effect, and the answers will tell.
+- The start model gives the rules' word in 70% of past moments and at most the one beside it in 97%. What the rules do not know starts at zero: fog on the day before, clear and cold nights, wind, height, steepness, hour. The answers will tell.
 - An answer to a headline made by people teaches the model too, but it does not count in "how often it was right".
 
-**Weather.** From our own Open-Meteo copy on the VM only (`http://127.0.0.1:8789`, `DAY_WEATHER`), never from the free service: a prediction is not worth its limits, and the site may earn money one day. The place goes in without a height, so the answer carries the height of the ground there, which is the height of the slope. No answer: 503, and the tile folds away. The live server does not change.
+**Weather.** From our own Open-Meteo copy on the VM only (`http://127.0.0.1:8789`, `DAY_WEATHER`), never from the free service: a prediction is not worth its limits, and the site may earn money one day. The place goes in without a height, so the answer carries the height of the ground there, which is the height of the slope. No answer, or summer: 503, and the tile folds away. The live server does not change.
 
-**What is stored:** the slope (run id and tapped point), its height, direction and steepness, the time to the minute, what the card showed, the answer, and the numbers the model saw. For a day also a keyed hash of a random number made on the phone, so that a changed answer replaces the first. No account, no address, no position of the phone. The privacy notice says so in both languages.
+**What is stored:** the slope (run id and tapped point), its height, direction and steepness, the time to the minute, what the card showed, the answer, and the numbers the model saw. For a day also a keyed hash of a random text that the phone makes for each slope anew, so that a changed answer replaces the first. No account, no address, no position of the phone. The privacy notice says so in both languages.
 
 **HTTP**
 
 - `GET /day/snow?lat&lon[&run][&aspect][&slope]`: `{point, elev, version, people: {point, n, at} | null, last: {point, at} | null}`. `slope` in percent.
-- `POST /day/snow {lat, lon, run, aspect, slope, shown, by: "model" | "people", point, at, phone}`: 200 with the same shape. 400 for a wrong value, 410 `too_old` for an answer older than 48 hours, 429 at 60 a day from one address, 503 without weather.
+- `POST /day/snow {lat, lon, run, aspect, slope, shown, by: "model" | "people", point, ago, phone}`: 200 with the same shape. `ago` is how many seconds the answer waited, so a wrong clock on the phone does no harm. 400 for a wrong value, 410 `too_old` above 48 hours, 429 at 100 a day from one address, 503 without weather.
 - `GET /day/admin/snow` for the owner.
 
 **The phone.** With location already allowed, the card asks for the position when it opens and shows the question within 1 km of the tapped point. When the phone was never asked, one quiet button offers it. When it is refused, only the prediction shows. An answer without signal waits on the phone for up to 48 hours.
 
-**Limits, on purpose.** Artificial snow, grooming and the shadow of other mountains are not in the weather. An official run without a known direction gets the sun of flat ground. A tap on No without a choice sends nothing.
+**Limits, on purpose.** Artificial snow, grooming and the shadow of other mountains are not in the weather. An official run without a known direction gets the sun of flat ground. A tap on No without a choice sends nothing. Two answers from two phones of one person count as two people.
 
 **Older parts.** An older server answers 404: no tile and no page. The older app ignores all of this.
 

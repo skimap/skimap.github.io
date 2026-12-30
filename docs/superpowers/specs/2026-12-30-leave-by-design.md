@@ -12,7 +12,7 @@ A wrong time can leave somebody on the wrong side of a mountain. So there is one
 - What today's report calls closed is left out, as in the route planner, with the same corrections. Where the only way home goes over it, the sheet says so and has "It is open".
 - **States:** no lift on the way (no time at all: the slopes are open longer), fine, soon (30 minutes before, orange), now (the time is past: red), late (red: not even with nothing to spare). The way down without a lift shows when it is late, and when there is no way home. Between 21:00 and 06:00 nothing is late: people plan the next day.
 - **On the map:** a button of its own under the location button, below the compass. The line of the resort, offline and the friends stays as it is. The button shows only within 40 km of home, so last year's hotel is gone by itself.
-- **On cards** of a lift, slope, hut or pin: "From here: leave by 15:20", and on those of a lift, hut or pin "I am staying here".
+- **On cards** of a lift, slope, hut or pin: "From here: leave by 15:20", and on those of a lift, hut or pin "I am staying here". For a lift both mean its bottom station, as "Route here" does.
 - The position is asked for by a tap only. Once the browser allows it, it is read again every minute while the app is looked at.
 - No warning with the app closed: a web app cannot follow a phone in a pocket.
 

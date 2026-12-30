@@ -1,18 +1,21 @@
 // The person's home while they ski, and the last ride they read from the board at a lift. Both stay on the phone.
 import {useCallback, useSyncExternalStore} from 'react'
 import type {LatLon} from '../route/graph'
+import type {AimedLift} from '../route/liftFoot'
 import {dayOf} from '../status/corrections'
 
-export interface Home {at: LatLon; label: string | null}
+/** `lift`: `at` is only the place on this lift that was tapped; its bottom station takes over once the network is here. */
+export interface Home {at: LatLon; label: string | null; lift?: AimedLift}
 
 const HOME = 'skimap.home', BOARD = 'skimap.home.board'
 
 export function readHome(raw: string | null): Home | null {
     try {
-        const v = JSON.parse(raw ?? 'null') as {at?: unknown; label?: unknown} | null
+        const v = JSON.parse(raw ?? 'null') as {at?: unknown; label?: unknown; lift?: {id?: unknown; name?: unknown}} | null
         const [lat, lon] = Array.isArray(v?.at) ? v.at as unknown[] : []
         if (typeof lat !== 'number' || typeof lon !== 'number' || !(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return null
-        return {at: [lat, lon], label: typeof v?.label === 'string' && v.label ? v.label : null}
+        const {id, name} = v?.lift ?? {}
+        return {at: [lat, lon], label: typeof v?.label === 'string' && v.label ? v.label : null, ...typeof id === 'string' && typeof name === 'string' && {lift: {id, name}}}
     } catch { return null }
 }
 

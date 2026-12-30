@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|home|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -5312,6 +5312,121 @@ async function namesScenario(browser) {
 
 /** What is open at a ski area: the card, its list, the snow on the map and its switch. The live server's answer and the
  *  build's list are made up here, around a lift and a slope that the map has. */
+/** Home at the top of a lift and the person at its bottom: they have to take it. */
+async function homeScenario(browser) {
+    if (!manifest.routes) { console.log('skipped home: the site has no routes'); return; }
+    const net = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
+    const far = (a, b) => Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos(a[0] * Math.PI / 180)) * 111195;
+    const lifts = net.edges.filter(e => e[2] === 0).map(e => ({from: net.nodes[e[0]], to: net.nodes[e[1]]}))
+        .map(l => ({from: [l.from[1], l.from[0]], to: [l.to[1], l.to[0]]})) // [lat, lon]
+        .filter(l => far(l.from, KAPRUN) < 6000 && far(l.from, l.to) > 1200 && far(l.from, l.to) < 2500);
+    check(lifts.length > 0, 'the network has a lift near Kaprun');
+    const {from, to} = lifts[0], middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const day = new Date(Date.now() - 86400e3).toISOString().slice(0, 10); // yesterday: a fix is then never too old
+    const minutes = text => { const m = /(\d\d):(\d\d)/.exec(text); return m ? m[1] * 60 + +m[2] : null; };
+    for (const [name, size, phone] of [['phone', {width: 375, height: 812}, true], ['desktop', {width: 1280, height: 800}, false]]) {
+        const context = await browser.newContext({viewport: size, deviceScaleFactor: name === 'phone' ? 2 : 1, isMobile: phone, hasTouch: phone, locale: 'en-US', timezoneId: 'Europe/Vienna', serviceWorkers: 'block',
+            geolocation: {latitude: from[0], longitude: from[1], accuracy: 10}, permissions: ['geolocation']});
+        await context.route('https://api.open-meteo.com/**', route => route.abort());
+        const page = await context.newPage(), errors = [];
+        page.on('pageerror', e => errors.push(String(e)));
+        await page.clock.install({time: new Date(`${day}T13:00:00Z`)}); // 14:00 at Kaprun
+        await page.goto(`${SITE}/#13.5/${middle[0]}/${middle[1]}`);
+        await mapReady(page);
+        const button = page.getByTestId('home-button'), sheet = page.getByTestId('home-sheet');
+        const at = async time => {
+            await page.clock.setSystemTime(new Date(`${day}T${time}:00Z`));
+            await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        };
+
+        step(`home ${name}: mark it on the map`);
+        check(await button.count() === 0, 'no button before there is a home');
+        await page.getByRole('button', {name: 'More', exact: true}).click();
+        await page.getByRole('button', {name: 'When to leave for home'}).click();
+        await sheet.waitFor();
+        await page.getByRole('button', {name: 'Mark it on the map', exact: true}).click();
+        await page.getByText('Tap the place where you are staying').waitFor();
+        await rested(page);
+        await idle(page);
+        const spot = await spotOf(page, to);
+        await tap(page, phone, spot.x, spot.y);
+        await page.getByTestId('home-mark').waitFor({timeout: 5000});
+
+        step(`home ${name}: the button says when to leave`);
+        await button.filter({hasText: /\d\d:\d\d/}).waitFor({timeout: 20000});
+        const first = await button.innerText();
+        check(/^≈15:\d[05]$/.test(first.trim()), `an estimate before 15:30 (${first})`);
+        const box = await button.boundingBox(), locate = await page.getByTestId('locate').boundingBox();
+        check(box.height >= 44 && box.y >= locate.y + locate.height && box.x >= 0 && box.x + box.width <= size.width, `under the location button, on the screen (${JSON.stringify([box, locate])})`);
+        await page.waitForTimeout(300);
+        await page.screenshot({path: path.join(out, `home-${name}-map.png`)});
+
+        step(`home ${name}: the way home, and the time from the board`);
+        await button.click();
+        await page.getByTestId('home-headline').waitFor();
+        check((await page.getByTestId('home-headline').innerText()).includes(first.trim()), 'the sheet says the same time');
+        check(await page.getByTestId('home-lifts').locator('li').count() >= 1, 'with each lift');
+        check(await page.getByTestId('home-estimate').isVisible(), 'and that it is an estimate');
+        await rested(page);
+        await idle(page);
+        await page.screenshot({path: path.join(out, `home-${name}-sheet.png`)});
+        const drawn = await page.evaluate(() => window.__map.querySourceFeatures('route').length);
+        check(drawn > 0, 'the way is on the map');
+        await page.getByLabel('Last ride on the board').fill('16:30');
+        await page.waitForFunction(() => !document.querySelector('[data-testid=home-headline]').textContent.includes('≈'));
+        const typed = await page.getByTestId('home-headline').innerText();
+        check(minutes(typed) === minutes(first) + 60, `an hour later, no longer an estimate (${typed})`);
+        await page.getByRole('dialog').getByRole('button', {name: 'Close'}).click();
+        await sheet.waitFor({state: 'detached', timeout: 5000}).catch(async () => check(!await sheet.isVisible(), 'the sheet closes'));
+        check(await page.evaluate(() => window.__map.querySourceFeatures('route').length) === 0, 'the way is off the map');
+
+        step(`home ${name}: the card of a place says when to leave from there`);
+        await page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la], zoom: 14, padding: {top: 0, bottom: 0, left: 0, right: 0}}), middle);
+        await idle(page);
+        const place = await spotOf(page, middle), row = page.getByTestId('home-row');
+        await tap(page, phone, place.x, place.y);
+        await row.filter({hasText: 'From here: '}).waitFor({timeout: 10000});
+        check((await row.boundingBox()).height >= 44, 'a line of its own');
+        console.log(`  ${(await row.innerText()).replace(/\s+/g, ' ')}`);
+        await page.waitForTimeout(700);
+        await page.screenshot({path: path.join(out, `home-${name}-card.png`)});
+        await page.getByRole('dialog').getByRole('button', {name: 'Close'}).click();
+
+        step(`home ${name}: orange, red, too late`);
+        const leaveAt = minutes(typed), utc = m => `${String(Math.floor((m - 60) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        for (const [m, state] of [[leaveAt - 40, 'calm'], [leaveAt - 20, 'soon'], [leaveAt + 6, 'bad'], [16 * 60 + 50, 'bad']]) {
+            await at(utc(m));
+            await page.waitForFunction(want => document.querySelector('[data-testid=home-button]')?.dataset.state === want, state, {timeout: 5000}).catch(() => { throw new Error(`the button is ${state} at ${m} minutes`); });
+        }
+        check(/Too late/.test(await button.innerText()), 'after the last ride it is too late');
+        await button.click();
+        await page.getByText('The last lift home has probably gone').first().waitFor();
+        await page.getByRole('button', {name: 'Show the way with lifts'}).waitFor();
+        await page.waitForTimeout(700);
+        await page.screenshot({path: path.join(out, `home-${name}-late.png`)});
+        await page.getByRole('dialog').getByRole('button', {name: 'Close'}).click();
+        await at('13:00');
+
+        step(`home ${name}: Start plans that way, and the home can go`);
+        await button.filter({hasText: /\d\d:\d\d/}).waitFor();
+        await button.click();
+        await page.getByRole('button', {name: 'Start', exact: true}).click();
+        await page.getByTestId('follow-bar').waitFor({timeout: 15000}); // the position is known, so it sets off at once
+        await page.screenshot({path: path.join(out, `home-${name}-start.png`)});
+        await page.getByRole('button', {name: 'End route', exact: true}).click();
+        await page.reload();
+        await mapReady(page);
+        await button.filter({hasText: /\d\d:\d\d/}).waitFor({timeout: 20000});
+        check(await page.evaluate(() => Object.keys(localStorage).some(k => k === 'skimap.home')), 'the home stays on the phone');
+        await button.click();
+        await page.getByRole('button', {name: 'I am not staying here any more'}).click();
+        await button.waitFor({state: 'detached', timeout: 5000});
+        check(await page.getByTestId('home-mark').count() === 0, 'its mark is gone too');
+        check(errors.length === 0, `no page errors (${errors})`);
+        await context.close();
+    }
+}
+
 async function statusScenario(browser) {
     /** A lift of the map with a place about the middle of its line that is on the screen, clear of the windows, with no slope under a finger. */
     const bareLift = (page, id = null) => page.evaluate(want => {
@@ -5418,7 +5533,7 @@ async function statusScenario(browser) {
         const card = page.getByRole('dialog', {name: lines.name, exact: true});
         await card.waitFor({timeout: 5000});
         const words = (await card.getByTestId('lift-sheet').innerText()).replace(/\s+/g, ' ');
-        check(/^Gondola Closed, as of 1[23]:\d\d It is open That is why it is faint on the map\.$/.test(words), `the card says why (${words})`);
+        check(/^Gondola Closed, as of 1[23]:\d\d It is open That is why it is faint on the map\.( I am staying here)?$/.test(words), `the card says why (${words})`);
         const opens = card.getByRole('button', {name: 'It is open'});
         check((await opens.boundingBox()).height >= 36, 'the button is easy to hit');
         await rested(page);
@@ -5771,6 +5886,7 @@ try {
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'oldlink') { await oldLinkScenario(browser); }
     else if (ONLY === 'status') { await statusScenario(browser); }
+    else if (ONLY === 'home') { await homeScenario(browser); }
     else if (ONLY === 'huts') { await hutsScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
@@ -5798,6 +5914,7 @@ try {
     await namesScenario(browser);
     await recordedScenario(browser);
     await statusScenario(browser);
+    await homeScenario(browser);
     await hutsScenario(browser);
     await oldLinkScenario(browser);
     await resortNamesScenario(browser);

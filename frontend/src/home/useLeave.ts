@@ -4,13 +4,14 @@ import type {Pace} from '../day/pace'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {locate, positionFeed, recentFix} from '../map/position'
 import {snap, type LatLon} from '../route/graph'
+import {liftFoot} from '../route/liftFoot'
 import {edgeKey, type HomeState, type LastRide, NOTHING_SPARE, spareFor, stateOf, timesHome, UNKNOWN_LAST, wayFrom, type WayHome} from '../route/home'
 import {type Reported, reportedOn} from '../route/reported'
 import {useRouteGraph} from '../route/useRouteGraph'
 import {closedAt} from '../status/status'
 import {lastRides} from '../status/lastRides'
 import {type Status, useReportsNear} from '../status/useStatus'
-import {type Home, useBoard, useHome} from './store'
+import {type Home, setHome, useBoard, useHome} from './store'
 
 /** Last year's hotel, or the couch at home: nobody leaves for there today. */
 const NEAR_KM = 40
@@ -85,10 +86,11 @@ export function useLeave({manifest, pace, status, place, open}: {manifest: Manif
     const [board, setBoard] = useBoard(now)
 
     const here = nearHome(home, me) ? me : null, there = nearHome(home, place) ? place : null
-    const on = !!home && (!!here || !!there || (open && !!me))
+    const on = !!home && (!!here || !!there || (open && !!me) || !!home.lift)
     const areas = manifest.areas ? tileUrl(manifest, 'areas') : undefined
     const {graph, failed} = useRouteGraph(manifest, on, here ?? there, home?.at ?? null, useMemo(() => there ? [there] : [], [there]), pace)
     const ends = useMemo(() => on && home ? [home.at, ...here ? [here] : [], ...there ? [there] : []] : [], [on, home, here, there])
+    useEffect(() => { if (graph && home?.lift) setHome({at: liftFoot(graph, home.lift, home.at) ?? home.at, label: home.label}) }, [graph, home])
     const reports = useReportsNear(ends, areas, on ? status : undefined)
     const {open: known, off} = status.own
 

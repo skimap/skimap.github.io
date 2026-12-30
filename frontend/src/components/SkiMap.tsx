@@ -11,6 +11,7 @@ import {useHomeMarker, useHomeWay} from './useHomeMarker'
 import {setHome, useHome, type Home} from '../home/store'
 import {nearHome, useLeave} from '../home/useLeave'
 import {lowestWithout} from '../route/home'
+import {liftFoot} from '../route/liftFoot'
 import InfoSheet from './InfoSheet'
 import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
@@ -520,8 +521,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     useEffect(() => { if (sheets.top !== null && sheets.top !== 'route') setMapPick(null); }, [sheets.top]);
     const meetOnMap = useCallback(() => { hide('group'); setMapPick('meet'); }, [hide]);
     // Where they are staying: from a card, the map or the sheet of the way home.
-    const stayAt = useCallback((at: LatLon, label: string | null) => {
-        setHome({at, label: cleanLabel(label) || null});
+    const stayAt = useCallback((at: LatLon, label: string | null, lift?: Lift) => {
+        setHome({at, label: cleanLabel(label) || null, ...lift && {lift: {id: lift.id, name: lift.name}}});
         setSheets(s => (['home', 'pin', 'hut', 'lift', 'more'] as const).reduce<Sheets>(closeSheet, s));
         showToast('home.saved');
     }, [showToast]);
@@ -811,7 +812,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     });
     // When to leave for home: the button under the location button, its sheet, and a line on the cards of places.
     const homeOpen = isOpen(sheets, 'home');
-    const placeAt = sheets.top === 'lift' && lift ? lift.at : tapAt;
+    const onLift = sheets.top === 'lift' && lift ? lift : undefined, placeAt = onLift ? onLift.at : tapAt;
     const leave = useLeave({manifest, pace, status: reports, place: placeAt, open: homeOpen});
     const {home, me} = leave;
     const [homeInView, setHomeInView] = useState(false);
@@ -842,8 +843,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         routeAndGo({key: `down:${Date.now()}`, initial: {to: low.at, noLifts: true, sunny: false}}, low.at);
     };
     /** The line on the card of a place. `label`: it can be a home, and that is what it is called. */
-    const homeRow = (label?: Home['label']) => hasRoutes(manifest) && placeAt && (home || label !== undefined)
-        ? <HomeRow answer={nearHome(home, placeAt) ? leave.answer(placeAt) : null} onHere={label !== undefined ? () => stayAt(placeAt, label) : undefined} onRemove={leaveHome}/> : undefined;
+    const startAt = useMemo(() => onLift && leave.graph ? liftFoot(leave.graph, onLift, onLift.at) ?? placeAt : placeAt, [onLift, leave.graph, placeAt]);
+    const homeRow = (label?: Home['label']) => hasRoutes(manifest) && startAt && placeAt && (home || label !== undefined)
+        ? <HomeRow answer={nearHome(home, startAt) ? leave.answer(startAt) : null} onHere={label !== undefined ? () => stayAt(placeAt, label, onLift) : undefined} onRemove={leaveHome}/> : undefined;
     const openAccount = useCallback(() => {
         setAccountTab('profile');
         setDocked(false);

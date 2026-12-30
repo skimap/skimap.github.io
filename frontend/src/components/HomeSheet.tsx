@@ -78,7 +78,7 @@ export default function HomeSheet({open, onClose, home, answer, ownSpeed, low, b
                 <p data-testid="home-estimate" className="m-0 text-subhead">{way.guess ? format(t('home.guess'), {t: hhmm(UNKNOWN_LAST)}) : t('home.typed')}</p>
                 <label htmlFor={field} className="flex items-center gap-3 text-subhead font-semibold">
                     <span className="flex-1 min-w-0">{t('home.board')}</span>
-                    <input id={field} type="time" value={board ?? hhmm(UNKNOWN_LAST)} onChange={e => { if (/^\d\d:\d\d$/.test(e.target.value)) onBoard(e.target.value) }} className={`${fieldClass} !w-[128px] shrink-0 tabular-nums`}/>
+                    <input id={field} type="time" value={board ?? hhmm(UNKNOWN_LAST)} onChange={e => { if (/^\d\d:\d\d$/.test(e.target.value)) onBoard(e.target.value) }} className={`${fieldClass} !w-[152px] shrink-0 tabular-nums`}/>
                 </label>
             </div>}
             {showsWay && lifts.length > 0 && <ol data-testid="home-lifts" className="list-none m-0 p-0 divide-y divide-separator">

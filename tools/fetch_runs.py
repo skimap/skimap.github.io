@@ -26,17 +26,17 @@ import tempfile
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
     from osm_files import env_folder, features
-    from tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, wanted
+    from tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, ungroomed, wanted
 except ImportError:
     from tools.osm_files import env_folder, features
-    from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, wanted
+    from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, ungroomed, wanted
 
 URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def keep_feature(f, near, tracked=(), runs=()):
-    """The feature to keep (id, name, ref, difficulty, area, line) or None if it is not an operating downhill
+    """The feature to keep (id, name, ref, difficulty, area, `wild` if ungroomed, line) or None if it is not an operating downhill
     run near a ski area or of a tracked one. `area` is its first ski area; for a run kept only because of a
     tracked area it is that area, the smallest of its own (`runs`: run count per area)."""
     if not operating_downhill(f):
@@ -50,14 +50,14 @@ def keep_feature(f, near, tracked=(), runs=()):
     area = (ids[0] if close else smallest(ids, runs)) if ids else None
     return {"type": "Feature",
             "properties": {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"),
-                           "difficulty": p.get("difficulty"), "area": area},
+                           "difficulty": p.get("difficulty"), "area": area, **({"wild": True} if ungroomed(p) else {})},
             "geometry": {"type": "LineString", "coordinates": [[round(x, 6), round(y, 6)] for x, y, *_ in c]}}
 
 
 def slim(f):
     """What keep_feature reads of a run, to set it aside on disk."""
     p = f["properties"]
-    return {"properties": {**{k: p.get(k) for k in ("id", "name", "ref", "difficulty", "status", "uses")},
+    return {"properties": {**{k: p.get(k) for k in ("id", "name", "ref", "difficulty", "grooming", "status", "uses")},
                            "skiAreas": [{"properties": {"id": i}} for i in ski_area_ids(p)]},
             "geometry": {"type": "LineString", "coordinates": [c[:2] for c in f["geometry"].get("coordinates") or []]}}
 

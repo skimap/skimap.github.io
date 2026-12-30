@@ -55,6 +55,7 @@ except ImportError:
 from tools import osm_files
 from tools.clip_runs import Cover, line_between
 from tools.europe_names import name_features
+from tools.tracked_areas import ungroomed
 
 RUNS_URL = "https://tiles.openskimap.org/geojson/runs.geojson"
 LIFTS_URL = "https://tiles.openskimap.org/geojson/lifts.geojson"
@@ -72,7 +73,7 @@ def in_europe(lon, lat) -> bool:
 
 
 def keep_run(f):
-    """The run to keep (id, name, ref, difficulty, ski area, coordinates with heights), or None."""
+    """The run to keep (id, name, ref, difficulty, ski area, `wild` if ungroomed, coordinates with heights), or None."""
     g = f.get("geometry") or {}
     p = f.get("properties") or {}
     if g.get("type") != "LineString" or p.get("status") not in (None, "operating"):
@@ -87,7 +88,7 @@ def keep_run(f):
     pts = [[round(x[0], 6), round(x[1], 6)] + ([round(x[2], 1)] if len(x) > 2 and x[2] is not None else [])
            for x in c]
     return {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"), "diff": p.get("difficulty"),
-            "area": area, "c": pts}
+            "area": area, **({"wild": True} if ungroomed(p) else {}), "c": pts}
 
 
 def lift_line(f):

@@ -252,3 +252,8 @@ def test_nodes_have_no_heights_where_the_slopes_have_none():
 def test_an_edge_names_its_slope_or_lift():
     doc = area_docs([kr('r1', [(0, 300, 2300), (0, 0, 2000)])], [lf('L1', (0, 0), (0, 300))], speed, skip=set())['A']
     assert {(e[2], *(doc['lines'][i] for i in e[8])) for e in doc['edges']} == {(SKI, 'r1'), (LIFT, 'L1')}
+
+
+def test_an_ungroomed_route_of_an_area_is_marked():
+    doc = area_docs([{**kr('w', [(0, 300, 2300), (0, 0, 2000)]), 'wild': True}, kr('r1', [(400, 300, 2300), (400, 0, 2000)])], [], speed, skip=set())['A']
+    assert {doc['lines'][e[8][0]]: e[9:] for e in doc['edges'] if e[2] == SKI} == {'w': [1], 'r1': []}

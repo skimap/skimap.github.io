@@ -91,6 +91,11 @@ def operating_downhill(feature) -> bool:
             and 'downhill' in (p.get('uses') or []))
 
 
+def ungroomed(props) -> bool:
+    """True for a ski route that no machine prepares (a run of a resort may be one: "Pipe Line")."""
+    return props.get('grooming') == 'backcountry' or props.get('difficulty') in ('freeride', 'extreme')
+
+
 def ski_area_ids(props) -> list:
     ids = ((a.get('properties') or {}).get('id') for a in props.get('skiAreas') or [])
     return [i for i in ids if i]

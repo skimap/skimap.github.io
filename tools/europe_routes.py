@@ -73,7 +73,7 @@ def _downhill(r: dict) -> dict:
 
 def _feature(r: dict) -> dict:
     return {'type': 'Feature', 'properties': {'id': r['id'], 'name': r.get('name'), 'ref': r.get('ref'),
-                                              'difficulty': r.get('diff'), 'area': r['area']},
+                                              'difficulty': r.get('diff'), 'area': r['area'], 'wild': r.get('wild')},
             'geometry': {'type': 'LineString', 'coordinates': [[p[0], p[1]] for p in r['c']]}}
 
 

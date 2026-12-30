@@ -29,9 +29,17 @@ const CLOCKS: Record<string, string> = {
     BY: 'Europe/Moscow', RU: 'Europe/Moscow', TR: 'Europe/Moscow', AM: 'Asia/Tbilisi', AZ: 'Asia/Tbilisi', GE: 'Asia/Tbilisi',
 }
 
+/** Central Europe's: of most of the map. */
+export const HOME_CLOCK = 'Europe/Vienna'
+const clockOf = (country: string | null | undefined): string => CLOCKS[country ?? ''] ?? HOME_CLOCK
+
 const middle = ([w, s, e, n]: Resort['box']): LatLon => [(s + n) / 2, (w + e) / 2]
 const km = ([lat, lon]: LatLon, to: {lat: number; lon: number}) =>
     Math.hypot((to.lat - lat) * 111.2, (to.lon - lon) * 111.2 * Math.cos(lat * Math.PI / 180))
+
+/** The clock at a place: of the nearest ski area. */
+export const zoneAt = (at: LatLon, areas: EuArea[]): string =>
+    clockOf(areas.reduce<{area?: EuArea; far: number}>((best, area) => { const far = km(at, area); return far < best.far ? {area, far} : best }, {far: Infinity}).area?.country)
 
 const byDistance = (resort: Resort, sun: SunDirectory | null) =>
     (sun?.resorts ?? []).map(info => ({info, km: km(middle(resort.box), info)})).sort((a, b) => a.km - b.km)
@@ -48,7 +56,7 @@ export function rowPlace(resort: Resort, row: EuArea | undefined, sun: SunDirect
     const [lat, lon] = middle(resort.box)
     const elev = row?.elev ?? byDistance(resort, sun).find(x => x.km <= LEND_KM)?.info.elev
     if (elev === undefined) return null
-    return {name: `area:${resort.id}`, lat: row?.lat ?? lat, lon: row?.lon ?? lon, elev, tz: CLOCKS[resort.country ?? ''] ?? 'Europe/Vienna'}
+    return {name: `area:${resort.id}`, lat: row?.lat ?? lat, lon: row?.lon ?? lon, elev, tz: clockOf(resort.country)}
 }
 
 const dirs = new Map<string, Promise<SunDirectory>>()

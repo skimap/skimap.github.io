@@ -618,6 +618,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         dismissBanner();
     }, [following, show, dismissBanner]);
     const routeToMeet = useCallback((meet: Meet) => startThere(meetRouteStart(meet, String(Date.now()))), [startThere]);
+    const endRoute = () => { setFix(null); setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); };
     // "Split up and meet again"
     const split = useSplit({map, manifest, live, status: reports, wide, graph: meetGraph, top: sheets.top === 'split' ? 'find' : sheets.top === 'splitPick' ? 'pick' : null,
         onSent: () => setSheets(s => openSheet(closeSheet(closeSheet(s, 'split'), 'group'), 'splitPick')), onToast: showToast,
@@ -972,10 +973,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}
                                            bar={planned && !following ? {face: <RouteBarFace route={planned.route}/>, height: ROUTE_BAR_PX, bottom: BOTTOM_BAR + 8 + (sunPanelShown ? panelHeight : 0)} : undefined} status={reports}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
-                                       stopNames={planned?.stops} onReroute={(at, passed) => setFix({at, passed})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
+                                       stopNames={planned?.stops} onReroute={(at, passed) => setFix({at, passed})} onOpen={openFromBar} onStop={stopFollow} onArrived={splitCard && endRoute} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
                                        onProgress={p => { progress.current = p; }} pace={pace} above={splitCard}/>}
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
-                                               onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
+                                               onClear={endRoute} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)} above={splitCard}/>}
             <ResortSheet status={reports} resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}

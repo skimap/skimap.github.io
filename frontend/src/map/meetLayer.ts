@@ -37,7 +37,7 @@ export function flagImage(): {width: 32; height: 32; data: Uint8Array} {
 
 function ensure(map: maplibregl.Map) {
     if (map.getSource('meet')) return
-    map.addImage('meet-flag', flagImage())
+    if (!map.hasImage('meet-flag')) map.addImage('meet-flag', flagImage()) // a style change can keep the image and drop the rest
     map.addSource('meet', {type: 'geojson', data: EMPTY})
     map.addLayer({id: 'meet-flag', type: 'symbol', source: 'meet',
         layout: {'icon-image': 'meet-flag', 'icon-anchor': 'bottom-left', 'icon-allow-overlap': true}})

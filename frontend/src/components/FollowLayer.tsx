@@ -28,6 +28,8 @@ interface FollowLayerProps {
     onReroute: (at: LatLon, passed: number) => void;
     onOpen: () => void;
     onStop: () => void;
+    /** Instead of onStop when the guidance ended because the person is there. */
+    onArrived?: () => void;
     /** Pixels at the bottom the bar covers (0 when it is not shown). */
     onHeight: (px: number) => void;
     /** CSS bottom when the bar must clear the sun panel; unset keeps its own place. */
@@ -42,12 +44,12 @@ interface FollowLayerProps {
 
 /** Follows a route while mounted: reads the position feed, ticks the clock, re-routes, ends on arrival.
  * It holds the per-fix state itself, so a fix re-renders the bar and nothing above it. */
-export default function FollowLayer({route, to, stopNames = [], showBar, lastFix, onReroute, onOpen, onStop, onHeight, bottom, onProgress, pace = null, above}: FollowLayerProps) {
+export default function FollowLayer({route, to, stopNames = [], showBar, lastFix, onReroute, onOpen, onStop, onArrived, onHeight, bottom, onProgress, pace = null, above}: FollowLayerProps) {
     const driver = useRef(createFollowDriver()).current;
     const [follow, setFollow] = useState(driver.follow);
     const [now, setNow] = useState(() => Date.now());
-    const live = useRef({onReroute, onStop});
-    live.current = {onReroute, onStop};
+    const live = useRef({onReroute, onStop, onArrived});
+    live.current = {onReroute, onStop, onArrived};
     const progress = useRef(onProgress);
     progress.current = onProgress;
     const meter = useRef(createPaceMeter()).current;
@@ -65,7 +67,7 @@ export default function FollowLayer({route, to, stopNames = [], showBar, lastFix
         setFollow(driver.follow);
         for (const a of actions) {
             if (a.type === 'reroute') { const r = planned.current.route; live.current.onReroute(a.at, r ? stopsPassed(r, driver.follow) : 0); }
-            else live.current.onStop();
+            else ((driver.follow.arrived && live.current.onArrived) || live.current.onStop)();
         }
     };
 

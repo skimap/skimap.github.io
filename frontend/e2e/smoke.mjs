@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live [--only split]]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -2104,6 +2104,132 @@ async function viewport(browser, name, size, phone) {
     await mapReady(fp);
     await failing.close();
     console.log(`OK ${name} ${size.width}x${size.height}`);
+}
+
+/** Two phones split up at the top of a lift and meet again: one looks for the place, both choose a way, one is closed on the
+ * slope, and the other one still knows when it is expected, also after being loaded again without the group server. */
+async function splitScenario(browser) {
+    const top = {latitude: 46.10955, longitude: 12.49824, accuracy: 8}; // the top of Tremol 1, Piancavallo
+    const beside = {...top, longitude: 12.49834};
+    // Around noon wherever this runs, so that the lifts are open.
+    const shift = Math.max(-12, Math.min(14, 12 - new Date().getUTCHours()));
+    const phone = async (geolocation, size = {width: 375, height: 812}) => {
+        const c = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: size.width < 640, hasTouch: true, locale: 'en-US', geolocation, permissions: ['geolocation'],
+            timezoneId: `Etc/GMT${shift > 0 ? '-' : '+'}${Math.abs(shift)}`, serviceWorkers: 'block'});
+        await c.addInitScript(() => { window.__shared = []; navigator.share = async d => { window.__shared.push(d.url ?? d.text); }; });
+        const errors = [], page = await c.newPage();
+        page.on('pageerror', e => errors.push(String(e)));
+        page.on('console', m => { if (m.type() === 'error' && /Error:|\bat /.test(m.text())) errors.push(m.text().slice(0, 600)); });
+        return {c, page, errors};
+    };
+    const at = `#14/${top.latitude}/${top.longitude}`;
+    const shot = (p, name) => p.page.screenshot({path: path.join(out, `split-${name}.png`)});
+    const card = p => p.page.getByTestId('split-card');
+    const waitCard = (p, re, ms = 40000) => p.page.waitForFunction(([src]) => new RegExp(src).test(document.querySelector('[data-testid=split-card]')?.innerText ?? ''), [re.source], {timeout: ms});
+    const A = await phone(top), B = await phone(beside);
+    try {
+        step('split: Anna and Bea are in one group');
+        await A.page.goto(`${SITE}/${at}`);
+        await mapReady(A.page);
+        await openFriends(A.page);
+        await A.page.getByLabel('Your name').fill('Anna');
+        await A.page.getByRole('button', {name: 'Share my location'}).click();
+        await A.page.getByRole('button', {name: 'Invite friends'}).click();
+        await A.page.waitForFunction(() => window.__shared.length > 0, null, {timeout: 20000});
+        const group = /group=([A-Za-z0-9_-]{22})/.exec(await A.page.evaluate(() => window.__shared[0]))[1];
+        await B.page.goto(`${SITE}/?group=${group}${at}`);
+        await mapReady(B.page);
+        const join = B.page.getByRole('dialog', {name: 'Join the group?'});
+        await join.getByLabel('Your name').fill('Bea');
+        await join.getByRole('button', {name: 'Join and share my location', exact: true}).click();
+        await B.page.getByTestId('group-chip').waitFor();
+
+        step('split: Anna looks for a place');
+        const friends = A.page.getByRole('dialog', {name: /Ski with friends|Sharing with/});
+        await friends.getByText('Bea', {exact: true}).waitFor({timeout: 30000});
+        await shot(A, 'friends');
+        await friends.getByRole('button', {name: 'Split up and meet again'}).click();
+        const find = A.page.getByRole('dialog', {name: 'Split up', exact: true});
+        await find.getByTestId('split-place').waitFor({timeout: 30000});
+        const place = await find.getByTestId('split-place').innerText();
+        check(/Busa Grande|Casere/.test(place), `a lift that two ways lead to, got ${place}`);
+        await A.page.waitForFunction(() => window.__map.querySourceFeatures('split').length > 0, null, {timeout: 10000});
+        await find.getByRole('button', {name: 'Other place'}).waitFor({timeout: 20000});
+        await A.page.waitForTimeout(1200);
+        await shot(A, 'find');
+        await find.getByRole('button', {name: 'Other place'}).click();
+        check(await find.getByTestId('split-place').innerText() !== place, 'another place comes');
+        await find.locator('[data-way=hard]').click();
+        await A.page.waitForTimeout(900);
+        await shot(A, 'find-hard');
+        for (let i = 0; i < 6 && await find.getByTestId('split-place').innerText() !== place; i++) await find.getByRole('button', {name: 'Other place'}).click();
+        await find.getByTestId('split-send').click();
+
+        step('split: Anna goes the easier way');
+        const pickA = A.page.getByRole('dialog', {name: 'Which way do you go?'}), pickB = B.page.getByRole('dialog', {name: 'Which way do you go?'});
+        await pickA.waitFor({timeout: 10000});
+        await A.page.waitForFunction(() => /\d+ min/.test(document.querySelector('[data-testid=split-ways]')?.innerText ?? ''), null, {timeout: 20000});
+        await A.page.waitForTimeout(900);
+        await shot(A, 'pick');
+        await pickA.getByTestId('split-go-easy').click();
+        await A.page.getByTestId('follow-bar').waitFor({timeout: 30000});
+        await card(A).waitFor();
+
+        step('split: Bea is asked, and goes the harder way');
+        await pickB.waitFor({timeout: 40000});
+        check((await pickB.innerText()).includes('Anna'), 'the question says whose idea it is');
+        await B.page.waitForFunction(() => /Easier[\s\S]*Anna/.test(document.querySelector('[data-testid=split-ways]')?.innerText ?? ''), null, {timeout: 40000});
+        await shot(B, 'asked');
+        await pickB.getByTestId('split-go-hard').click();
+        await B.page.getByTestId('follow-bar').waitFor({timeout: 30000});
+        await waitCard(A, /Harder · Bea[\s\S]*≈\d\d:\d\d/);
+        await waitCard(B, /Easier · Anna[\s\S]*≈\d\d:\d\d/);
+        // A phone reports again and again; the browser only when it moves.
+        await A.c.setGeolocation({...top, longitude: top.longitude - 0.00006, accuracy: 7});
+        await B.c.setGeolocation({...top, longitude: top.longitude + 0.0002, accuracy: 7});
+        for (const p of [A, B]) await p.page.waitForFunction(() => /\d (m|km|min)/.test(document.querySelector('[data-testid=follow-bar]')?.innerText ?? ''), null, {timeout: 20000});
+        await A.page.waitForTimeout(700);
+        await shot(A, 'riding');
+        await shot(B, 'riding-hard');
+        const told = /Harder · Bea\s+(≈\d\d:\d\d)/.exec(await card(A).innerText())[1];
+
+        step('split: both phones go away, and Anna looks again where nothing answers');
+        await B.page.goto('about:blank');
+        await A.page.route('**/g/*', r => r.abort());
+        await A.page.reload();
+        await mapReady(A.page);
+        await waitCard(A, /Harder · Bea[\s\S]*≈\d\d:\d\d/, 20000);
+        await A.page.waitForTimeout(500);
+        await shot(A, 'back');
+        check((await card(A).innerText()).includes(told), `Bea is still expected at ${told}, got ${await card(A).innerText()}`);
+        await card(A).getByRole('button', {name: 'Route me there'}).click();
+        await A.page.getByTestId('follow-bar').waitFor({timeout: 30000});
+        await A.page.unroute('**/g/*');
+
+        step('split: they meet again');
+        const {lat, lon} = await A.page.evaluate(() => { const [f] = window.__map.querySourceFeatures('meet').filter(f => f.geometry.type === 'Point'); return f ? {lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1]} : {}; })
+            .then(p => p.lat ? p : {lat: 46.10513, lon: 12.51084});
+        for (const p of [A, B]) await p.c.setGeolocation({latitude: lat, longitude: lon, accuracy: 8});
+        await B.page.goto(`${SITE}/${at}`);
+        await mapReady(B.page);
+        await waitCard(B, /Everyone is there|Harder · you\s+there/, 60000);
+        await waitCard(A, /Everyone is there/, 60000);
+        await A.page.waitForTimeout(500);
+        await shot(A, 'there');
+        await card(A).getByRole('button', {name: 'Done'}).click();
+        await card(A).waitFor({state: 'detached', timeout: 10000});
+        await card(B).waitFor({state: 'detached', timeout: 40000});
+        check(A.errors.length === 0 && B.errors.length === 0, `no page errors: ${[...A.errors, ...B.errors]}`);
+    } catch (e) {
+        await shot(A, 'FAILED-anna').catch(() => {});
+        await shot(B, 'FAILED-bea').catch(() => {});
+        for (const x of [...A.errors, ...B.errors]) console.log(`  page error: ${x}`);
+        throw e;
+    } finally {
+        await A.c.close();
+        await B.c.close();
+    }
+    console.log('OK split up and meet again');
 }
 
 /** Two phones form a live group through the real server and see each other's dots. */
@@ -5672,7 +5798,8 @@ try {
     liveServer = spawn('python3', ['-m', 'live.server'], {cwd: REPO, stdio: 'inherit',
         env: {...process.env, LIVE_PORT: String(LIVE_PORT), LIVE_ORIGINS: SITE}});
     await new Promise(r => setTimeout(r, 1500));
-    await liveScenario(browser);
+    if (ONLY !== 'split') await liveScenario(browser);
+    if (manifest.routes) await splitScenario(browser); else console.log('skipped split: the site has no routes');
   } else {
     if (ONLY === 'viewport') { await viewport(browser, 'phone', {width: 375, height: 812}, true); await viewport(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'rotate') { await rotateScenario(browser, 'phone', {width: 390, height: 844}, true); await rotateScenario(browser, 'desktop', {width: 1280, height: 800}, false); }

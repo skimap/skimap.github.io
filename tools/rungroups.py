@@ -25,12 +25,15 @@ def _touches(a, b):
 PISTE_REF = re.compile(r'^(?:\d+[a-zA-Z]?|[A-Za-z]{1,2}\d+[a-zA-Z]?)$')
 
 
+def _tokens(value):
+    return [t.strip() for t in re.split(r'[;,]', value or '') if t.strip()]
+
+
 def _refs(value):
     """The piste numbers of a ref tag. OpenSkiData joins refs with ", " (OSM uses ";"), and circuits
     ("The Challenge", "Leogang-Runde") sit in the same tag: only number-like tokens are runs."""
     out = []
-    for r in re.split(r'[;,]', value or ''):
-        r = r.strip()
+    for r in _tokens(value):
         if PISTE_REF.match(r) and r not in out:
             out.append(r)
     return out
@@ -38,6 +41,15 @@ def _refs(value):
 
 def _elements(name):
     return [e.strip() for e in (name or '').split(',') if e.strip()]
+
+
+def _own_elements(p, ref):
+    """The names on a piece that are the run's own. A stretch shared by runs carries all of their names in the
+    order of their numbers ("11, 6" is "Nazionale Bassa, Busa Grande"); None when the two lists do not pair up."""
+    refs, els = _tokens(p.get('ref')), _elements(p.get('name'))
+    if ref not in refs or len(refs) == 1:  # a name-only piece has no number, also when it joined a numbered run
+        return els
+    return [els[refs.index(ref)]] if len(refs) == len(els) else None
 
 
 def _piece_keys(p):
@@ -141,7 +153,8 @@ def group_runs(features):
     piece_groups: dict[str, list[int]] = {}
     comp = _arealess_components(features)
     hosts = _name_hosts(features, comp)
-    names: list[list[str]] = []
+    names: list[dict[str, None]] = []   # the group's own names, in the order they come
+    shared: list[dict[str, None]] = []  # names on its pieces that may be another run's
     areas: list[str | None] = []
     for n, f in enumerate(features):
         p = f.get('properties') or {}
@@ -168,26 +181,30 @@ def group_runs(features):
             if i == len(groups):
                 groups.append(RunGroup(i, ref, nm, None, None))
                 shares.append({})
-                names.append([])
+                names.append({})
+                shared.append({})
                 areas.append(area)
             g = groups[i]
             g.name = g.name or nm
             g.pieces.append(pid)
             g.length_m += length
-            if nm and nm not in names[i]:
-                names[i].append(nm)
+            own = _own_elements(p, ref)
+            if own is None:
+                shared[i].update(dict.fromkeys(_elements(nm)))
+            else:
+                names[i].update(dict.fromkeys(own))
             if grade is not None:
                 shares[i][grade] = shares[i].get(grade, 0.0) + length
             piece_groups.setdefault(pid, []).append(i)
-    # a label is the piste number plus the most specific name element: the one fewest pieces carry
+    # a label is the piste number plus the most specific of its own names: the one fewest pieces carry
     carried = Counter()
     for f in features:
         p = f.get('properties') or {}
         for e in set(_elements(p.get('name'))):
             carried[p.get('area'), e] += 1
-    for g, sh, nms in zip(groups, shares, names):
+    for g, sh, own, others in zip(groups, shares, names, shared):
         g.grade = max(sh, key=sh.get) if sh else None
-        els = [e for nm in nms for e in _elements(nm)]
+        els = own or others
         best = min(els, key=lambda e: carried[areas[g.index], e]) if els else None
         g.label = run_label(g.ref, best if best is not None else g.name)
     return groups, piece_groups

@@ -615,8 +615,6 @@ async function offlineWithoutTracks(page, name, phone, area) {
         const pair = row && routePair(`routes/eu/${row[5]}.json`, area.point);
         check(pair, `${area.name} has a route file with a pair to plan`);
         await view(page, 14, lat, lon);
-        // the open legend would lie over the start
-        if (!phone) await page.getByRole('button', {name: 'Hide legend', exact: true}).click();
         const sheet = await planRoute(page, phone, pair);
         await planned(sheet);
         await page.screenshot({path: path.join(out, `${name}-offline-no-tracks-route.png`)});
@@ -716,6 +714,9 @@ async function clearRouteBar(page) {
 
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
+    // a laptop's open key would lie over the points
+    const hideKey = page.getByRole('button', {name: 'Hide legend', exact: true});
+    if (await hideKey.count()) await hideKey.click();
     await openRoute(page);
     const sheet = page.getByRole('dialog', {name: 'Plan a route'});
     await sheet.waitFor();
@@ -725,6 +726,8 @@ async function planRoute(page, phone, pair) {
         await page.getByText(`${which}: Tap the map`).waitFor();
         const [a, b] = await screenPair(page, pair.from, pair.to);
         const at = which === 'From' ? a : b;
+        check(await page.evaluate(({x, y}) => !!document.elementFromPoint(x, y)?.closest('.maplibregl-canvas-container'), at),
+            `nothing lies over the map where ${which} is tapped`);
         await tap(page, phone, at.x, at.y);
         await sheet.waitFor();
         check(await page.getByTestId('descent-sheet').count() === 0 && await page.getByTestId('segment-sheet').count() === 0,

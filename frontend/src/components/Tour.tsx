@@ -1,7 +1,8 @@
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react'
-import {format, useLang} from '../i18n'
+import {format, LANG_NAME, useLang} from '../i18n'
 import {cardPlace, tourSteps, type Box, type TourParts} from '../tour'
 import {Button} from '../ui/Button'
+import {LanguageIcon} from '../ui/icons'
 import {useWindowFocus} from '../ui/useWindowFocus'
 import {useBackClose} from './useBackClose'
 
@@ -43,7 +44,8 @@ function useTarget(selector: string | null, wide: boolean): {target: Box | null;
 
 /** The tour: the screen dims, one thing stays bright, and a card says what it is for. Mounted only while it runs. */
 export default function Tour({intro, parts, wide, onEnd, onSignIn}: TourProps) {
-    const {t} = useLang();
+    const {t, lang, setLang} = useLang();
+    const other = lang === 'hu' ? 'en' : 'hu';
     const {routes, live, day} = parts;
     const steps = useMemo(() => tourSteps({routes, live, day}), [routes, live, day]);
     const [at, setAt] = useState(intro ? -1 : 0);
@@ -70,6 +72,8 @@ export default function Tour({intro, parts, wide, onEnd, onSignIn}: TourProps) {
                  // Pointing at nothing: in the middle of a laptop's screen, by the thumb on a phone.
                  style={target ? place : wide ? {...place, bottom: undefined, top: '50%', transform: 'translateY(-50%)'} : {...place, bottom: `calc(${place.bottom}px + env(safe-area-inset-bottom))`}}
                  className="absolute flex flex-col bg-surface text-ink rounded-sheet shadow-control outline-none overflow-y-auto overscroll-contain p-4">
+                {!step && <Button small variant="secondary" data-testid="tour-language" lang={other} onClick={() => setLang(other)}
+                                  className="self-end mb-2 inline-flex items-center gap-2"><LanguageIcon size={20}/>{LANG_NAME[other]}</Button>}
                 <div aria-live="polite">
                     <h2 id={heading} className="m-0 text-title font-bold break-words">{t(step?.title ?? 'tour.welcome')}</h2>
                     <p className="m-0 mt-1 text-body text-ink-2 break-words">{t(step?.text ?? 'tour.welcomeText')}</p>

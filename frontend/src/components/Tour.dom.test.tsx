@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {STRINGS} from '../i18n'
+import {LangProvider, STRINGS} from '../i18n'
 import Tour from './Tour'
 
 const hu = STRINGS.hu;
@@ -79,6 +79,20 @@ describe('Tour', () => {
         unmount();
         render(<Tour intro parts={parts} wide={false} onEnd={() => {}}/>);
         expect(screen.queryByTestId('tour-sign-in')).toBeNull();
+    });
+    it('changes the language from the first card, with the other language named in its own words', () => {
+        localStorage.clear();
+        vi.stubGlobal('navigator', {language: 'de-AT'});
+        render(<LangProvider><Tour intro parts={parts} wide={false} onEnd={() => {}}/></LangProvider>);
+        expect(card().textContent).toContain(STRINGS.en['tour.welcome']);
+        press('Magyar');
+        expect(card().textContent).toContain(hu['tour.welcome']);
+        expect(localStorage.getItem('skimap.lang')).toBe('hu');
+        press('English');
+        expect(card().textContent).toContain(STRINGS.en['tour.welcome']);
+        press(STRINGS.en['tour.start']);
+        expect(screen.queryByTestId('tour-language')).toBeNull();
+        localStorage.clear();
     });
     it('keeps the keyboard inside', () => {
         render(<Tour intro parts={parts} wide={false} onEnd={() => {}}/>);

@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react'
-import {format, StringKey, useLang} from '../i18n'
+import {format, StringKey, LANG_NAME, useLang} from '../i18n'
 import {HelpIcon, HomeIcon, InfoIcon, LanguageIcon, LinkIcon, MailIcon, OfflineIcon, UpdateIcon} from '../ui/icons'
 import {ListGroup, ListRow} from '../ui/List'
 import BottomSheet from './BottomSheet'
@@ -44,7 +44,7 @@ export default function MoreSheet({open, onClose, rows, offlineValue, onRow}: Mo
             <ListGroup>
                 {rows.map(id => (
                     <ListRow key={id} testId={`more-${id}`} icon={ICON[id]} title={t(LABEL[id])}
-                             value={id === 'language' ? (lang === 'hu' ? 'Magyar' : 'English') : id === 'offline' ? offlineValue : undefined}
+                             value={id === 'language' ? LANG_NAME[lang] : id === 'offline' ? offlineValue : undefined}
                              chevron={id !== 'language' && id !== 'update' && id !== 'tour'}
                              onClick={id === 'language' ? () => setLang(lang === 'hu' ? 'en' : 'hu') : () => onRow(id)}/>
                 ))}

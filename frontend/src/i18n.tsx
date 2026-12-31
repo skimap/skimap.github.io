@@ -1,8 +1,11 @@
-// Hungarian / English UI strings. A phone or browser set to English starts in English, every other one in
-// Hungarian; a language picked in the menu is remembered and wins. Add a key to both languages.
+// Hungarian / English UI strings. A phone or browser set to Hungarian starts in Hungarian, every other one in
+// English; a language picked in the menu or on the tour's first card is remembered and wins. Add a key to both languages.
 import {createContext, ReactNode, useContext, useEffect, useState} from 'react'
 
 export type Lang = 'hu' | 'en';
+
+/** Each language in its own words, so that whoever needs it can read it. */
+export const LANG_NAME: Record<Lang, string> = {hu: 'Magyar', en: 'English'};
 
 export const STRINGS = {
     hu: {
@@ -2779,7 +2782,7 @@ function initialLang(): Lang {
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved === 'hu' || saved === 'en') return saved;
     } catch { /* private mode */ }
-    return /^en\b/i.test(navigator.language || '') ? 'en' : 'hu'; // public/push-sw.js has the same rule
+    return /^hu\b/i.test(navigator.language || '') ? 'hu' : 'en'; // public/push-sw.js has the same rule
 }
 
 interface LangState {

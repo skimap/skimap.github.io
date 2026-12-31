@@ -5400,6 +5400,12 @@ async function tourScenario(browser) {
             await page.goto(`${DAY_SITE}/`);
             await card.waitFor({timeout: 30000});
             await page.screenshot({path: path.join(out, `tour-${tag}-${locale}-0.png`)});
+            const first = await card.evaluate(c => { const a = c.getBoundingClientRect(); return {inside: a.top >= 0 && a.bottom <= innerHeight, cut: c.scrollHeight > c.clientHeight + 1, small: [...c.querySelectorAll('button')].filter(e => e.getBoundingClientRect().height < 44).length}; });
+            check(first.inside && !first.cut && first.small === 0, `${tag} ${locale}: the first card is whole (${JSON.stringify(first)})`);
+            const [here, there] = locale === 'hu-HU' ? ['Magyar', 'English'] : ['English', 'Magyar'];
+            await press(there);
+            await card.getByRole('button', {name: TEXT[locale === 'hu-HU' ? 'en-US' : 'hu-HU'].start, exact: true}).waitFor({timeout: 5000});
+            await press(here);
             await press(words.start);
             const seen = [];
             for (;;) {

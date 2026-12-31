@@ -687,7 +687,7 @@ async function planned(sheet, timeout = 15000) {
     await sheet.locator('[inert]').first().waitFor({state: 'detached', timeout: 5000});
 }
 // the minimised bar leaves the arrival out: it would go stale
-const BAR_SUMMARY = /^(\d+ h ?)?(\d+ min)?( · \d+ lifts?)?$/;
+const BAR_SUMMARY = /^(?=\d)(\d+ h ?)?(\d+ min)?( · \d+ lifts?)?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {

@@ -11,12 +11,14 @@ import time
 import urllib.request
 from collections import OrderedDict, namedtuple
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 URL = "http://127.0.0.1:8789"
 VARIABLES = ("temperature_2m", "relative_humidity_2m", "visibility", "cloud_cover_low", "cloud_cover_mid", "snowfall", "rain",
              "showers", "wind_speed_10m", "direct_normal_irradiance", "diffuse_radiation")
 DAYS = 4  # the sun view shows today and two more days, and today begins before midnight GMT in the east
 PAST_DAYS = 6  # an answer may be two days old, and the model looks three days back from it
+DAY_PARTS = 3  # the days are asked for in this many parts at once
 KEEP_S = 3600
 LATE_S = 3 * 3600  # until then an older one is shown at once, and a new one fetched for the next look
 FAILED_S = 60  # after a failure nobody asks again for this long
@@ -42,16 +44,32 @@ def read_weather(data):
     return Weather(elev, calendar.timegm(start), hours)
 
 
-def join(answers):
-    """The answers to one question for each of VARIABLES, as Weather; ValueError when they do not belong together."""
+def day_parts(now):
+    """The first and last day of each part, GMT, as Open-Meteo wants them."""
+    first, n = datetime.fromtimestamp(now, timezone.utc).date() - timedelta(days=PAST_DAYS), PAST_DAYS + DAYS
+    cuts = [n * i // DAY_PARTS for i in range(DAY_PARTS + 1)]
+    return [(str(first + timedelta(days=a)), str(first + timedelta(days=b - 1))) for a, b in zip(cuts, cuts[1:])]
+
+
+def join(parts, answers):
+    """The answers to one question for each of VARIABLES and then each of `parts`, as Weather; ValueError when they are
+    not the hours that were asked for."""
     try:
-        hourly = {"time": answers[0]["hourly"]["time"]}
-        for name, data in zip(VARIABLES, answers):
-            if data["hourly"]["time"] != hourly["time"]:
+        hourly, answers, times = {}, iter(answers), None
+        for name in VARIABLES:
+            hours, hourly[name] = [], []
+            for (first, last), data in zip(parts, answers):
+                got = data["hourly"]["time"]
+                if (got[0], got[-1]) != (f"{first}T00:00", f"{last}T23:00"):
+                    raise ValueError("other hours")
+                hours += got
+                hourly[name] += data["hourly"][name]
+                elev = data["elevation"]
+            if times not in (None, hours):
                 raise ValueError("other hours")
-            hourly[name] = data["hourly"][name]
-        return read_weather({"elevation": answers[0]["elevation"], "hourly": hourly})
-    except (KeyError, TypeError):
+            times = hours
+        return read_weather({"elevation": elev, "hourly": {"time": times, **hourly}})
+    except (IndexError, KeyError, TypeError):
         raise ValueError("not a forecast") from None
 
 
@@ -133,13 +151,17 @@ class SnowWeather:
         return weather
 
     def _ask(self, place):
-        """One question for each value, all at once: in a new area the copy fetches some 100 small pieces from far away,
-        and within one question it does so one after the other."""
-        def one(name):
+        """One question for each value and part of the days, all at once: in a new area the copy fetches some 100 small
+        pieces from far away (many more where it has the French model), and within one question it does so one after the
+        other."""
+        def one(what):
+            name, (first, last) = what
             url = (f"{self.url}/v1/forecast?latitude={place[0]}&longitude={place[1]}&hourly={name}"
-                   f"&past_days={PAST_DAYS}&forecast_days={DAYS}&timezone=GMT")
+                   f"&start_date={first}&end_date={last}&timezone=GMT")
             with self._open(url, timeout=TIMEOUT_S) as r:
                 return json.loads(r.read(MAX_BYTES))
 
-        with ThreadPoolExecutor(len(VARIABLES)) as pool:
-            return join(list(pool.map(one, VARIABLES)))
+        parts = day_parts(self._clock())
+        asks = [(name, part) for name in VARIABLES for part in parts]
+        with ThreadPoolExecutor(len(asks)) as pool:
+            return join(parts, list(pool.map(one, asks)))

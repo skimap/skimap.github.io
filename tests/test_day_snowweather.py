@@ -2,11 +2,12 @@
 import io
 import json
 import threading
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from day.snowweather import AHEAD, AT_ONCE, FAILED_S, KEEP_S, LATE_S, PLACES, VARIABLES, SnowWeather, read_weather
+from day.snowweather import AHEAD, AT_ONCE, DAY_PARTS, FAILED_S, KEEP_S, LATE_S, PLACES, VARIABLES, SnowWeather, read_weather
 
 
 def answer(hours=3, **more):
@@ -14,11 +15,24 @@ def answer(hours=3, **more):
     return {"elevation": 2275.0, "hourly": hourly, **more}
 
 
+def asked_for(url, shift=0):
+    """The answer of a good weather copy: the asked value for every hour of the asked days, as day * 100 + hour."""
+    q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+    day, last = (date.fromisoformat(q[k]) + timedelta(shift) for k in ("start_date", "end_date"))
+    times, values = [], []
+    while day <= last:
+        times += [f"{day}T{h:02d}:00" for h in range(24)]
+        values += [day.day * 100.0 + h for h in range(24)]
+        day += timedelta(1)
+    return {"elevation": 2275.0, "hourly": {"time": times, q["hourly"]: values}}
+
+
 class Copy:
-    """Stands in for our weather copy."""
+    """Stands in for our weather copy. `body`: what it says instead of a good answer; None: it is down."""
+    GOOD = object()
 
     def __init__(self):
-        self.urls, self.now, self.body, self.waiting = [], 1000.0, answer(), []
+        self.urls, self.now, self.body, self.waiting = [], 1768564800.0, self.GOOD, []  # noon on 16 January 2026
         self.weather = SnowWeather("http://127.0.0.1:1/", self.open, lambda: self.now, self.waiting.append)
 
     def open(self, url, timeout):
@@ -26,15 +40,11 @@ class Copy:
         self.urls.append(url)
         if self.body is None:
             raise OSError
-        body = self.body
-        if isinstance(body, dict) and body.get("hourly"):  # only what was asked for, as the real one
-            asked = parse_qs(urlsplit(url).query)["hourly"][0].split(",")
-            body = {**body, "hourly": {k: v for k, v in body["hourly"].items() if k in ("time", *asked)}}
-        return io.BytesIO(json.dumps(body).encode())
+        return io.BytesIO(json.dumps(asked_for(url) if self.body is self.GOOD else self.body).encode())
 
     def questions(self):
-        """How often the weather of a place was asked for: each time once for every value, the temperature first."""
-        return sum("hourly=temperature_2m&" in url for url in self.urls)
+        """How often the weather of a place was asked for: the temperature of the first days goes first."""
+        return sum("hourly=temperature_2m&" in url for url in self.urls if "start_date=2026-01-10" in url)
 
     def background(self):
         while self.waiting:
@@ -44,17 +54,18 @@ class Copy:
 def test_one_question_an_hour_for_a_place():
     c = Copy()
     got = c.weather.at(47.20012, 12.69988)
-    assert (got.elev, got.start, len(got.hours["rain"])) == (2275.0, 1768521600, 3)
+    assert (got.elev, got.start) == (2275.0, 1768003200)  # 10 January: six days back
     assert set(got.hours) == set(VARIABLES)
+    assert all(hours == [d * 100 + h for d in range(10, 20) for h in range(24)] for hours in got.hours.values())
     assert c.weather.at(47.2, 12.7) is got and c.questions() == 1
-    assert "http://127.0.0.1:1/v1/forecast?latitude=47.2&longitude=12.7&hourly=rain&past_days=6&forecast_days=4&timezone=GMT" in c.urls
+    assert "http://127.0.0.1:1/v1/forecast?latitude=47.2&longitude=12.7&hourly=rain&start_date=2026-01-10&end_date=2026-01-12&timezone=GMT" in c.urls
     assert not any("elevation" in url for url in c.urls)
     c.weather.at(47.21, 12.7)
     assert c.questions() == 2
 
 
-def test_the_values_are_asked_for_side_by_side():
-    c, together = Copy(), threading.Barrier(len(VARIABLES), timeout=5)
+def test_the_values_and_parts_of_the_days_are_asked_for_side_by_side():
+    c, together = Copy(), threading.Barrier(len(VARIABLES) * DAY_PARTS, timeout=5)
     alone = c.open
 
     def open_(url, timeout):
@@ -105,15 +116,9 @@ def test_a_failure_is_no_weather_and_rests_a_minute(bad, capsys):
     assert c.weather.at(47.2, 12.7) is not None
 
 
-def test_values_of_different_hours_are_not_put_together(capsys):
+def test_other_hours_than_those_asked_for_are_not_put_together(capsys):
     c = Copy()
-
-    def open_(url, timeout):  # midnight passed between two of the questions
-        day = 17 if "=rain&" in url else 16
-        name = parse_qs(urlsplit(url).query)["hourly"][0]
-        return io.BytesIO(json.dumps({"elevation": 2275.0, "hourly": {"time": [f"2026-01-{day}T00:00"], name: [1.0]}}).encode())
-
-    c.weather._open = open_
+    c.weather._open = lambda url, timeout: io.BytesIO(json.dumps(asked_for(url, shift="=rain&" in url)).encode())
     assert c.weather.at(47.2, 12.7) is None
 
 

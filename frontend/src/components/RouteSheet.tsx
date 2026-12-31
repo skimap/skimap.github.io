@@ -7,7 +7,7 @@ import {radioKeys, radioTab} from '../ui/radioKeys'
 import {tileUrl, type Manifest} from '../map/manifest'
 import {fitOptions} from '../map/bearing'
 import {locate} from '../map/position'
-import {setAvoided as drawAvoided, setPins, setRoute, stepColor, type Pin} from '../map/routeLayer'
+import {gradeOf, setAvoided as drawAvoided, setPins, setRoute, stepColor, type Pin} from '../map/routeLayer'
 import {markPlace, showWayMarks} from '../map/wayMarks'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
@@ -20,7 +20,7 @@ import {useWays, type RouteSun, type Trouble, type WaysFor} from '../route/useWa
 import {addAvoided, addStop, dropDone, removeStop, reverseStops, setPause, swapStops, usePlaces, type Places} from '../route/usePlaces'
 import {avoidedName, closedEdges, closedLines, groomed, moving, type Avoided, type AvoidKind} from '../route/ways'
 import {liftFoot, type AimedLift} from '../route/liftFoot'
-import {liftsCloseFlag, nearestName, type LatLon, type Mode, type PassedStop, type RouteResult, type Step} from '../route/graph'
+import {liftsCloseFlag, nearestName, tooSteep, type LatLon, type Mode, type PassedStop, type RouteResult, type Step} from '../route/graph'
 import type {Departure} from '../route/plan'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
@@ -73,6 +73,15 @@ export function stepName(s: Step, t: (k: StringKey) => string): string {
         : s.name !== null && /^\d+ ?[a-z]?$/i.test(s.name) ? format(t('route.run'), {x: s.name}) // "2" alone says nothing
         : s.name ?? (s.runGrade === 0 || s.runGrade === 1 || s.runGrade === 2 ? t(`route.unnamed${s.runGrade}`) : t('route.ski'));
 }
+
+/** ", 48% over 100 m" for a slope with a part of a harder colour than its grade, else nothing. */
+const harderPart = (s: Step, t: (k: StringKey) => string) => s.steep === undefined || s.grade === null || gradeOf(s.steep) <= gradeOf(s.grade) ? ''
+    : `, ${format(t('route.over100'), {n: `${s.est ? '≈' : ''}${s.steep}`})}`;
+
+/** The step with the steepest of the parts over the limit of `mode`. */
+const steepestPart = (steps: Step[], mode: Mode): Step | undefined => steps.filter(s => tooSteep(s, mode)).sort((a, b) => b.steep! - a.steep!)[0];
+const steepText = (key: 'route.steepPart' | 'route.small.steep', s: Step, t: (k: StringKey) => string) =>
+    format(t(key), {x: stepName(s, t), n: `${s.est ? '≈' : ''}${s.steep}`});
 
 const reportedName = (r: Reported, t: (k: StringKey) => string) =>
     stepName({kind: r.lift ? 'lift' : 'ski', name: r.name, runGrade: r.grade} as Step, t);
@@ -146,11 +155,11 @@ export const planKey = (fromKind: FromPoint['kind'], r: {from: LatLon; to: LatLo
 const breakText = (seconds: number, t: (k: StringKey) => string) => format(t('route.breakOf'), {time: howLong(seconds, t)});
 
 /** The small sheet's second line: the breaks, and what makes the arrival above it no plain "now plus so many minutes". */
-export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]; shut?: boolean; out?: string; pause?: number}, now: Date, t: (k: StringKey) => string): string | null {
+export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]; steep?: string; shut?: boolean; out?: string; pause?: number}, now: Date, t: (k: StringKey) => string): string | null {
     if (p.pause) return [breakText(p.pause, t), smallNote({...p, pause: 0}, now, t)].filter(Boolean).join(' · ');
     if (p.shut) return t('route.small.shut');
     if (p.departs === 'stopped' || p.departs === 'chosen') return leavesText(p.depart, now, t);
-    return p.closed.length > 0 ? t('route.small.closed') : p.out ? format(t('route.small.out'), {x: p.out}) : null;
+    return p.closed.length > 0 ? t('route.small.closed') : p.steep ?? (p.out ? format(t('route.small.out'), {x: p.out}) : null);
 }
 
 const leavesText = (depart: Date, now: Date, t: (k: StringKey) => string) =>
@@ -347,6 +356,7 @@ function RouteTimes(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose' | 'leav
 function RouteAnswer(p: StepsProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
     const r = p.result;
+    const steep = r?.ok ? steepestPart(r.steps, p.mode) : undefined;
     const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
     const failure = r && !r.ok ? ({
         'start-off-network': 'route.startOff', 'end-off-network': 'route.endOff', 'no-route': noRoute,
@@ -393,6 +403,11 @@ function RouteAnswer(p: StepsProps) {
                             {format(t('route.steepest'), {n: `${r.steepestEst ? '≈' : ''}${Math.round(r.steepest)}`})}
                         </p>
                     )}
+                    {steep && (
+                        <p data-testid="route-steep" className="m-0 mt-1 text-subhead font-semibold">
+                            {steepText('route.steepPart', steep, t)}
+                        </p>
+                    )}
                     {p.reports && <ReportedClosed lang={p.lang} reports={p.reports} nameOf={x => reportedName(x, t)}/>}
                 </div>
             )}
@@ -434,7 +449,7 @@ function RouteList(p: StepsProps) {
                                 {(board || (s.kind === 'ski' && s.grade !== null)) && (
                                     <span className="block text-subhead text-ink-2">
                                         {board}
-                                        {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%`}
+                                        {s.kind === 'ski' && s.grade !== null && `${s.est ? '≈' : ''}${Math.round(s.grade)}%${harderPart(s, t)}`}
                                         {flagged && <b className="ml-2 text-danger">{t('route.closed')}</b>}
                                     </span>
                                 )}
@@ -904,6 +919,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} avoid={picking === 'avoid'} onPick={(at, name, kind) => choose(picking, at, name, kind)}
         centre={() => placeUnder(map, mark.current)}/> : undefined;
     const goable = !following && !!computed && computed.result.ok;
+    const steepSmall = computed?.result.ok ? steepestPart(computed.result.steps, mode) : undefined;
     const swap = following ? undefined : () => {
         const sw = swapPoints(from, to);
         request.current++; // an answer still on its way must not move the start
@@ -982,7 +998,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox} folds bar={bar}
                                  small={goable && computed?.result.ok ? {
                                      above: infos.length > 0 && <div data-shared className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
-                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({pause: computed.result.pause, departs: computed.why, depart: computed.depart, closed, shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
+                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({pause: computed.result.pause, departs: computed.why, depart: computed.depart, closed, steep: steepSmall && steepText('route.small.steep', steepSmall, t), shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
                                      action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
                                  } : undefined} shrink={plan}>
                         {/* the answer first: under the switches it would be below the edge of the sheet */}

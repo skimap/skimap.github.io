@@ -96,6 +96,27 @@ describe('RouteBody', () => {
         expect(est).toContain(STRINGS.en['route.estimated']);
         expect(est).toContain('steepest ≈22%');
     });
+    describe('a part of a slope over the limit', () => {
+        const ski = (over: object) => ({kind: 'ski' as const, name: '10', time: 60, grade: 33, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 3, runGrade: null, ...over});
+        const res = (...steps: ReturnType<typeof ski>[]): RouteResult => ({ok: true, total: 600, lifts: 0, steepest: 48, steepestEst: false, steps});
+        const PART = 'data-testid="route-steep"';
+        it('is told with its slope and how steep it is, in both languages', () => {
+            const r = res(ski({steep: 42, name: '9'}), ski({steep: 48}));
+            expect(html({result: r, mode: 'red'})).toContain('Run 10 has a steeper part: 48% over 100 m. There is no good way around it.');
+            expect(html({result: r, mode: 'red', lang: 'hu'})).toContain('van egy meredekebb része, 100 méteren 48%. Nincs jó kerülőút.');
+        });
+        it('is not told within the limit, nor with "Fastest", which has none', () => {
+            expect(html({result: res(ski({steep: 40})), mode: 'red'})).not.toContain(PART);
+            expect(html({result: res(ski({steep: 40, grade: 20})), mode: 'blue'})).toContain(PART);
+            expect(html({result: res(ski({steep: 48})), mode: 'fastest'})).not.toContain(PART);
+            expect(html({result: res(ski({})), mode: 'red'})).not.toContain(PART);
+        });
+        it('stands in its step too when it is of a harder colour, also with "Fastest"', () => {
+            expect(html({result: res(ski({steep: 48})), mode: 'fastest'})).toContain('33%, 48% over 100 m');
+            expect(html({result: res(ski({steep: 48, est: true})), mode: 'fastest'})).toContain('≈33%, ≈48% over 100 m');
+            expect(html({result: res(ski({steep: 38})), mode: 'fastest'})).not.toContain('over 100 m');
+        });
+    });
     it('flags a boarding after closing and offers the route without lifts', () => {
         const h = html({closed: [3]});
         expect(h).toContain('after closing');
@@ -660,6 +681,10 @@ describe('smallNote', () => {
     it('says how much of the time is a break, before a warning', () => {
         expect(smallNote({departs: 'now', depart: now, closed: [], pause: 5400}, now, t)).toBe('1 h 30 min of it break');
         expect(smallNote({departs: 'now', depart: now, closed: [1], pause: 900}, now, t)).toBe(`15 min of it break · ${STRINGS.en['route.small.closed']}`);
+    });
+    it('names a part over the limit, unless a lift will have closed', () => {
+        expect(smallNote({departs: 'now', depart: now, closed: [], steep: 'Run 10: 48% over 100 m', out: 'X'}, now, t)).toBe('Run 10: 48% over 100 m');
+        expect(smallNote({departs: 'now', depart: now, closed: [1], steep: 'Run 10: 48% over 100 m'}, now, t)).toBe(STRINGS.en['route.small.closed']);
     });
     it('is silent for a way that starts now', () => {
         expect(smallNote({departs: 'now', depart: now, closed: []}, now, t)).toBeNull();

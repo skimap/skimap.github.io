@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from tools.edge_grades import (climb_edge, dem_steepness, grade_edge, keep_still, speed_model, speed_table,
+from tools.edge_grades import (climb_edge, dem_steepness, grade_edge, keep_still, speed_model, speed_table, steepest_part,
                                 table_speed)
 from tools.network import NetEdge, Span
 from tools.rungroups import M_PER_DEG as M_LAT
@@ -162,3 +162,46 @@ def test_keep_still_adds_drift_up_against_the_published_value():
 def test_keep_still_ignores_a_table_it_cannot_read(old):
     new = table(overall=10.1, b0=10.1)
     assert keep_still(new, old) == new
+
+
+def long_edge(metres=300, reverse=False):
+    coords = [[LON0, north(0)], [LON0, north(metres)]]
+    return NetEdge(0, 1, 1, coords[::-1] if reverse else coords, 0, [Span('p', 0, metres)], flat=False, reverse=reverse)
+
+
+def test_steepest_part_is_the_steepest_100_m_and_where_it_begins():
+    prof = [20.0] * 12 + [48.0] * 10 + [20.0] * 9
+    assert steepest_part(long_edge(), {'p': prof}, None) == (48.0, 120)
+
+
+def test_a_spike_is_spread_over_100_m():
+    prof = [20.0] * 12 + [120.0] + [20.0] * 18
+    assert steepest_part(long_edge(), {'p': prof}, None)[0] == 30.0
+
+
+def test_steepest_part_of_an_edge_against_its_piece_is_counted_from_its_own_start():
+    prof = [20.0] * 5 + [48.0] * 10 + [20.0] * 16
+    grade, start = steepest_part(long_edge(reverse=True), {'p': prof}, None)
+    assert grade == pytest.approx(48, abs=3) and start == pytest.approx(150, abs=10)
+
+
+def test_steepest_part_reads_the_terrain_along_the_line_not_across_it():
+    def down_north(lon, lat):
+        return 1500 - (np.asarray(lat) - LAT0) * M_LAT * 0.3
+    assert steepest_part(long_edge(), {}, down_north) == (30.0, 0)
+    assert steepest_part(long_edge(), {}, plane(60))[0] == 0.0  # a traverse
+
+
+def test_measured_goes_before_the_terrain_in_the_steepest_part():
+    def down_north(lon, lat):
+        return 1500 - (np.asarray(lat) - LAT0) * M_LAT * 0.5
+    prof = [20.0] * 16 + [None] * 15
+    assert steepest_part(long_edge(), {'p': prof}, down_north) == (50.0, 160)
+
+
+def test_no_steepest_part_without_100_known_metres():
+    assert steepest_part(long_edge(90), {'p': [30.0] * 10}, None) is None
+    assert steepest_part(long_edge(), {}, None) is None
+    assert steepest_part(long_edge(), {'p': [30.0] * 9 + [None] + [30.0] * 9 + [None] * 12}, None) is None
+    nowhere = lambda lon, lat: np.full(np.shape(lon), np.nan)
+    assert steepest_part(long_edge(), {}, nowhere) is None

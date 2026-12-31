@@ -72,6 +72,12 @@ def test_area_docs_groups_by_area_skips_and_marks_ski_edges_estimated():
     assert any(e[2] == LIFT for e in docs['B']['edges'])
 
 
+def test_area_docs_tell_the_steepest_100_m_from_the_slopes_own_heights():
+    runs = [kr('r1', [(0, 600, 2240), (0, 300, 2180), (0, 200, 2130), (0, 0, 2090)])]
+    e, = [e for e in area_docs(runs, [], speed, skip=set())['A']['edges'] if e[2] == 1]
+    assert e[4] == 20.0 and e[10] == pytest.approx(50, abs=1) and e[11] == pytest.approx(300, abs=10)
+
+
 def test_area_docs_mark_a_lift_that_takes_people_back():
     lifts = [{**lf('L1', (-300, 0), (0, 300)), 'back': True}, lf('L2', (0, 0), (0, 300))]
     runs = area_docs([kr('r', [(0, 300, 1900), (0, 0, 1800)])], lifts, speed, skip=set())['A']['runs']
@@ -262,4 +268,4 @@ def test_an_edge_names_its_slope_or_lift():
 
 def test_an_ungroomed_route_of_an_area_is_marked():
     doc = area_docs([{**kr('w', [(0, 300, 2300), (0, 0, 2000)]), 'wild': True}, kr('r1', [(400, 300, 2300), (400, 0, 2000)])], [], speed, skip=set())['A']
-    assert {doc['lines'][e[8][0]]: e[9:] for e in doc['edges'] if e[2] == SKI} == {'w': [1], 'r1': []}
+    assert {doc['lines'][e[8][0]]: e[9:] for e in doc['edges'] if e[2] == SKI} == {'w': [1, 100, 0], 'r1': [0, 100, 0]}

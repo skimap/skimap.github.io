@@ -74,8 +74,8 @@ describe('BottomSheet', () => {
 describe('BottomSheet lift', () => {
     it('subtracts the lift from the maximum height and keeps the safe area only when not lifted', () => {
         const h = renderToStaticMarkup(<BottomSheet open lift={200} onClose={noop} title="Route">x</BottomSheet>);
-        expect(h).toContain('max-h-[calc(60vh-var(--sheet-lift))]');
-        expect(h).toContain('max-h-[calc(60dvh-var(--sheet-lift))]');
+        expect(h).toContain('max-h-[calc(68vh-var(--sheet-lift))]');
+        expect(h).toContain('max-h-[calc(68dvh-var(--sheet-lift))]');
         expect(h).toContain('pb-4');
         expect(h).not.toContain('safe-area-inset-bottom');
         const plain = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);

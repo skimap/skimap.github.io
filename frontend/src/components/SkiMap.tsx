@@ -124,11 +124,15 @@ import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
 import AccountSheet from './AccountSheet'
 import AccountWindow, {ReportsDock, reportsTarget, type AccountTab} from './AccountWindow'
-import {DescentStats, loadDescentStats} from '../map/descents'
+import {DESCENTS_FROM, DescentStats, loadDescentStats} from '../map/descents'
+import {useZoomedTo} from '../map/useZoomedTo'
 import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, lowEdge} from '../map/segments'
+import type {SunTap} from '../map/tapRun'
+import {useSunSnow} from '../snow/useSunSnow'
+import {edgeAspect} from '../sun/strip'
 import {NODE_SNAP_M, type LatLon, type Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, putAway, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {subscribeOffer, updatedNotice, updateOffered, UpdateResult} from '../offline/update'
@@ -297,12 +301,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // Reported descents the owner hid; nothing is fetched while the day server is off.
     const descentsUrl = tileUrl(manifest, 'descents');
     const [allStats, setAllStats] = useState<DescentStats[] | null>(null);
+    const runsShown = useZoomedTo(map, DESCENTS_FROM);
     useEffect(() => {
-        if (!dayEnabled() || !map) return; // the map comes first
+        if (!dayEnabled() || !runsShown) return; // the map comes first
         let live = true;
         loadDescentStats(descentsUrl).then(m => { if (live) setAllStats([...m.values()]); }).catch(() => {});
         return () => { live = false; };
-    }, [descentsUrl, map]);
+    }, [descentsUrl, runsShown]);
     const {ids: hidden, segments: hiddenSegments, add: addHidden} = useHiddenSet(allStats, manifest.version, manifest.segments);
     const daySession = useDaySession();
     // What the report sheet is about, and which sheet the sign-in sheet returns to.
@@ -334,6 +339,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // Sun mode: the run card is the sun sheet. It opens with an edge and, closed any way, drops the edge.
     const {edge: sunEdge, selectEdge: selectSunEdge} = sun;
     const closeSun = useCallback(() => { hide('sun'); selectSunEdge(null); }, [hide, selectSunEdge]);
+    const [sunTap, setSunTap] = useState<SunTap | null>(null);
+    const tapSun = useCallback((edge: number | null, tap?: SunTap) => { setSunTap(tap ?? null); selectSunEdge(edge); }, [selectSunEdge]);
+    const sunSnow = useSunSnow({map, tap: dayEnabled() && sunEdge !== null ? sunTap : null, statsUrl: manifest.segstats && tileUrl(manifest, 'segstats'),
+        aspect: sun.block && sunEdge !== null ? edgeAspect(sun.block, sunEdge) : null, recorded, hidden: hiddenSegments});
     useEffect(() => { if (sunEdge !== null) show('sun'); else hide('sun'); }, [sunEdge, show, hide]);
     // Another sheet opening over the card ends the run selection, so no highlight lingers without its card.
     const sunHeld = held(sheets, 'sun');
@@ -911,7 +920,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={sun.selectEdge} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={tapSun} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -922,7 +931,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             </div>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} onOwnWeather={explainOwnWeather} raised={chrome.bottomBar}/>}
-            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
+            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} snow={sunSnow} onOwnWeather={explainOwnWeather} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
             <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight, belowToolbar: wide && chrome.searchHidden})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
                 {!chrome.searchHidden && <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>
@@ -1077,8 +1086,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <LiftSheet home={homeRow(lift?.name ?? null)} lift={isOpen(sheets, 'lift') ? lift : null} onClose={() => hide('lift')} onBox={setCardBox}
                        status={LIVE_URL ? {...liftReports, now: reports.now, own: reports.own, faint: faintLines} : undefined}
                        onRouteHere={hasRoutes(manifest) && lift ? () => routeTo(lift.at, lift) : undefined} place={placeOn('lift', {kind: 'lift', name: lift?.name, lift: lift ?? undefined})}/>
-            <EstimateSheet home={homeRow()} status={reports} snow={snowOn('estimate')} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
-            {manifest.segstats && <SegmentSheet home={homeRow()} status={reports} lines={segmentLines} snow={snowOn('segment')} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
+            <EstimateSheet home={homeRow()} status={reports} snow={snowOn('estimate')} onOwnWeather={explainOwnWeather} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
+            {manifest.segstats && <SegmentSheet home={homeRow()} status={reports} lines={segmentLines} snow={snowOn('segment')} onOwnWeather={explainOwnWeather} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
             {tourShown && <Tour intro={tour === 'first'} parts={{routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled()}} wide={wide} onEnd={endTour}
                                 onSignIn={dayEnabled() && !daySession.signedIn ? () => { endTour(); openAccount(); } : undefined}/>}
         </div>

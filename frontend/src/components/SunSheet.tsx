@@ -1,12 +1,16 @@
-import {useMemo} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import {format, useLang, type Lang} from '../i18n'
 import {SUN_COLORS} from '../legend'
-import {CELLS, DAY_END, DAY_START, STEP} from '../sun/clock'
+import {pointAt, snowHours, type SnowHours, type SnowPlace} from '../snow/snow'
+import type {SunSnow} from '../snow/useSunSnow'
+import {CELLS, DAY_END, DAY_START, localToDate, STEP} from '../sun/clock'
 import {hourAt, snowLast24h} from '../sun/forecast'
 import {hints} from '../sun/hints'
 import {useSlot, type SlotStore} from '../sun/slot'
 import {edgeAspect, edgeStrip} from '../sun/strip'
+import {Fold} from '../ui/Fold'
 import BottomSheet from './BottomSheet'
+import SnowTile, {SnowBones, SnowEstimate} from './SnowTile'
 import {dayOptions, resortToday} from './SunPanel'
 import type {SunModel} from './useSun'
 import {useBackClose} from './useBackClose'
@@ -18,6 +22,10 @@ interface SunSheetProps {
     lang: Lang;
     /** Height of the time panel the card lies on. */
     lift?: number;
+    /** The slope whose snow the day server knows; null while that server is off. */
+    snow?: SunSnow | 'wait' | null;
+    /** The check of our own weather server was tapped. */
+    onOwnWeather?: () => void;
 }
 
 const TICKS = [8, 10, 12, 14, 16, 17];
@@ -30,8 +38,24 @@ function Marker({slot}: { slot: SlotStore }) {
                 className="absolute -top-1 w-[3px] h-[30px] -ml-px rounded-[2px] bg-ink shadow-[0_0_0_1px_var(--surface)]" style={{left: `${left}%`}}/>;
 }
 
-/** The day of one tapped run: its light from 8:00 to 17:00, and what the snow probably does. */
-export default function SunSheet({model, open, onClose, lang, lift}: SunSheetProps) {
+/** The snow model's hours there. undefined: on their way; null: there are none. */
+function useSnowHours(place: SnowPlace | null): SnowHours | null | undefined {
+    const [lat, lon] = place?.at ?? [null, null], aspect = place?.aspect ?? null, slope = place?.slope ?? null;
+    const key = `${lat} ${lon} ${aspect} ${slope}`;
+    const [got, setGot] = useState<{key: string; hours: SnowHours | null} | null>(null);
+    useEffect(() => {
+        if (lat === null || lon === null) return;
+        let live = true;
+        void snowHours({at: [lat, lon], aspect, slope}).then(hours => { if (live) setGot({key, hours}); });
+        return () => { live = false; };
+    }, [key, lat, lon, aspect, slope]);
+    return lat === null ? null : got?.key === key ? got.hours : undefined;
+}
+
+const hourOf = (ms: number) => Math.floor(ms / 3600_000);
+
+/** The day of one tapped run: its light from 8:00 to 17:00, and what the snow is probably like at the chosen time. */
+export default function SunSheet({model, open, onClose, lang, lift, snow = null, onOwnWeather}: SunSheetProps) {
     const {t} = useLang();
     useBackClose(open, onClose);
     const {block, edge, resort, forecast} = model;
@@ -43,15 +67,23 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
 
     const cells = useMemo(() => shown ? edgeStrip(block, edge, ymd, forecast) : [], [shown, block, edge, ymd, forecast]);
 
+    const slope = shown && snow !== 'wait' ? snow : null;
+    const snowDay = useSnowHours(slope?.place ?? null);
+
     let body = null;
     let title = t('layer.sun');
     if (shown) {
         const name = block.edges[edge].name;
         const hour = hourAt(forecast, ymd, minutes);
+        const at = localToDate(block.info.tz, ymd, minutes).getTime();
+        const point = pointAt(snowDay ?? null, at);
+        const waits = snow === 'wait' || snowDay === undefined;
+        // In this hour the slope's own tile, with what skiers say; nobody can confirm another one.
+        const current = slope?.slope && hourOf(at) === hourOf(Date.now()) ? slope.place : null;
         const lines = hints({
             cells, aspect: edgeAspect(block, edge), tempC: hour?.temp ?? null,
             snow24: snowLast24h(forecast, ymd, minutes),
-            slot: cell, forecast: forecast !== null,
+            slot: cell, forecast: forecast !== null, model: waits || point !== null,
         });
         title = name?.trim() || t('sun.card.unnamed');
         const day = dayOptions(resortToday(model), lang).find(d => d.ymd === ymd)?.label ?? ymd;
@@ -72,6 +104,8 @@ export default function SunSheet({model, open, onClose, lang, lift}: SunSheetPro
                                   transform: i === 0 ? undefined : i === TICKS.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)'}}>{h}</span>
                 ))}
             </div>
+            <Fold open={waits || point !== null}>{point === null ? <SnowBones/>
+                : current ? <SnowTile place={current} onOwnWeather={onOwnWeather}/> : <SnowEstimate point={point} onOwnWeather={onOwnWeather}/>}</Fold>
             {lines.length > 0 && <ul className="m-0 pl-[18px] list-disc flex flex-col gap-1 text-subhead text-ink">
                 {lines.map(m => <li key={m.key}>{format(t(m.key), m.params ?? {})}</li>)}
             </ul>}

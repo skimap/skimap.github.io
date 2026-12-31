@@ -16,7 +16,7 @@ describe('index.html, when the program does not arrive', () => {
     reload.mockClear()
     sessionStorage.clear()
     document.body.innerHTML = /<body>([\s\S]*?)<script/.exec(html)![1]
-    new Function('location', 'addEventListener', script)({reload}, (_type: string, f: typeof heard) => { heard = f })
+    new Function('location', 'addEventListener', script)({reload, origin: 'https://siterkep.hu'}, (_type: string, f: typeof heard) => { heard = f })
   })
   afterEach(() => vi.useRealTimers())
 
@@ -44,6 +44,14 @@ describe('index.html, when the program does not arrive', () => {
     heard({target: window})
     expect(reload).not.toHaveBeenCalled()
     expect(button().hidden).toBe(true)
+  })
+  it('leaves the files of other sites alone: an ad blocker stops the visitor counter on every opening', () => {
+    lost('script', {type: 'module', src: 'https://static.cloudflareinsights.com/beacon.min.js'})
+    lost('link', {rel: 'stylesheet', href: 'https://accounts.google.com/gsi/style'})
+    expect(reload).not.toHaveBeenCalled()
+    expect(button().hidden).toBe(true)
+    lost('script', {type: 'module', src: 'https://siterkep.hu/assets/main.js'})
+    expect(reload).toHaveBeenCalledTimes(1)
   })
   it('offers the button after 20 seconds without an answer', () => {
     vi.advanceTimersByTime(19_000)

@@ -24,7 +24,7 @@ describe('EstimateBody', () => {
         expect(STRINGS.hu['est.note']).toBe('Becslés a domborzatból. Itt még nincs felvett lesiklás.');
     });
     it('says where the measured numbers are when the run has recordings that are switched off', () => {
-        const h = en({...E, recorded: true});
+        const h = en({...E, seg: 'k-1'});
         expect(h).toContain(STRINGS.en['est.noteRecorded']);
         expect(h).not.toContain('No recorded runs here yet');
         // it names the switch as the switch is labelled

@@ -99,6 +99,9 @@ curl -sI https://siterkep.hu/embed/ | grep -i -e x-frame-options -e frame-ancest
   tracks reach a square they lack, when the zooms in `tools/tiles_config.json` change, or when older than `basemap_max_age_days` (90); those a
   kept build uses stay, older ones are deleted. A cut for new squares keeps the old ones and takes a wider
   margin around the new ones, so that the next new track nearby needs no cut.
+- `basemaplow.pmtiles` beside them: zooms 0–10 once more, with only what the map style draws (`tools/basemap_style.json`).
+  A phone opens the map with it, because Cloudflare keeps files up to 512 MB and the whole basemap is larger.
+  Without it the app reads the whole basemap.
 - A new basemap may be swapped in after the map. When there is a previous one, the cut runs beside the build:
   if it is not done in time, the map is published over the previous basemap and the new one replaces it a few
   minutes later, with its own `offline-<area>-<date>.json`.

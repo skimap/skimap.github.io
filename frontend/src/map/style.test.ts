@@ -8,6 +8,9 @@ import {Manifest, TILES_BASE} from './manifest'
 const SUN_CREDIT = 'Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) · Trees: ETH Zurich, Lang et al. 2022 (CC BY 4.0)';
 import {LIFT_COLOR, LIFT_LINE_COLOR, LIFT_NAME_COLOR, PISTE_LEGEND} from '../legend'
 import {GRADE_COLORS} from './segments'
+import {readProjectFile} from '../testSupport'
+
+const STYLE_READS = JSON.parse(readProjectFile('../tools/basemap_style.json')) as {attributes: string[]; landuse: string[]};
 
 const M: Manifest = {
     version: 'v1', tracks: 'v/v1/tracks.pmtiles', descents: 'v/v1/descents.json', heat: 'v/v1/heat.pmtiles',
@@ -65,6 +68,54 @@ describe('buildStyle, basemap past the detail footprint', () => {
     it('has no low copy without a basemap', () => {
         const none = buildStyle({...M, basemap: undefined}, 'piste', 'hu');
         expect(none.sources['basemap-low']).toBeUndefined();
+    });
+});
+
+describe('buildStyle, zoomed-out background map in a file of its own', () => {
+    const TWO: Manifest = {...M, basemaplow: 'base/k/basemaplow.pmtiles'};
+    /** What is drawn at a zoom in its order, whichever file it comes from. */
+    const drawn = (s: StyleSpecification, z: number) => s.layers
+        .filter(l => (l.minzoom ?? 0) <= z && z < (l.maxzoom ?? 25)).map(l => l.id.replace(/^far-/, ''));
+    it.each([0, 5, 10.9, 11, 13, 16])('draws the same layers at zoom %s as from one file', z => {
+        for (const view of ['piste', 'heat', 'sun'] as const) for (const huts of [undefined, 'v/v1/huts.json']) {
+            const at = (m: Manifest) => drawn(buildStyle({...m, huts}, view, 'hu'), z);
+            expect(at(TWO)).toEqual(at(M));
+        }
+    });
+    it('asks the big file for no tile below zoom 11', () => {
+        const s = buildStyle(TWO, 'piste', 'hu');
+        for (const l of s.layers) if ('source' in l && l.source === 'basemap') expect(l.minzoom).toBeGreaterThanOrEqual(11);
+        for (const l of s.layers) if (l.id.startsWith('far-')) expect(l).toMatchObject({source: 'basemap-low', maxzoom: 11});
+        expect(url(s.sources['basemap-low'])).toBe(`pmtiles://${TILES_BASE}/base/k/basemaplow.pmtiles`);
+        expect(url(s.sources.basemap)).toBe(`pmtiles://${TILES_BASE}/base/k/basemap.pmtiles`);
+        expect(validateStyleMin(s)).toEqual([]);
+    });
+    it('reads nothing that the small file leaves out', () => {
+        const fields: Record<string, Set<string>> = {}, kinds = new Set<string>();
+        const walk = (x: unknown, layer: string): void => {
+            if (Array.isArray(x)) {
+                const [op, name, ...rest] = x;
+                if (['get', 'has', '!has', 'in', '!in', '==', '!=', '<', '>', '<=', '>='].includes(op) && typeof name === 'string') {
+                    (fields[layer] ??= new Set()).add(name);
+                    if (layer === 'landuse' && name === 'kind') rest.forEach(k => kinds.add(k as string));
+                    if (op !== 'get' && op !== 'has') return;
+                }
+                // ['==', ['get', 'kind'], 'park']
+                if (layer === 'landuse' && op === '==' && JSON.stringify(name) === '["get","kind"]') rest.forEach(k => kinds.add(k as string));
+                x.forEach(y => walk(y, layer));
+            } else if (x && typeof x === 'object') Object.values(x).forEach(y => walk(y, layer));
+        };
+        for (const lang of ['hu', 'en'] as const) for (const view of ['piste', 'heat'] as const) {
+            for (const l of buildStyle(TWO, view, lang).layers) {
+                if ('source' in l && l.source === 'basemap-low') walk([l.filter, l.paint, l.layout], l['source-layer']!);
+            }
+        }
+        expect(kinds).toContain('forest');
+        expect(STYLE_READS.landuse).toEqual(expect.arrayContaining([...kinds]));
+        const read = new Set(Object.values(fields).flatMap(f => [...f]));
+        read.delete('$type');
+        expect(read).toContain('name:hu');
+        expect(STYLE_READS.attributes).toEqual(expect.arrayContaining([...read]));
     });
 });
 
@@ -516,8 +567,17 @@ describe('buildStyle, sun view', () => {
 
     it('shows the sun layers and the neutral runs, hides the piste colours and the taps for descents', () => {
         for (const id of ['sun-pieces', 'sun-casing', 'sun-hit', 'sun-selected', 'pieces-neutral']) expect(visibility(s, id)).toBe('visible');
-        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-way-selected']) {
+        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segment-way-selected']) {
             expect(visibility(s, id)).toBe('none');
+        }
+    });
+    it('still knows the slope under a finger, for its snow', () => {
+        const eu = {...MSUN, europe: 'v/v1/europe.pmtiles'};
+        for (const recorded of [true, false]) {
+            const v = buildStyle(eu, 'sun', 'en', null, null, 4, [], [], false, undefined, [], false, null, recorded);
+            expect(visibility(v, 'eu-runs-hit')).toBe('visible');
+            expect(visibility(v, 'segments-hit')).toBe(recorded ? 'visible' : 'none');
+            expect(visibility(v, 'eu-covered-hit')).toBe('visible');
         }
     });
     it('carries an empty sun source with the weather and tree credits', () => {
@@ -581,7 +641,7 @@ describe('buildStyle, European estimates', () => {
     it('hides them in the heat and sun views', () => {
         for (const view of ['heat', 'sun'] as const) {
             const s = buildStyle({...EU, sun: 'v/v1/sun.bin'}, view, 'en');
-            for (const id of EU_LAYERS) expect(visibility(s, id)).toBe('none');
+            for (const id of ['eu-runs', 'eu-pieces']) expect(visibility(s, id)).toBe('none');
         }
     });
 

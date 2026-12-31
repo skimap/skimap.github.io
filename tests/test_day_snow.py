@@ -211,6 +211,28 @@ def test_over_http(env, ec_k):  # noqa: F811
     assert api.call("GET", "/day/admin/snow", token=token)[1]["answers"] == 2
 
 
+def test_every_hour_of_the_sun_view(env):  # noqa: F811
+    api, store, server = env
+    server.snow_weather, server.clock, store._clock = Sky(), Clock(), Clock()
+    path = "/day/snow?lat=47.2&lon=13&run=sun&aspect=180"
+    now = api.call("GET", path)[1]["point"]
+    st, got, _ = api.call("GET", path + "&hours=1")
+    sky = weather(elev=2275)
+    assert st == 200 and got["start"] == sky.start + (int((Clock.now - sky.start) // 3600) - 24) * 3600
+    assert got["start"] + len(got["points"]) * 3600 == sky.start + len(sky.hours["rain"]) * 3600
+    assert got["points"][24] == now
+    server.snow_weather.up = False
+    assert api.call("GET", path + "&hours=1")[:2] == (503, {"error": "no_weather"})
+
+
+def test_an_hour_without_weather_has_no_word(store):
+    sky = weather()
+    now = int((NOON - sky.start) // 3600)
+    sky.hours["temperature_2m"][now] = None
+    points = store.snow_hours(PLACE, sky, NOON)["points"]
+    assert points[24] is None and points[23] is not None
+
+
 def test_no_word_in_summer():
     months = range(12)
     assert [has_season(NOON + m * 30.4 * 86400, 47) for m in months] == [True] * 5 + [False] * 4 + [True] * 3

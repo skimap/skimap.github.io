@@ -147,7 +147,7 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]'
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
           + ' sm:max-h-[min(85vh,calc(100vh-10rem))] sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))]'
-        : lifted ? 'max-h-[calc(60vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(60dvh-var(--sheet-lift))]'
+        : lifted ? 'max-h-[calc(68vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(68dvh-var(--sheet-lift))]'
             // a phone held sideways: 60 % is too little for one row of numbers above the button
             : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh] sm:[@media(max-height:480px)]:max-h-[calc(100dvh-104px)]';
     const heading = (

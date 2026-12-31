@@ -3656,10 +3656,10 @@ async function dragSun(page) {
     check(steps.every(d => d > 0 && d < 5), `the time follows the finger from its first pixel, without jumps (got ${JSON.stringify(values)})`);
 }
 
-/** Taps a run (one in light state `want`, if given) in the free middle of the screen, clear of the panel and controls, and waits for its card. */
-async function tapSunRun(page, phone, want) {
+/** Taps a run (one in light state `want`, if given; with `slope` in the middle of a slope section) in the free middle of the screen, clear of the panel and controls, and waits for its card. */
+async function tapSunRun(page, phone, want, slope = false) {
     await page.evaluate(lightCode);
-    const spot = await page.evaluate(want => {
+    const spot = await page.evaluate(({want, slope}) => {
         const m = window.__map;
         const {width, height} = m.getCanvas().getBoundingClientRect();
         const panel = document.querySelector('[data-testid="sun-panel"]')?.getBoundingClientRect();
@@ -3669,14 +3669,16 @@ async function tapSunRun(page, phone, want) {
             for (const xy of f.geometry.coordinates) {
                 const q = m.project(xy);
                 if (q.x > 40 && q.x < width - 40 && q.y > 130 && q.y < limit
-                    && m.queryRenderedFeatures([q.x, q.y], {layers: ['sun-hit']}).length) return {x: q.x, y: q.y};
+                    && m.queryRenderedFeatures([q.x, q.y], {layers: ['sun-hit']}).length
+                    && (!slope || new Set(m.queryRenderedFeatures([[q.x - 12, q.y - 12], [q.x + 12, q.y + 12]], {layers: ['eu-covered-hit']}).map(f => f.properties.seg)).size === 1)) return {x: q.x, y: q.y};
             }
         }
         return null;
-    }, want);
+    }, {want, slope});
     check(spot, 'a sun run is on screen in the free part of the map');
     await tap(page, phone, spot.x, spot.y);
     await page.getByTestId('sun-card').waitFor({timeout: 10000});
+    return spot;
 }
 
 /** The slider panel with the longest weather line (flat light) at one more phone width. */
@@ -4027,11 +4029,20 @@ async function snowScenario(browser) {
     await fakeDay(context);
     const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'};
     let gone = false, card = {point: 1, people: null, last: null};
-    const said = [];
+    const said = [], asked = [];
+    // The sun view asks for all hours at once: hard until noon there, heavy after it.
+    let hourly = 0;
+    const hours = () => {
+        const start = Math.floor(Date.now() / 3600000 - 24) * 3600;
+        const hour = new Intl.DateTimeFormat('en-US', {timeZone: sunResort.tz, hour: 'numeric', hourCycle: 'h23'});
+        return {start, points: Array.from({length: 96}, (_, i) => Number(hour.format(new Date((start + i * 3600) * 1000))) < 12 ? 1 : 3)};
+    };
     await context.route(url => url.pathname === '/day/snow', route => {
         const req = route.request();
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
         if (gone) return route.abort();
+        if (new URL(req.url()).searchParams.get('hours') === '1') { hourly++; return route.fulfill({status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(hours())}); }
+        if (req.method() === 'GET') { const q = new URL(req.url()).searchParams; asked.push(['run', 'aspect', 'slope', 'lat', 'lon'].map(k => q.get(k)).join(' ')); }
         if (req.method() === 'POST') { said.push(req.postDataJSON()); card = {...card, last: {point: said.at(-1).point, at: Date.now() / 1000}}; }
         return route.fulfill({status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(card)});
     });
@@ -4050,8 +4061,13 @@ async function snowScenario(browser) {
     step('snow: the prediction, with the question at the slope');
     await open();
     await tile.getByText('Probably hard').waitFor();
+    await page.waitForTimeout(600);
+    await page.screenshot({path: path.join(out, 'snow-check.png')});
+    await tile.getByTestId('own-weather').tap();
+    await page.getByRole('status').getByText('From our own weather server').waitFor({timeout: 5000});
     await tile.getByRole('button', {name: 'No', exact: true}).tap();
-    for (const b of await tile.getByRole('button').all()) {
+    // The check's finger-sized area is laid over it (components/OwnWeather.tsx).
+    for (const b of await tile.locator('button:not([data-testid=own-weather])').all()) {
         const box = await b.boundingBox();
         check(box.height >= 44 && box.width >= 44, `a button of the snow tile is large enough (${box.width.toFixed(0)} x ${box.height.toFixed(0)})`);
     }
@@ -4066,6 +4082,76 @@ async function snowScenario(browser) {
     await page.waitForFunction(() => !JSON.parse(localStorage.getItem('skimap.snow')).some(a => !a.sent), null, {timeout: 5000});
     check(said.length === 1 && said[0].point === 0 && said[0].shown === 1 && said[0].by === 'model', 'the server got the answer once');
     await tile.getByText('One skier says: icy').waitFor();
+    if (sunResort) {
+        step('snow: in the sun view it follows the slider, with one question');
+        await context.route('https://api.open-meteo.com/**', route => route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+            body: JSON.stringify(forecastStub(sunResort.tz, 10, -1))}));
+        await page.goto('about:blank');
+        await page.goto(`${DAY_SITE}/${SUN_HASH}`);
+        await mapReady(page);
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        await sunNoon(page);
+        await sunStates(page);
+        await tapSunRun(page, true);
+        const card = page.getByTestId('sun-card');
+        await card.getByText('Probably heavy').waitFor({timeout: 5000});
+        await page.waitForTimeout(600);
+        await page.screenshot({path: path.join(out, 'snow-sun.png')});
+        await page.getByTestId('sun-slider').focus();
+        await page.keyboard.press('Home');
+        await card.getByText('Probably hard').waitFor({timeout: 5000});
+        check(hourly === 1, `the slider asks nothing more (asked ${hourly} times)`);
+        check(await card.getByRole('button', {name: 'Yes', exact: true}).count() === 0, 'no question about a time to come');
+        await page.screenshot({path: path.join(out, 'snow-sun-morning.png')});
+        step('snow: at the present time the sun view and the slope say the same');
+        asked.length = 0;
+        // At the zoom of the whole area, where the tiles hold no sections yet.
+        await page.goto('about:blank');
+        await page.goto(`${DAY_SITE}/${SUN_HASH}`);
+        await mapReady(page);
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        await page.getByTestId('sun-now').click();
+        await sunStates(page);
+        await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['eu-covered-hit']}).length > 0, null, {timeout: 10000});
+        const spot = await tapSunRun(page, true, undefined, true);
+        const [spotLon, spotLat] = await page.evaluate(({x, y}) => window.__map.unproject([x, y]).toArray(), spot);
+        await tile.getByText('Probably hard').waitFor({timeout: 5000});
+        await page.waitForTimeout(1500);
+        await page.screenshot({path: path.join(out, 'snow-sun-now.png')});
+        await context.setGeolocation({latitude: spotLat, longitude: spotLon, accuracy: 10});
+        await page.reload();
+        await mapReady(page);
+        await page.getByTestId('sun-slider').waitFor({timeout: 20000});
+        await page.getByTestId('sun-now').click();
+        await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['eu-covered-hit']}).length > 0, null, {timeout: 10000});
+        await tap(page, true, spot.x, spot.y);
+        const yes = tile.getByRole('button', {name: 'Yes', exact: true});
+        await yes.waitFor({timeout: 10000});
+        await page.waitForTimeout(800);
+        const above = await page.evaluate(() => document.querySelector('[data-testid=sun-panel]').getBoundingClientRect().top - document.querySelector('[data-thumb=up]').getBoundingClientRect().bottom);
+        check(above >= 0, `Yes and No are in sight above the time panel (${above.toFixed(0)} px)`);
+        await page.screenshot({path: path.join(out, 'snow-sun-ask.png')});
+        const here = asked.at(-1);
+        await yes.tap();
+        await tile.getByText('Your answer counts for 3 hours').waitFor({timeout: 5000});
+        await page.waitForTimeout(1200);
+        await page.screenshot({path: path.join(out, 'snow-sun-thanks.png')});
+        check(said.at(-1).run === here.split(' ')[0], 'the answer is for the slope that the card asked about');
+        // The same slope: its number, direction and steepness.
+        const titled = await page.getByRole('dialog').getByRole('heading').first().innerText().catch(() => '');
+        const slope = () => asked.at(-1)?.split(' ').slice(0, 3).join(' ');
+        const inSun = slope();
+        await page.goto('about:blank');
+        await page.goto(`${DAY_SITE}/#16/${spotLat.toFixed(5)}/${spotLon.toFixed(5)}`);
+        await mapReady(page);
+        const middle = await page.evaluate(at => { const p = window.__map.project(at); return {x: p.x, y: p.y}; }, [spotLon, spotLat]);
+        await tap(page, true, middle.x, middle.y);
+        await tile.getByText('Probably hard').waitFor({timeout: 10000});
+        await page.waitForTimeout(1500);
+        await page.screenshot({path: path.join(out, 'snow-slope-now.png')});
+        check(inSun && !inSun.includes('null') && inSun === slope(), `both cards ask about the same slope (sun view ${inSun}, slope ${slope()})`);
+        console.log(`  snow: both cards ask about ${inSun} (${titled})`);
+    }
     check(errors.length === 0, `no page errors: ${errors.join(' | ')}`);
     await context.close();
 }

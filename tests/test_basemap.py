@@ -1,4 +1,5 @@
 import json
+import shutil
 from datetime import date
 from pathlib import Path
 
@@ -8,8 +9,8 @@ from pmtiles.reader import MmapSource, Reader
 from pmtiles.tile import Compression, TileType, zxy_to_tileid
 from pmtiles.writer import Writer
 
-from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, extract_cmds, footprint,
-                                 merge_archives, newest_build, plan_base, tiles_geojson)
+from tools.build_basemap import (BasemapUnavailable, basemap_key, build_basemap, build_low_basemap, extract_cmds, footprint,
+                                 low_cmd, merge_archives, newest_build, plan_base, tiles_geojson)
 from tools.tilemath import tile_lat, tile_lon
 
 CFG = {"protomaps_build": "20261201", "region_zoom": 7, "detail_zoom": 12, "footprint_pad": 1,
@@ -268,3 +269,29 @@ def test_build_basemap_streams_extract_progress(tmp_path, monkeypatch, capsys):
         build_basemap(REGION, DETAIL, CFG, tmp_path / 'b.pmtiles')
     assert seen and not seen[0].get('capture_output') and 'stdout' not in seen[0]
     assert 'region' in capsys.readouterr().out
+
+
+def test_the_small_file_takes_the_far_out_zooms_and_what_the_style_draws():
+    cmd = low_cmd(Path('a.pmtiles'), Path('low.pmtiles'), CFG)
+    assert cmd[0] == 'tile-join' and cmd[-1] == 'a.pmtiles' and '-z10' in cmd
+    kept = {b for a, b in zip(cmd, cmd[1:]) if a == '-y'}
+    assert {'kind', 'name', 'name:hu', 'name:en', 'pgf:name'} <= kept and 'name:de' not in kept
+    kinds = json.loads(cmd[cmd.index('-j') + 1])['landuse']
+    assert kinds[:2] == ['in', 'kind'] and 'forest' in kinds and 'farmland' not in kinds
+
+
+@pytest.mark.skipif(not shutil.which('tile-join') or not shutil.which('tippecanoe'), reason='needs tippecanoe')
+def test_the_small_file_is_read_in_one_request(tmp_path):
+    import subprocess
+    square = {'type': 'Polygon', 'coordinates': [[[12, 47], [13, 47], [13, 48], [12, 48], [12, 47]]]}
+    feats = [{'type': 'Feature', 'geometry': square, 'properties': {'kind': k, 'name:de': 'x', 'name:hu': 'y'}}
+             for k in ('forest', 'farmland')]
+    (tmp_path / 'landuse.json').write_text('\n'.join(map(json.dumps, feats)))
+    subprocess.run(['tippecanoe', '-q', '-z12', '-o', str(tmp_path / 'all.pmtiles'), '-l', 'landuse',
+                    str(tmp_path / 'landuse.json')], check=True)
+    out = build_low_basemap(tmp_path / 'all.pmtiles', tmp_path / 'low.pmtiles', CFG)
+    with open(out, 'rb') as f:
+        h = Reader(MmapSource(f)).header()
+    assert h['max_zoom'] == 10 and h['leaf_directory_length'] == 0
+    seen = subprocess.run(['tippecanoe-decode', '-z10', '-Z10', str(out)], capture_output=True, text=True, check=True).stdout
+    assert 'forest' in seen and 'name:hu' in seen and 'farmland' not in seen and 'name:de' not in seen

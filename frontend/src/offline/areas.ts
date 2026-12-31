@@ -123,9 +123,10 @@ function previousUrls(old: AreaRecord | null, current: Partial<Record<ArchiveKey
     return out;
 }
 
-/** Other saved URLs of the same archive (found by file name), complete areas first, newest first. */
+/** Other saved URLs of the same archive (found by file name), complete areas first, newest first. An area is saved
+ *  with the whole basemap, which also holds the tiles of basemaplow. */
 export function alternativeUrls(records: AreaRecord[], archiveUrl: string): string[] {
-    const file = archiveUrl.split('/').pop();
+    const file = archiveUrl.split('/').pop()?.replace('basemaplow', 'basemap');
     const key = ARCHIVE_KEYS.find(k => `${k}.pmtiles` === file);
     if (!key) return [];
     const all = (rec: AreaRecord) => [rec.archives[key], ...(rec.previousArchives?.[key] ?? [])];

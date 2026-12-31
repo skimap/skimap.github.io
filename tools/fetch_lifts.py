@@ -23,9 +23,11 @@ import os
 import sys
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
+    from lift_runs import links_back
     from osm_files import env_folder, features
     from tracked_areas import AREAS_FILE, wanted
 except ImportError:
+    from tools.lift_runs import links_back
     from tools.osm_files import env_folder, features
     from tools.tracked_areas import AREAS_FILE, wanted
 
@@ -69,7 +71,8 @@ def main():
         if len(c) < 2 or not (near(*c[0][:2]) or near(*c[-1][:2]) or (tracked["areas"] and wanted(p, c, tracked["areas"], tracked["runs"]))):
             continue
         kept.append({"type": "Feature",
-                     "properties": {"name": p.get("name"), "liftType": p.get("liftType"), "id": p.get("id")},
+                     "properties": {"name": p.get("name"), "liftType": p.get("liftType"), "id": p.get("id"),
+                                    **({"back": True} if links_back(f) else {})},
                      "geometry": {"type": "LineString", "coordinates": [[round(x, 6), round(y, 6)] for x, y, *_ in c]}})
     if scanned == 0 or not kept:
         sys.exit(f"Aborting: scanned {scanned} lifts, kept {len(kept)} (upstream format or filter mismatch)")

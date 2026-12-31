@@ -102,6 +102,13 @@ def test_runs_table_labels_and_lifts(tmp_path):
     assert walks and all(w[6] == -1 for w in walks)
 
 
+def test_a_lift_that_links_two_slopes_is_marked_as_taking_people_back(tmp_path):
+    link = lift('Link', 'chair_lift', (0, 0), (0, 600))
+    link['properties']['back'] = True
+    r = make(tmp_path, [link, lift('Up', 'chair_lift', (0, 0), (600, 0)), lift('Cabin', 'gondola', (0, 0), (-600, 0))])
+    assert r['runs'] == [['Link', None, 1], ['Up', None], ['Cabin', None, 1]]
+
+
 def test_lift_end_beyond_join_reached_by_walk(tmp_path):
     r = make(tmp_path, [lift('A', 'chair_lift', (-1000, 0), (0, 600))], [run('r', [(50, 600), (50, 0)])])
     walks = of_kind(r, WALK)

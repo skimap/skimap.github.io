@@ -55,6 +55,7 @@ except ImportError:
 from tools import osm_files
 from tools.clip_runs import Cover, line_between
 from tools.europe_names import name_features
+from tools.lift_runs import LiftPoints, links_back
 from tools.tracked_areas import ungroomed
 
 RUNS_URL = "https://tiles.openskimap.org/geojson/runs.geojson"
@@ -102,7 +103,7 @@ def lift_line(f):
         return None
     areas = [a for a in ((s.get("properties") or {}).get("id") for s in p.get("skiAreas") or []) if a]
     return {"id": p.get("id"), "name": p.get("name"), "ref": p.get("ref"), "type": p.get("liftType"),
-            "areas": areas, "c": [[round(x[0], 6), round(x[1], 6)] for x in c]}
+            "areas": areas, "c": [[round(x[0], 6), round(x[1], 6)] for x in c], **({"back": True} if links_back(f) else {})}
 
 
 def length_3d(coords) -> float:
@@ -131,7 +132,7 @@ def keep_lift(line):
     least one ski area."""
     if not line or not line["areas"]:
         return None
-    return {k: line[k] for k in ("id", "name", "type", "areas", "c")}
+    return {k: line[k] for k in ("id", "name", "type", "areas", "c", "back") if k in line}
 
 
 def write_route_inputs(runs, lifts, runs_path, lifts_path) -> tuple[int, int]:
@@ -334,21 +335,26 @@ def build_europe(out_dir: Path, segments: Path | None = None, dem=None,
     stream = _stream if osm_dir is None else lambda url: osm_files.open_features(osm_files.fetch(url, osm_dir))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs = [k for k in map(keep_run, stream(RUNS_URL)) if k]
+    lifts, marks, points, failed = [], [], LiftPoints(), None
+    try:  # for the names, the route files (both optional) and to know a circuit's lifts from its slopes
+        for f in stream(LIFTS_URL):
+            points.add(f)
+            if k := lift_line(f):
+                lifts.append(k)
+            if m := lift_mark(f):
+                marks.append(m)
+    except Exception as e:
+        failed = e
+    runs = [k for f in stream(RUNS_URL) if (k := keep_run(f)) and not points.ride(f)]
     if not runs:
         raise RuntimeError("no European runs in OpenSkiData's file")
     filled, unplaced = fill_heights(runs, dem) if dem is not None else (0, sum(not has_heights(r) for r in runs))
     with_runs = {r["area"] for r in runs if r["area"] and has_heights(r)}
     areas = [a for a in map(area_entry, stream(AREAS_URL)) if a and a["id"] in with_runs]
     areas.sort(key=lambda a: a["id"])
-    lifts = []
-    try:  # for the names and the route files (both optional)
-        marks = []
-        for f in stream(LIFTS_URL):
-            if k := lift_line(f):
-                lifts.append(k)
-            if m := lift_mark(f):
-                marks.append(m)
+    try:
+        if failed:
+            raise failed
         with open(out_dir / "eu_lift_marks.jsonl", "w", encoding="utf-8") as fm:
             fm.writelines(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in marks)
         n_runs, n_lifts = write_route_inputs(runs, [k for k in map(keep_lift, lifts) if k],

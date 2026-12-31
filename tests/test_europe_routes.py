@@ -72,6 +72,12 @@ def test_area_docs_groups_by_area_skips_and_marks_ski_edges_estimated():
     assert any(e[2] == LIFT for e in docs['B']['edges'])
 
 
+def test_area_docs_mark_a_lift_that_takes_people_back():
+    lifts = [{**lf('L1', (-300, 0), (0, 300)), 'back': True}, lf('L2', (0, 0), (0, 300))]
+    runs = area_docs([kr('r', [(0, 300, 1900), (0, 0, 1800)])], lifts, speed, skip=set())['A']['runs']
+    assert [len(r) for r in runs] == [2, 3, 2]
+
+
 def test_area_docs_grades_come_from_the_run_heights():
     steep = kr('r1', [(0, 200, 2200), (0, 0, 2100)], diff='easy')   # 50 %
     (doc,) = area_docs([steep], [], speed, skip=set()).values()

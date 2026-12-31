@@ -88,7 +88,8 @@ def _areas(runs: list[dict], lifts: list[dict], skip: set[str]) -> Iterator[tupl
         if len(lf['c']) < 2:
             continue
         for a in lf.get('areas') or []:
-            lifts_by_area[a].append({'id': lf.get('id'), 'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c']})
+            lifts_by_area[a].append({'id': lf.get('id'), 'name': lf.get('name'), 'type': lf.get('type'), 'coords': lf['c'],
+                                     **({'back': True} if lf.get('back') else {})})
     for aid in sorted(by_area):
         yield aid, by_area[aid], lifts_by_area.get(aid, [])
 

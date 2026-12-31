@@ -10,7 +10,8 @@ derived database under the same licence; keep json/runs/README.md next to it.
 
 With --gpx, every ski area that has a recorded descent in those files is kept as well, wherever it
 is, and listed in build/tracked_areas.json for fetch_lifts.py. A run counts for its smallest ski area
-only (tools/tracked_areas.py).
+only (tools/tracked_areas.py). The lifts of a circuit such as the Sellaronda, which OpenSkiData gives as
+runs too, are left out (tools/lift_runs.py).
 
 With SKIMAP_OSM_DIR set, the file is kept in that folder and downloaded only when it changed
 (tools/osm_files.py).
@@ -25,9 +26,13 @@ import sys
 import tempfile
 
 try:  # run as a script (tools/ is on the path) or imported as tools.fetch_*
+    from fetch_lifts import URL as LIFTS_URL
+    from lift_runs import LiftPoints
     from osm_files import env_folder, features
     from tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, ungroomed, wanted
 except ImportError:
+    from tools.fetch_lifts import URL as LIFTS_URL
+    from tools.lift_runs import LiftPoints
     from tools.osm_files import env_folder, features
     from tools.tracked_areas import AREAS_FILE, AreaTracker, descent_points, operating_downhill, ski_area_ids, smallest, ungroomed, wanted
 
@@ -68,6 +73,7 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "json", "runs", "runs.geojson"))
     ap.add_argument("--gpx", help="folder of GPX tracks: also keep every ski area with a recorded descent")
     ap.add_argument("--url", default=URL, help="OpenSkiData runs.geojson (file:// for a downloaded copy)")
+    ap.add_argument("--lifts-url", default=LIFTS_URL, help="OpenSkiData lifts.geojson")
     ap.add_argument("--areas", help="where --gpx lists the tracked areas [build/tracked_areas.json]")
     args = ap.parse_args()
 
@@ -87,12 +93,16 @@ def main():
     tracker = AreaTracker(points) if len(points) else None
     tracked, counts, own = {}, {}, {}  # own: the smallest ski area of every kept run
 
-    kept, scanned = [], 0
+    lifts = LiftPoints(features(args.lifts_url, env_folder()))
+    kept, scanned, rides = [], 0, 0
     # Which areas are tracked is known only after the last run, and a tracked area's runs can come anywhere
     # before that: with tracks, the runs are set aside on disk (not in memory) and chosen afterwards.
     with tempfile.TemporaryFile("w+", encoding="utf-8") as aside:
         for f in features(args.url, env_folder()):
             scanned += 1
+            if operating_downhill(f) and lifts.ride(f):
+                rides += 1
+                continue
             if tracker is None:
                 k = keep_feature(f, near)
                 if k:
@@ -126,7 +136,7 @@ def main():
         print(f"Tracked: {len(tracked)} ski areas with a recorded descent -> {areas_file}")
     elif os.path.exists(areas_file):
         os.remove(areas_file)  # an earlier run's list must not reach fetch_lifts
-    print(f"Scanned {scanned} runs, kept {len(kept)}: within {args.km:g} km of the {len(centres)} listed ski areas"
+    print(f"Scanned {scanned} runs, left out {rides} lifts of circuits, kept {len(kept)}: within {args.km:g} km of the {len(centres)} listed ski areas"
           + (f", or in one of the {len(tracked)} tracked ones" if args.gpx else "") + f" -> {args.out}")
 
 

@@ -297,6 +297,27 @@ def test_build_europe_writes_route_inputs_for_every_run_and_the_european_lifts(m
     assert set(lifts[0]) == {"id", "name", "type", "areas", "c"}
 
 
+def test_a_level_lift_that_runs_both_ways_says_so_in_the_route_input():
+    f = {"geometry": {"type": "LineString", "coordinates": [[11.0, 46.99, 1600.0], [11.0, 47.0, 1620.0]]},
+         "properties": {"id": "l", "liftType": "chair_lift", "oneway": False, "skiAreas": [{"properties": {"id": "A"}}]}}
+    assert europe.keep_lift(europe.lift_line(f))["back"] is True
+
+
+def test_build_europe_leaves_out_a_lift_that_a_circuit_gives_as_a_run(monkeypatch, tmp_path):
+    _fake_europe(monkeypatch)
+    feeds = europe._stream
+    (lift, *_) = feeds(europe.LIFTS_URL)
+    ride = {**lift, "properties": {"id": "ride", "name": "Sellaronda", "uses": ["downhill"],
+                                   "sources": [{"type": "openstreetmap", "id": "relation/1"}],
+                                   "skiAreas": lift["properties"]["skiAreas"]}}
+    runs = [*feeds(europe.RUNS_URL), ride]
+    monkeypatch.setattr(europe, "_stream", lambda url: iter(runs) if url == europe.RUNS_URL else feeds(url))
+    europe.build_europe(tmp_path / "a")
+    # neither drawn nor routed on
+    assert [r["properties"]["id"] for r in read(tmp_path / "a" / "eu_all_runs.geojsonl")] == ["r1"]
+    assert [r["id"] for r in read(tmp_path / "a" / "eu_route_runs.jsonl")] == ["r1", "r2"]
+
+
 def test_build_europe_keeps_every_run_whole_without_a_segments_file(monkeypatch, tmp_path):
     _fake_europe(monkeypatch)
     europe.build_europe(tmp_path / "a", segments=tmp_path / "missing.geojsonl")
@@ -371,12 +392,13 @@ def test_the_fetch_scripts_and_build_europe_download_each_file_once(feed, monkey
         monkeypatch.setattr(script, "ROOT", str(tmp_path))
         out = tmp_path / f"{script.__name__}.geojson"
         url = europe.RUNS_URL if script is fetch_runs else europe.LIFTS_URL
-        monkeypatch.setattr("sys.argv", ["x", "--url", url, "--out", str(out)])
+        lifts = ["--lifts-url", europe.LIFTS_URL] if script is fetch_runs else []
+        monkeypatch.setattr("sys.argv", ["x", "--url", url, "--out", str(out), *lifts])
         script.main()
         assert json.loads(out.read_text())["features"]
     europe.build_europe(tmp_path / "a", osm_dir=osm)
     assert [a["id"] for a in json.loads((tmp_path / "a" / "areas.json").read_text())["areas"]] == ["A"]
-    assert sorted(feed.log) == [("lifts.geojson", 200), ("lifts.geojson", 304), ("runs.geojson", 200),
+    assert sorted(feed.log) == [("lifts.geojson", 200), ("lifts.geojson", 304), ("lifts.geojson", 304), ("runs.geojson", 200),
                                 ("runs.geojson", 304), ("ski_areas.geojson", 200)]
 
 

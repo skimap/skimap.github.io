@@ -6,8 +6,8 @@
 
 kind is 0 for a lift, 1 for a ski edge, 2 for a walk. typ is the edge's typical grade in % (see
 tools.edge_grades) and est is 1 when it is not measured by phones. run indexes `runs`: one entry per
-run group ([label, grade]), then one per lift ([name, null], and a 1 when it also takes people down: its edge goes up,
-the browser adds the way down); walks use -1 and have no geometry (-1).
+run group ([label, grade]), then one per lift ([name, null], and a 1 when it also takes people down, or back over a
+valley: its edge goes up, the browser adds the way down); walks use -1 and have no geometry (-1).
 z is each node's height, null where it is not known. An edge's lines are indexes into `lines`: every lift or slope of
 the map that runs along most of it, so that a report about them can be tied to it; walks have none.
 A ski edge along a route that no machine prepares has a tenth entry, 1.
@@ -81,7 +81,7 @@ def _read_lifts(path: Path) -> list[dict]:
             continue
         p = f.get('properties') or {}
         lifts.append({'id': p.get('id'), 'name': p.get('name') or None, 'type': p.get('liftType'),
-                      'coords': [[c[0], c[1]] for c in g['coordinates']]})
+                      'back': bool(p.get('back')), 'coords': [[c[0], c[1]] for c in g['coordinates']]})
     return lifts
 
 
@@ -248,7 +248,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
     network = build_network(features, groups, piece_groups, lifts, safe)
     speed = speed or speed_model(descents)
 
-    runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None, *([1] if lf['type'] in CARRIES_DOWN else [])] for lf in lifts]
+    runs = [[g.label, g.grade] for g in groups] + [[lf['name'], None, *([1] if lf['type'] in CARRIES_DOWN or lf.get('back') else [])] for lf in lifts]
     edges: list[list] = []
     geoms: list[list[list[float]]] = []
     lines: dict[str, int] = {}  # shortened OpenSkiMap id -> its place in `lines`

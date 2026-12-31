@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import {format, StringKey, useLang} from '../i18n'
 import {pisteColor} from '../legend'
 import {formatLength} from '../map/descents'
@@ -32,7 +33,9 @@ export function EstimateBody({e}: { e: Estimate }) {
 }
 
 /** A tapped European run without tracks: its terrain-model estimate. */
-export default function EstimateSheet({estimate, onClose, onRouteHere, place, onBox, status, snow}: {
+export default function EstimateSheet({home, estimate, onClose, onRouteHere, place, onBox, status, snow}: {
+    /** When to leave from there for home. */
+    home?: ReactNode;
     estimate: Estimate | null; onClose: () => void;
     /** Plans the way to the tapped point; absent on a map without routes. */
     onRouteHere?: () => void;
@@ -51,6 +54,7 @@ export default function EstimateSheet({estimate, onClose, onRouteHere, place, on
                      footer={cardFooter(estimate !== null, onRouteHere, place)}>
             <div className="flex flex-col gap-3" data-testid="estimate-sheet">
                 {estimate && status && <StatusNote lines={[estimate.id]} status={status.all} now={status.now} own={status.own}/>}
+                {home}
                 {estimate?.id && snow?.at && <SnowTile key={estimate.id} place={{at: snow.at, run: estimate.id, aspect: null, slope: Math.abs(estimate.avg)}}/>}
                 {estimate && <EstimateBody e={estimate}/>}
             </div>

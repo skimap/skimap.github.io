@@ -229,7 +229,7 @@ export function applyEstimate(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, 
 export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: number | null = null,
                           segment: string | null = null, sunEdge: number | null = null,
                           hidden: number[] = [], highlight: number[] = [], dimmed = false,
-                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true, huts = true, closed: string[] = []): StyleSpecification {
+                          names: NamesShown = NAMES_ON, hiddenSegments: string[] = [], detail = false, estimate: string | null = null, recorded = true, huts = true, closed: string[] = [], lift: string | null = null): StyleSpecification {
     // Without sun data the sun layer is the piste layer.
     const hasSun = !!(m.sun || m.suneu);
     const sun = layer === 'sun' && hasSun;
@@ -562,7 +562,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     ];
     // The lift lines go under every estimate and track, so a ridden lift keeps its dashes; the names go over them
     // all and under the basemap's labels, which win a place where both want it.
-    const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, namesDimmed(dimmed, highlight, segment), closed) : [];
+    const [liftLines, ...nameLabels] = m.europe ? nameLayers(names, light, namesDimmed(dimmed, highlight, segment), closed, lift) : [];
     // The ground would break a lift's line off at every slope it crosses: there it goes above the colours, dark
     // enough to read on them, and under the selected section's outline. The recorded rides (`pieces-lifts`) stay
     // behind the sections, like the runs.
@@ -574,9 +574,9 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
     // Snow over the closed slopes: above every colour, and under the outline of a picked section.
     if (m.europe && !detail) {
         const outline = surface.findIndex(l => l.id === 'segment-selected-casing');
-        const {slopes, lift} = veilLayers(closed, estimate, piste, lineWidth(2));
+        const {slopes, lift: lifts} = veilLayers(closed, estimate, piste, lineWidth(2), lift);
         surface.splice(outline < 0 ? surface.length : outline, 0, ...slopes);
-        tracks.splice(tracks.findIndex(l => l.id === 'pieces-lifts') + 1, 0, lift);
+        tracks.splice(tracks.findIndex(l => l.id === 'pieces-lifts') + 1, 0, lifts);
     }
     // The surface sits right after the piste lines and below the basemap labels.
     const at = tracks.findIndex(l => l.id === 'pieces-piste') + 1;

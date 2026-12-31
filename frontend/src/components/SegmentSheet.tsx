@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
@@ -22,6 +23,8 @@ import {TiltPicture} from './TiltPicture'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
+    /** When to leave from there for home. */
+    home?: ReactNode;
     /** URL of segments.json */
     statsUrl: string;
     id: string | null;
@@ -233,7 +236,7 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox, status, lines, snow}: SegmentSheetProps) {
+export default function SegmentSheet({home, statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox, status, lines, snow}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -299,6 +302,7 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
+                {home}
                 {s && status && lines && <StatusNote lines={lines} status={status.all} now={status.now} own={status.own}/>}
                 {s && snow && id && <SnowTile key={id} place={sectionPlace(id, s, lines, snow.at)}/>}
                 {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}

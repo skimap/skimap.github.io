@@ -154,6 +154,9 @@ describe('the chosen way while following', () => {
     const chosen = new Set(west.used.keys())
     it('stays the chosen one from the start on', () => {
         expect(wayKey(backTo(g, top, valley, 'fastest', {}, chosen, way(trip(g, top, valley, 'fastest'))))).toBe(wayKey(west))
+        const slow = new Set([6]), quick = way(trip(g, top, valley, 'fastest'))
+        expect(names(backTo(g, top, valley, 'fastest', {}, slow, quick))).toEqual(['Mid'])
+        expect(names(backTo(g, top, valley, 'fastest', {}, slow, quick, true))).toEqual(['Slow'])
     })
     it('is given up when the skier has left it for good', () => {
         const at = ll(0, 1400)

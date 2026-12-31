@@ -33,7 +33,9 @@
           else offer()
         }
         addEventListener('error', function (e) {
-          var el = e.target
+          var el = e.target, from = el && (el.src || el.href)
+          // Only the site's own files: an ad blocker stops Cloudflare's visitor counter, which is a module too, on every opening
+          if (from && from.indexOf(location.origin + '/') !== 0) return
           if (el && (el.tagName === 'SCRIPT' && el.type === 'module' || el.tagName === 'LINK' && el.rel === 'stylesheet')) failed()
         }, true)
         setTimeout(offer, 20000)

@@ -42,8 +42,7 @@ from tools.addresses import ADDRESSES, assign, seed
 from tools.area_cards import build_cards, card_hashes, mark_cards, prune_cards, upload_cards
 from tools.area_names import name_areas
 from tools.build_basemap import (ASSETS_COMMIT, BasemapUnavailable, area_record, basemap_key, build_basemap,
-                                 copy_fonts, plan_base,
-                                 track_areas)
+                                 build_low_basemap, copy_fonts, plan_base, track_areas)
 from tools.build_hillshade import VERSION as HILLSHADE_VERSION
 from tools.build_hillshade import build_hillshade, dem_heights
 from tools.build_surface import DRAWN_SEGMENTS, build_surface
@@ -62,7 +61,7 @@ from tools.routes import _read_descents, build_routes
 from tools.hut_info import load_info
 from tools.huts import load_huts, write_huts
 from tools.low_edge import add_low_edges
-from tools.offline_index import (JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
+from tools.offline_index import (ARCHIVES, JSON_FILES, bucket_source, load_resorts, local_source, shade_sizes, sun_blocks,
                                  write_offline_index)
 from tools.osm_files import env_folder
 from tools.publish_check import check, check_features, read_removed
@@ -83,6 +82,7 @@ from tools.upload_r2 import (LocalClient, _exists, _get_json, bucket_errors, kep
 REPO = Path(__file__).resolve().parent.parent
 MAX_BASEMAP_BYTES = 3 * 10 ** 9
 BASE_NAMES = ('basemap', 'hillshade')
+LOW_NAME = 'basemaplow'  # beside them, but the map also works without it: the app then reads the whole basemap
 LIFTS = REPO / 'json' / 'lifts' / 'lifts.geojson'
 SKI_AREAS = REPO / 'frontend' / 'public' / 'map_data.json'  # merge.py made it from this build's tracks
 RUNS = REPO / 'json' / 'runs' / 'runs.geojson'
@@ -115,6 +115,8 @@ def offline_index(work: Path, files: dict[str, Path], base_files: dict[str, Path
     of a basemap or hillshade that is being reused. `shade`: the build links the European terrain shading."""
     sources = {k: local_source(p) for k, p in files.items() if p.suffix == '.pmtiles'}
     for name, path in base_files.items():
+        if name not in ARCHIVES:
+            continue
         bucket_key = f'base/{base_key}/{name}.pmtiles'
         if path is not None:
             sources[name] = local_source(path)
@@ -378,6 +380,12 @@ def has_base(client, bucket: str | None, key: str) -> bool:
         return client is not None and all(_exists(client, bucket, f'base/{key}/{n}.pmtiles') for n in BASE_NAMES)
 
 
+def _fetch(client, bucket: str, key: str, path: Path) -> None:
+    body = client.get_object(Bucket=bucket, Key=key)['Body']
+    with open(path, 'wb') as f:
+        shutil.copyfileobj(body, f, 1 << 20)
+
+
 def live_hillshade(client, bucket: str | None, prev_key: str | None, prev_area: dict | None, folder: Path) -> Path | None:
     """The live basemap's hillshade, fetched for a new cut to start from; None when there is none of this version
     or it cannot be fetched (every tile is then rendered again)."""
@@ -386,14 +394,33 @@ def live_hillshade(client, bucket: str | None, prev_key: str | None, prev_area: 
         return None
     path = folder / 'live-hillshade.pmtiles'
     try:
-        body = client.get_object(Bucket=bucket, Key=f'base/{prev_key}/hillshade.pmtiles')['Body']
-        with open(path, 'wb') as f:
-            shutil.copyfileobj(body, f, 1 << 20)
+        _fetch(client, bucket, f'base/{prev_key}/hillshade.pmtiles', path)
         return path
     except Exception as e:  # only the type: the text may hold the endpoint
         print(f'warning: the live hillshade could not be fetched: {type(e).__name__}', file=sys.stderr, flush=True)
         path.unlink(missing_ok=True)
         return None
+
+
+def low_basemap(client, bucket: str | None, key: str, basemap: Path | None, work: Path, cfg: dict) -> dict[str, Path | None]:
+    """{LOW_NAME: the file, or None where the bucket has it} for the basemap of this key, made from `basemap` or, for
+    a live one from before there was such a file, from the bucket's. Empty when it cannot be made."""
+    folder = work / 'base' / key
+    live = folder / 'live-basemap.pmtiles'
+    try:
+        if basemap is None:
+            if _exists(client, bucket, f'base/{key}/{LOW_NAME}.pmtiles'):
+                return {LOW_NAME: None}
+            folder.mkdir(parents=True, exist_ok=True)
+            _fetch(client, bucket, f'base/{key}/basemap.pmtiles', live)
+        low = build_low_basemap(basemap or live, folder / f'{LOW_NAME}.pmtiles', cfg)
+        print(f'basemap: {LOW_NAME} {low.stat().st_size / 1e6:.1f} MB')
+        return {LOW_NAME: low}
+    except Exception as e:  # only the type: the text may hold the endpoint
+        print(f'warning: no small basemap file: {type(e).__name__}', file=sys.stderr, flush=True)
+        return {}
+    finally:
+        live.unlink(missing_ok=True)
 
 
 def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detail,
@@ -409,7 +436,7 @@ def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detai
                 prev_area = None
         plan = plan_base(region, detail, cfg, prev_key, prev_area, _today())
         if plan is None:
-            return prev_key, reused, None
+            return prev_key, reused | low_basemap(client, bucket, prev_key, None, work, cfg), None
         _, cut_region, cut_detail, build_cfg = plan
         tries = [(cut_region, cut_detail)]
         if tries[0] != (region, detail):  # over the limit with the kept squares: once more without them
@@ -417,7 +444,7 @@ def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detai
         for region, detail in tries:
             key = basemap_key(region, detail, build_cfg)
             if has_base(client, bucket, key):
-                return key, reused, None
+                return key, reused | low_basemap(client, bucket, key, None, work, cfg), None
             base_dir = work / 'base' / key
             base_dir.mkdir(parents=True, exist_ok=True)
             basemap = build_basemap(region, detail, build_cfg, base_dir / 'basemap.pmtiles')
@@ -438,6 +465,7 @@ def cut_basemap(client, bucket: str | None, work: Path, cfg: dict, region, detai
             known.unlink()
         for name, path in files.items():
             print(f'basemap: {name} {path.stat().st_size / 1e6:.1f} MB')
+        files |= low_basemap(client, bucket, key, basemap, work, cfg)
         return key, files, {**area_record(region, detail, build_cfg), 'hillshade': HILLSHADE_VERSION}
 
 
@@ -447,7 +475,7 @@ def swap_in_basemap(cut, client, bucket: str, work: Path, files: dict[str, Path]
     basemap's key, None when there is nothing new. Never fails the run: the new map is live already."""
     try:
         key, base_files, area = cut.result()
-        if all(manifest.get(n) == f'base/{key}/{n}.pmtiles' for n in BASE_NAMES) and area is None:
+        if all(manifest.get(n) == f'base/{key}/{n}.pmtiles' for n in base_files) and area is None:
             return None
         if area is not None:
             put_area(client, bucket, key, area)
@@ -726,7 +754,7 @@ def main(argv=None):
                   file=sys.stderr)
 
     files['descents'] = for_phones(files['descents'], work / 'descents.json')  # every stage that needs the profiles is done
-    base_files: dict[str, Path | None] = dict.fromkeys(BASE_NAMES)
+    base_files: dict[str, Path | None] = dict.fromkeys((*BASE_NAMES, LOW_NAME))
     key = prev_key or ''
 
     def take_cut() -> None:

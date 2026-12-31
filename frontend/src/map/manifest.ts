@@ -12,6 +12,8 @@ export interface Manifest {
     descents: string;
     heat?: string;
     basemap?: string;
+    /** The basemap's zooms up to REGION_MAX_ZOOM (style.ts) once more, in a small file that Cloudflare can keep. */
+    basemaplow?: string;
     hillshade?: string;
     surface?: string;
     segments?: string;
@@ -132,7 +134,7 @@ export function ofShownSections(made: string | null | undefined, version: string
     return made === version || (!!made && cut !== null && cut <= made && made <= version);
 }
 
-export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'resorts' | 'huts' | 'studio' | 'glyphs' | 'sprite';
+export type PathKey = 'tracks' | 'descents' | 'heat' | 'basemap' | 'basemaplow' | 'hillshade' | 'surface' | 'segments' | 'segstats' | 'routes' | 'routeseu' | 'sun' | 'offline' | 'europe' | 'areas' | 'suneu' | 'eustatus' | 'resorts' | 'huts' | 'studio' | 'glyphs' | 'sprite';
 
 export function tileUrl(m: Manifest, key: PathKey): string {
     const path = m[key];

@@ -37,6 +37,27 @@ describe('WholeSource', () => {
     })
 })
 
+describe('WholeSource, when the server hands out the whole archive instead of a part', () => {
+    const part = () => new Response(new Uint8Array(100), {status: 206, headers: {'content-length': '100', etag: '"e"'}})
+    const all = () => new Response(new Uint8Array(5000), {status: 200, headers: {'content-length': '5000', etag: '"e"'}})
+    it('asks for the part again at once', async () => {
+        const fetched = vi.fn().mockResolvedValueOnce(all()).mockResolvedValueOnce(part())
+        vi.stubGlobal('fetch', fetched)
+        expect((await new WholeSource(U).getBytes(50, 100)).data.byteLength).toBe(100)
+        expect(fetched).toHaveBeenCalledTimes(2)
+    })
+    it('gives up after the third whole one, and at once on any other error', async () => {
+        const always = vi.fn(async () => all())
+        vi.stubGlobal('fetch', always)
+        await expect(new WholeSource(U).getBytes(50, 100)).rejects.toThrow('content-length')
+        expect(always).toHaveBeenCalledTimes(3)
+        const down = vi.fn(async () => { throw new TypeError('Failed to fetch') })
+        vi.stubGlobal('fetch', down)
+        await expect(new WholeSource(U).getBytes(50, 100)).rejects.toThrow('Failed to fetch')
+        expect(down).toHaveBeenCalledTimes(1)
+    })
+})
+
 describe('readers', () => {
     it('gives every archive one reader, and a fresh one after it was dropped', () => {
         const r = readers(), a = r.get(U)

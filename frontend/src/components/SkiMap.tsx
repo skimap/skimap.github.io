@@ -89,6 +89,7 @@ import ResortSheet from './ResortSheet'
 import EmbedSheet from './EmbedSheet'
 import MyAreasSheet from './MyAreasSheet'
 import {useMyAreas} from './useMyAreas'
+import {useStopMark} from './useStopMark'
 import type {MyArea} from '../day/myAreas'
 import {useCircles} from '../resort/circles'
 import {useMissingPicture} from '../resort/useMissingPicture'
@@ -699,7 +700,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const track = useTrackView(trackOn, map, daySession.token, chrome.rightPanel === 'reports' ? chrome.rightWidth : dayCard && wide ? DAY_CARD_WIDTH : 0,
         dayCard ? () => ({aspect: DAY_ASPECT, bottom: wide ? 0 : document.querySelector('[data-testid="shown-day"]')?.closest('section')?.offsetHeight ?? 0}) : undefined);
     const dayNumbers = useMemo(() => track.parts && shownDay && track.showingId === shownDay.id ? summarize({parts: track.parts}, shownDay.resort) : null, [track.parts, track.showingId, shownDay]);
-    const stops = useDayStops(shownDay?.id ?? null, daySession.token);
+    const stops = useDayStops(shownDay?.id ?? null, daySession.token, manifest.areas ? tileUrl(manifest, 'areas') : undefined);
+    /** The stop chosen on the day's card. */
+    const [stopAt, setStopAt] = useState<LatLon | null>(null);
+    useStopMark(map, dayCard ? stopAt : null);
     const dayPicture = useDayPicture({map, day: shownDay, parts: dayNumbers && track.parts, numbers: dayNumbers, open: dayCard, plain: activeLayer === 'piste', lang, toast: showToast,
         before: useCallback(() => { if (activeLayer !== 'piste') setLayer('piste'); }, [activeLayer, setLayer]), refit: track.refit});
     // The card goes with its track: cleared, signed out, or not loaded.
@@ -953,7 +957,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                              .then(r => { if (r === 'copied') showToast('share.done'); }); }}/>
             <EmbedSheet resort={isOpen(sheets, 'embed') ? resort : null} onClose={() => hide('embed')}/>
             <MyAreasSheet mine={ownAreas.mine} open={isOpen(sheets, 'areas')} onClose={() => hide('areas')} onArea={showArea} onShare={() => void ownAreas.share()} busy={ownAreas.busy}/>
-            {shownDay && <ShownDaySheet day={shownDay} numbers={dayNumbers} stops={stops} open={isOpen(sheets, 'shownDay')} onClose={() => hide('shownDay')} onShare={() => void dayPicture.share()} busy={dayPicture.busy}/>}
+            {shownDay && <ShownDaySheet day={shownDay} numbers={dayNumbers} stops={stops} onStop={setStopAt} open={isOpen(sheets, 'shownDay')} onClose={() => hide('shownDay')} onShare={() => void dayPicture.share()} busy={dayPicture.busy}/>}
             <DescentSheet statsUrl={descentsUrl} id={isOpen(sheets, 'descent') ? selected : null} onClose={closeDescent} onReport={onReportTrack} onRouteHere={routeHere('descent')} place={placeOn('descent', {kind: 'slope'})} onBox={setCardBox}/>
             <HutSheet hut={isOpen(sheets, 'hut') ? hut : null} onClose={() => hide('hut')} onBox={setCardBox}
                       onRouteHere={hasRoutes(manifest) && hut ? () => routeTo(hut.at) : undefined} place={placeOn('hut', {name: hut?.name ?? (hut && t(HUT_LABEL[hut.kind]))})}

@@ -4,7 +4,7 @@ import {addDays} from '../sun/clock'
 import type {Forecast, Hour} from '../sun/forecast'
 import type {SunDirectory, SunResortInfo} from '../sun/format'
 import type {Resort} from './resorts'
-import {rowPlace, skiDays, sunPlace, weatherPlace} from './weather'
+import {rowPlace, skiDays, sunPlace, weatherPlace, zoneAt} from './weather'
 
 const TODAY = '2026-12-27', TZ = 'Europe/Vienna'
 /** From yesterday 0:00 on, -5 °C and clear; `over` changes the hours it names ("28T09"). */
@@ -87,5 +87,14 @@ describe('the point the weather is asked for', () => {
         const fetch = vi.fn(async () => ({ok: true, json: async () => ({areas: [row()]})}) as Response)
         expect(await weatherPlace(resort({estimated: true}), {sun: 'u://sun', areas: 'u://areas1'}, {fetch, cache: undefined})).toMatchObject({name: 'area:a1', elev: 1500})
         expect(fetch.mock.calls).toEqual([['u://areas1']])
+    })
+})
+
+describe('zoneAt', () => {
+    const area = (id: string, lat: number, lon: number, country: string | null): EuArea => ({id, name: id, lat, lon, country})
+    it('is the clock of the nearest ski area', () => {
+        const areas = [area('a', 47.2, 12.7, 'AT'), area('b', 45.4, 25.5, 'RO'), area('c', 42.7, 23.3, null)]
+        expect([zoneAt([47.3, 12.8], areas), zoneAt([45.5, 25.6], areas), zoneAt([42.7, 23.3], areas), zoneAt([45.5, 25.6], [])])
+            .toEqual(['Europe/Vienna', 'Europe/Athens', 'Europe/Vienna', 'Europe/Vienna'])
     })
 })

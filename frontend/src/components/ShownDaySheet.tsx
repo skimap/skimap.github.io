@@ -1,9 +1,10 @@
 import {dayStats, type DayNumbers, type ShownDay} from '../day/dayPicture'
-import type {DayStop} from '../day/client'
 import {dayText} from '../day/daysModel'
+import type {DayStops as Stops} from '../day/stops'
 import {useLang} from '../i18n'
 import {Button} from '../ui/Button'
 import {StatTile} from '../ui/StatTile'
+import type {LatLon} from '../route/graph'
 import BottomSheet from './BottomSheet'
 import DayStops from './DayStops'
 import {useBackClose} from './useBackClose'
@@ -20,8 +21,8 @@ export function ShownDayBody({day, numbers}: {day: ShownDay; numbers: DayNumbers
 }
 
 /** One of the person's own days, over the map that shows its track. Closing it leaves the track. */
-export default function ShownDaySheet({day, numbers, stops, open, onClose, onShare, busy}: {
-    day: ShownDay; numbers: DayNumbers | null; /** undefined: on their way, null: none to show. */ stops: DayStop[] | null | undefined; open: boolean; onClose: () => void; onShare: () => void;
+export default function ShownDaySheet({day, numbers, stops, onStop, open, onClose, onShare, busy}: {
+    day: ShownDay; numbers: DayNumbers | null; stops: Stops; /** The place of the chosen stop, null when none is chosen any more. */ onStop: (at: LatLon | null) => void; open: boolean; onClose: () => void; onShare: () => void;
     /** The picture is being made. */
     busy: boolean;
 }) {
@@ -31,7 +32,7 @@ export default function ShownDaySheet({day, numbers, stops, open, onClose, onSha
         <BottomSheet open={open} onClose={onClose} title={day.resort ?? t('day.preview')} subtitle={dayText(day, lang)}
                      footer={<Button full disabled={busy || !numbers} onClick={onShare}>{t(busy ? 'areas.making' : 'areas.share')}</Button>}>
             <ShownDayBody day={day} numbers={numbers}/>
-            {stops !== null && <DayStops key={day.id} stops={stops}/>}
+            {stops.stops !== null && <DayStops key={day.id} {...stops} stops={stops.stops} onStop={onStop}/>}
         </BottomSheet>
     );
 }

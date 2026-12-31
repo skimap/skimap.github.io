@@ -1,7 +1,8 @@
-import {type ReactNode, useEffect, useState} from 'react'
+import {type ReactNode, useEffect, useRef, useState} from 'react'
 import {format, type StringKey, useLang} from '../i18n'
-import {flushSnow, keepAnswer, myAnswer, snowAt, type SnowAnswer, type SnowCard, type SnowPlace, type SnowPoint} from '../snow/snow'
+import {COUNTS_MS, flushSnow, keepAnswer, myAnswer, snowAt, type SnowAnswer, type SnowCard, type SnowPlace, type SnowPoint} from '../snow/snow'
 import {useNear, type Near} from '../snow/useNear'
+import {hhmm} from '../sun/clock'
 import {Button} from '../ui/Button'
 import {Fold} from '../ui/Fold'
 import {Flake, ThumbIcon} from '../ui/snowIcons'
@@ -18,6 +19,9 @@ function ago(at: number, now: number, t: (k: StringKey) => string): string {
     const min = Math.floor((now / 1000 - at) / 60)
     return min < 3 ? t('snow.now') : min < 60 ? format(t('snow.minAgo'), {n: min}) : format(t('snow.hourAgo'), {n: Math.floor(min / 60)})
 }
+
+/** "14:20", by the phone's own clock. */
+const clock = (ms: number) => { const d = new Date(ms); return hhmm(d.getHours() * 60 + d.getMinutes()) }
 
 /** The snowflake, the word and where it is from. */
 function Said({point, word, children}: {point: SnowPoint; word: StringKey; children: ReactNode}) {
@@ -59,6 +63,9 @@ export function SnowFace({card, mine, near, asked = false, onFind, onSay, onOwnW
     const right = !no && said === shown, wrong = no || (said !== null && said !== shown)
     // This phone's own answer is there before the server has it.
     const last = mine && (!card.last || mine.at / 1000 >= card.last.at) ? {point: mine.point, at: mine.at / 1000} : card.last
+    // What opens under a card's edge comes into sight.
+    const tile = useRef<HTMLElement>(null)
+    const show = () => tile.current?.scrollIntoView?.({block: 'nearest', behavior: 'smooth'})
     const thumb = (yes: boolean) => {
         const on = yes ? right : wrong
         return (
@@ -69,7 +76,7 @@ export function SnowFace({card, mine, near, asked = false, onFind, onSay, onOwnW
         )
     }
     return (
-        <section className={`${TILE} fades-in`} data-testid="snow" aria-label={t('snow.title')}>
+        <section ref={tile} className={`${TILE} fades-in`} data-testid="snow" aria-label={t('snow.title')}>
             <div className="flex items-center gap-3" aria-live="polite">
                 <Said point={shown} word={people ? SNOW_WORDS[shown] : LIKELY[shown]}>
                     {people ? format(t('snow.said'), {n: people.n, when: ago(people.at, now, t)}) : <WithOwnWeather text={t('snow.from')} onTap={onOwnWeather}/>}
@@ -89,7 +96,7 @@ export function SnowFace({card, mine, near, asked = false, onFind, onSay, onOwnW
                     <p className="m-0 flex-1 min-w-0 text-subhead font-semibold">{t('snow.ask')}</p>
                     <div className="flex gap-2 w-[62%]">{thumb(true)}{thumb(false)}</div>
                 </div>
-                <Fold open={wrong}>
+                <Fold open={wrong} onOpen={show}>
                     <p className="m-0 mb-1.5 text-subhead font-semibold">{t('snow.really')}</p>
                     <div className="relative grid grid-cols-5">
                         <span aria-hidden="true" className="absolute left-[10%] right-[10%] top-[23px] h-0.5 bg-field-border"/>
@@ -106,7 +113,7 @@ export function SnowFace({card, mine, near, asked = false, onFind, onSay, onOwnW
                     </div>
                     <p className="m-0 mt-0.5 flex justify-between text-caption text-ink-2" aria-hidden="true"><span>← {t('snow.tooHard')}</span><span>{t('snow.tooSoft')} →</span></p>
                 </Fold>
-                <Fold open={mine !== null && !no}><p role="status" className="m-0 text-footnote text-ok font-semibold">{t(mine?.sent === false ? 'snow.later' : 'snow.thanks')}</p></Fold>
+                <Fold open={mine !== null && !no} onOpen={show}><p role="status" className="m-0 text-footnote text-ok font-semibold">{mine?.sent === false ? t('snow.later') : format(t('snow.thanks'), {time: clock((mine?.at ?? now) + COUNTS_MS)})}</p></Fold>
             </>}
         </section>
     )

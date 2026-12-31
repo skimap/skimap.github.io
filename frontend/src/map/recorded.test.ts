@@ -50,7 +50,9 @@ describe('recordings switched off', () => {
     });
     it('changes neither the Sun nor the Heat view', () => {
         for (const view of ['sun', 'heat'] as const) {
-            expect(seen(style(false, view)).map(l => l.id)).toEqual(seen(style(true, view)).map(l => l.id));
+            // What a tap asks is never drawn; in the Sun view it goes with the switch, as in the Steepness view.
+            const drawn = (recorded: boolean) => seen(style(recorded, view)).map(l => l.id).filter(id => !['segments-hit', 'eu-covered-hit'].includes(id));
+            expect(drawn(false)).toEqual(drawn(true));
         }
     });
 });

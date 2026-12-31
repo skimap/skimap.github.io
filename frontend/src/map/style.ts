@@ -477,7 +477,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
             {
                 // Invisible, so a finger finds a segment anywhere inside it.
                 id: 'segments-hit', type: 'fill', source: 'segments', 'source-layer': 'segments', ...only('segments-hit'),
-                layout: visible(piste),
+                layout: visible(piste || sun),
                 paint: {'fill-opacity': 0},
             },
         );
@@ -508,13 +508,13 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
                 'line-dasharray': [2, 1]},
         },
         {
-            // Invisible and wide, so a finger finds a run.
-            id: 'eu-runs-hit', type: 'line', source: 'europe', 'source-layer': 'eu_runs', layout: visible(piste),
+            // Invisible and wide, so a finger finds a run; in the Sun view too (see TAP_SECTION in recorded.ts).
+            id: 'eu-runs-hit', type: 'line', source: 'europe', 'source-layer': 'eu_runs', layout: visible(piste || sun),
             paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 18},
         },
         ...(detail ? [] : [{
             // The same where a section covers the run, for when the recordings are switched off.
-            id: 'eu-covered-hit', type: 'line', source: 'europe', 'source-layer': 'eu_covered', layout: visible(piste),
+            id: 'eu-covered-hit', type: 'line', source: 'europe', 'source-layer': 'eu_covered', layout: visible(piste || sun),
             paint: {'line-color': '#000000', 'line-opacity': 0, 'line-width': 18},
         } as LayerSpecification]),
     ] : [];

@@ -10,8 +10,8 @@ export interface Estimate {
     max: number;
     len: number;
     drop: number;
-    /** Tapped where a recorded section covers the run (eu_covered): the measured numbers are behind the switch. */
-    recorded?: true;
+    /** The recorded section that covers the run where it was tapped (eu_covered): the measured numbers are behind the switch. */
+    seg?: string;
 }
 
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -21,9 +21,10 @@ const str = (v: unknown): string | null => typeof v === 'string' && v !== '' ? v
 export function pickEstimate(features: { properties: Record<string, unknown> | null }[]): Estimate | null {
     for (const f of features) {
         const p = f.properties;
+        const seg = str(p?.seg);
         if (!p || !num(p.avg) || !num(p.max) || !num(p.len) || !num(p.drop)) continue;
         return {id: String(p.id ?? ''), name: str(p.name), diff: str(p.diff), avg: p.avg, max: p.max, len: p.len, drop: p.drop,
-            ...(str(p.seg) === null ? {} : {recorded: true as const})};
+            ...(seg === null ? {} : {seg})};
     }
     return null;
 }

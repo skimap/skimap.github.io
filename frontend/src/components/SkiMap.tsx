@@ -128,6 +128,9 @@ import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, lowEdge} from '../map/segments'
+import type {SunTap} from '../map/tapRun'
+import {useSunSnow} from '../snow/useSunSnow'
+import {edgeAspect} from '../sun/strip'
 import {NODE_SNAP_M, type LatLon, type Mode} from '../route/graph'
 import {NO_SHEETS, backTarget, clearRoute, closeSheet, dropUnavailable, held, isOpen, leaveRoute, litDescent, openSheet, putAway, replaceTop, routeCovered, routeMinimised, routeOpen, settleRoute, startFollowing, stopFollowing, type SheetId, type Sheets} from './sheets'
 import {subscribeOffer, updatedNotice, updateOffered, UpdateResult} from '../offline/update'
@@ -333,6 +336,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // Sun mode: the run card is the sun sheet. It opens with an edge and, closed any way, drops the edge.
     const {edge: sunEdge, selectEdge: selectSunEdge} = sun;
     const closeSun = useCallback(() => { hide('sun'); selectSunEdge(null); }, [hide, selectSunEdge]);
+    const [sunTap, setSunTap] = useState<SunTap | null>(null);
+    const tapSun = useCallback((edge: number | null, tap?: SunTap) => { setSunTap(tap ?? null); selectSunEdge(edge); }, [selectSunEdge]);
+    const sunSnow = useSunSnow({map, tap: dayEnabled() && sunEdge !== null ? sunTap : null, statsUrl: manifest.segstats && tileUrl(manifest, 'segstats'),
+        aspect: sun.block && sunEdge !== null ? edgeAspect(sun.block, sunEdge) : null, recorded, hidden: hiddenSegments});
     useEffect(() => { if (sunEdge !== null) show('sun'); else hide('sun'); }, [sunEdge, show, hide]);
     // Another sheet opening over the card ends the run selection, so no highlight lingers without its card.
     const sunHeld = held(sheets, 'sun');
@@ -910,7 +917,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={sun.selectEdge} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={tapSun} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -921,7 +928,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             </div>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} onOwnWeather={explainOwnWeather} raised={chrome.bottomBar}/>}
-            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} snow={dayEnabled()} onOwnWeather={explainOwnWeather} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
+            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} snow={sunSnow} onOwnWeather={explainOwnWeather} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
 
             <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight, belowToolbar: wide && chrome.searchHidden})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
                 {!chrome.searchHidden && <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>

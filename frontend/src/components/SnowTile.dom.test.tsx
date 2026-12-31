@@ -114,7 +114,7 @@ it('sends a Yes, then a change of mind, and shows what the server makes of it', 
     await waitFor(() => expect(said()).toContain('2 skiers say so · the last just now'))
     expect(bodies[0]).toMatchObject({shown: 1, by: 'model', point: 0})
     expect(pressed(thumb(true))).toBe(true) // the headline now says what they said
-    expect(screen.getByText('Thanks! You can still change it.')).toBeTruthy()
+    expect(screen.getByText(/^Thanks! Your answer counts for 3 hours\. You can change it until \d+:\d\d, and answer again after that\.$/)).toBeTruthy()
     fireEvent.click(thumb(false))
     fireEvent.click(container.querySelector('[data-point="3"]')!)
     await waitFor(() => expect(bodies).toHaveLength(2))

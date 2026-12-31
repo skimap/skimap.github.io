@@ -36,16 +36,16 @@ it('has nothing to say with an older server, without weather, or for an answer i
 it('asks once for all hours of the sun view, and finds the one that holds a moment', async () => {
   const at: [number, number] = [47 + run / 100, 12.7]
   server(() => ({status: 200, data: {start: 7200, points: [0, null, 3, 9]}}))
-  const hours = await snowHours({at, aspect: 180}, 0)
-  expect(asked[0].url).toBe(`https://day.example/day/snow?lat=${at[0].toFixed(4)}&lon=12.7000&run=sun&hours=1&aspect=180`)
+  const hours = await snowHours({at, aspect: 180, slope: 31.6}, 0)
+  expect(asked[0].url).toBe(`https://day.example/day/snow?lat=${at[0].toFixed(4)}&lon=12.7000&run=sun&hours=1&aspect=180&slope=32`)
   expect([7199, 7200, 10799, 10800, 14400, 18000, 21600].map(s => pointAt(hours, s * 1000))).toEqual([null, 0, 0, null, 3, null, null])
-  expect(await snowHours({at, aspect: 180}, HOUR / 4)).toBe(hours)
+  expect(await snowHours({at, aspect: 180, slope: 31.6}, HOUR / 4)).toBe(hours)
   expect(asked).toHaveLength(1)
   server(() => 'offline')
-  expect(await snowHours({at, aspect: 180}, HOUR)).toBe(hours)
-  expect(await snowHours({at, aspect: 180}, 4 * HOUR)).toBeNull()
+  expect(await snowHours({at, aspect: 180, slope: 31.6}, HOUR)).toBe(hours)
+  expect(await snowHours({at, aspect: 180, slope: 31.6}, 4 * HOUR)).toBeNull()
   server(() => ({status: 200, data: CARD}))
-  expect(await snowHours({at, aspect: null}, 0)).toBeNull()
+  expect(await snowHours({at, aspect: null, slope: null}, 0)).toBeNull()
   expect(pointAt(null, 0)).toBeNull()
 })
 it('sends an answer that waited without signal, and says how long it did', async () => {

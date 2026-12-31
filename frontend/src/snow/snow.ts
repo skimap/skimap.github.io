@@ -32,8 +32,8 @@ export interface SnowAnswer {
   sent: boolean
 }
 
-/** As PEOPLE_S and OLDEST_S in day/snow.py. */
-const COUNTS_MS = 3 * 3600_000
+/** As PEOPLE_S and OLDEST_S in day/snow.py; 'snow.thanks' names the hours. */
+export const COUNTS_MS = 3 * 3600_000
 const OLDEST_MS = 48 * 3600_000
 /** A card opened again shortly after is not asked for again. */
 const FRESH_MS = 5 * 60_000
@@ -103,9 +103,10 @@ const HOURS_FRESH_MS = 30 * 60_000
 const hourly = new Map<string, {hours: SnowHours; at: number}>()
 
 /** The snow of a slope in the hours to come; null when nobody can say. An older server answers for now only: null too. */
-export async function snowHours({at: [lat, lon], aspect}: Pick<SnowPlace, 'at' | 'aspect'>, now = Date.now()): Promise<SnowHours | null> {
+export async function snowHours({at: [lat, lon], aspect, slope}: Omit<SnowPlace, 'run'>, now = Date.now()): Promise<SnowHours | null> {
   const q = new URLSearchParams({lat: lat.toFixed(4), lon: lon.toFixed(4), run: 'sun', hours: '1'})
   if (aspect !== null) q.set('aspect', String(Math.round(aspect)))
+  if (slope !== null) q.set('slope', String(Math.round(slope)))
   const key = String(q), kept = hourly.get(key)
   if (kept && now - kept.at < HOURS_FRESH_MS) return kept.hours
   const r = await dayRequest<SnowHours>(`/day/snow?${key}`, {}, undefined, TIMEOUT_MS)
@@ -153,3 +154,6 @@ export function sectionPlace(id: string, s: {heading: number; avg: number | null
   const falls = s.kind === undefined && s.up === undefined && Number.isFinite(s.heading)
   return {at: at ?? [s.c[1], s.c[0]], run: lines?.[0] ?? id, aspect: falls ? ((s.heading % 360) + 360) % 360 : null, slope: s.avg === null ? null : Math.abs(s.avg)}
 }
+
+/** The slope of an official run without a section: which way it falls is not known. */
+export const runPlace = (e: {id: string; avg: number}, at: [number, number]): SnowPlace => ({at, run: e.id, aspect: null, slope: Math.abs(e.avg)})

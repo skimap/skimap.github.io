@@ -681,7 +681,7 @@ describe('highlighted descents (a reported track shown on the map)', () => {
     // The two highlight layers are new and draw nothing without a highlight, and the resort names came later; the rest is as before.
     const old = (layers: ReturnType<typeof buildStyle>['layers']) => layers.filter(l => !l.id.startsWith('highlight-') && !['resort-names', 'ski-areas-names'].includes(l.id));
 
-    it('changes nothing without a highlight (values taken before the feature)', () => {
+    it('changes nothing without a highlight (values of the style without the feature)', () => {
         expect(trackFilters(null)).toEqual({
             'descent-selected': ['==', ['get', 'd'], -1], 'pieces-casing': undefined, 'pieces-lifts': ['==', ['get', 'c'], 8],
             'pieces-piste': ['!=', ['get', 'c'], 8], 'descents-hit': undefined, 'pieces-neutral': undefined,
@@ -691,10 +691,10 @@ describe('highlighted descents (a reported track shown on the map)', () => {
         expect(trackFilters(7, [], [])).toEqual(trackFilters(7));
         expect(selectionPaint(null)).toEqual({'pieces-casing': 0.92, 'pieces-lifts': 1, 'pieces-piste': 1});
         expect(selectionPaint(7, [])).toEqual(selectionPaint(7));
-        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers))).toBe('efde32f4');
-        expect(sha(old(buildStyle(M, 'piste', 'hu').layers))).toBe('f2582bf2');
-        expect(sha(old(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers))).toBe('9991d083');
-        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers))).toBe('efde32f4');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9]).layers))).toBe('148920f8');
+        expect(sha(old(buildStyle(M, 'piste', 'hu').layers))).toBe('ab242c8e');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', null, null, null, [4]).layers))).toBe('a5ab2a9f');
+        expect(sha(old(buildStyle(M, 'piste', 'hu', 7, null, null, [4, 9], []).layers))).toBe('148920f8');
     });
     it('draws highlighted descents like a selected one', () => {
         expect(trackFilters(null, [], [3, 4])['descent-selected']).toEqual(IN);

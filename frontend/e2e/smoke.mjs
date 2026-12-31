@@ -5485,6 +5485,42 @@ async function resortNamesScenario(browser) {
     await written('ski-areas-names', 'Hochkar');
     check(lists.length === 0, `the list of the other areas waits for zoom 10 (got ${lists.length})`);
 
+    // A place where a finger is on a slope or a track, `from` to `to` px from Hochkar's circle and off every name.
+    const HOCHKAR = await page.evaluate(() => window.__map.querySourceFeatures('ski-areas').find(f => f.properties.label === 'Hochkar').geometry.coordinates);
+    const slopeSpot = (from, to) => page.evaluate(([c, from, to]) => {
+        const m = window.__map, o = m.project(c), runs = ['segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit'].filter(id => m.getLayer(id));
+        const on = (p, layers) => m.queryRenderedFeatures(p, {layers}).length > 0;
+        for (let r = from; r <= to; r++) for (let a = 0; a < 360; a += 10) {
+            const p = [o.x + r * Math.cos(a * Math.PI / 180), o.y + r * Math.sin(a * Math.PI / 180)];
+            if (on(p, runs) && !on(p, ['ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'])) return {x: p[0], y: p[1]};
+        }
+        return null;
+    }, [HOCHKAR, from, to]);
+    const cards = page.locator('[data-testid=segment-sheet], [data-testid=descent-sheet], [data-testid=estimate-sheet], [data-testid=lift-sheet]');
+
+    step('resort names: a tap beside a circle goes to the area and not to the track under the finger');
+    await view(page, 11, HOCHKAR[1], HOCHKAR[0]);
+    await written('ski-areas-names', 'Hochkar');
+    const beside = await slopeSpot(13, 19);
+    check(beside, 'a slope lies beside the circle');
+    await page.touchscreen.tap(beside.x, beside.y);
+    await page.waitForFunction(() => window.__map.getZoom() > 12.9, null, {timeout: 10000}).catch(() => check(false, 'the tap goes to the area'));
+    await mapReady(page);
+    check(await cards.count() === 0, 'and no track is chosen');
+
+    step('resort names: no track is chosen while zoomed out');
+    await moveTo(page, 12.5, [HOCHKAR[1], HOCHKAR[0]]);
+    const far = await slopeSpot(40, 150);
+    check(far, 'a slope lies away from the circle');
+    await page.touchscreen.tap(far.x, far.y);
+    await page.waitForTimeout(1000);
+    check(await cards.count() === 0 && Math.abs(await page.evaluate(() => window.__map.getZoom()) - 11.5) < 0.01, 'a tap on a slope opens nothing');
+    await moveTo(page, 13, [HOCHKAR[1], HOCHKAR[0]]);
+    const close = await slopeSpot(0, 150);
+    check(close, 'a slope lies in the middle');
+    await page.touchscreen.tap(close.x, close.y);
+    await cards.first().waitFor({timeout: 10000}).catch(() => check(false, 'from zoom 13 on a tap opens the slope'));
+
     step('resort names: nearer, the other areas have one too');
     await view(page, 10, 47.62, 14.92);
     await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['resort-names']}).length > 0, null, {timeout: 15000})

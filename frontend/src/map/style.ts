@@ -11,6 +11,7 @@ import {NAMES_ON, nameLayers, namesDimmed, NamesShown} from './names'
 import {hutLayer, splitPlaces} from './huts'
 import {recordedVisibility} from './recorded'
 import {resortNameLayers} from './resortNames'
+import {TRACKS_FROM} from './tapArea'
 
 const PISTE_COLORS = PISTE_LEGEND.flatMap(g => g.items.map(i => i.color));
 /** A descent piece by its class: the eight shades, or 9 for a rise. Class 8 (lifts) is filtered out. */
@@ -537,18 +538,18 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         {
             id: 'ski-areas-clusters', type: 'circle', source: 'ski-areas', filter: ['has', 'point_count'],
             paint: {'circle-color': '#0d4fb0', 'circle-radius': 18, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
-                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0]},
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 10, 1, TRACKS_FROM, 0]},
         },
         {
             id: 'ski-areas-count', type: 'symbol', source: 'ski-areas', filter: ['has', 'point_count'],
             layout: {'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Medium'], 'text-size': 14},
-            paint: {'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 10, 1, 12, 0]},
+            paint: {'text-color': '#ffffff', 'text-opacity': ['interpolate', ['linear'], ['zoom'], 10, 1, TRACKS_FROM, 0]},
         },
         {
             id: 'ski-areas-points', type: 'circle', source: 'ski-areas', filter: ['!', ['has', 'point_count']],
             paint: {'circle-color': '#0d4fb0', 'circle-radius': 9, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5,
-                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0],
-                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, 13, 0]},
+                'circle-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, TRACKS_FROM, 0],
+                'circle-stroke-opacity': ['interpolate', ['linear'], ['zoom'], 11, 1, TRACKS_FROM, 0]},
         },
         circleNames,
     ];

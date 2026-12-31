@@ -1,6 +1,6 @@
 import {useEffect, useRef} from 'react'
 import maplibregl, {GeoJSONSource, MapMouseEvent, StyleSpecification} from 'maplibre-gl'
-import type {FeatureCollection, Geometry, Point} from 'geojson'
+import type {FeatureCollection, Geometry} from 'geojson'
 import {LayerId} from '../legend'
 import {Lang} from '../i18n'
 import {applyEstimate, applySegmentFilters, buildStyle, selectionPaint, surfacePaint, trackFilters} from '../map/style'
@@ -26,6 +26,7 @@ import {melt} from '../map/melt'
 import {reviveSources} from '../map/reviveSources'
 import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
+import {areaAt, isGroup, placeOf, TRACKS_FROM} from '../map/tapArea'
 import {liftAt, runAt, runUnder, type SunTap} from '../map/tapRun'
 import {AREA_ZOOM} from '../resort/useResort'
 import {sheetPopRecently} from './useBackClose'
@@ -224,17 +225,15 @@ export default function MapView(props: MapViewProps) {
             if (onFlag(map, e.point)) return; // useMeetMarker opens the group
             const way = latest.current.onWay && map.getLayer(OTHER_HIT) ? map.queryRenderedFeatures(e.point, {layers: [OTHER_HIT]})[0]?.properties.way : undefined;
             if (typeof way === 'number') { latest.current.onWay?.(way); return; }
-            const clusters = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-clusters']});
-            if (clusters.length) {
+            const near = map.getZoom() >= TRACKS_FROM;
+            const area = near ? null : areaAt(map, e.point);
+            if (area && isGroup(area)) {
                 const src = map.getSource('ski-areas') as GeoJSONSource;
-                const id = clusters[0].properties.cluster_id as number;
-                const at = (clusters[0].geometry as Point).coordinates as [number, number];
-                src.getClusterExpansionZoom(id).then(z => map.easeTo({center: at, zoom: z + 0.5})).catch(() => {});
+                src.getClusterExpansionZoom(area.properties?.cluster_id as number).then(z => map.easeTo({center: placeOf(area), zoom: z + 0.5})).catch(() => {});
                 return;
             }
-            const points = map.queryRenderedFeatures(e.point, {layers: ['ski-areas-points', 'ski-areas-names', 'resort-names']});
-            if (points.length && map.getZoom() < AREA_ZOOM - 1) {
-                map.flyTo({center: (points[0].geometry as Point).coordinates as [number, number], zoom: AREA_ZOOM});
+            if (area) {
+                map.flyTo({center: placeOf(area), zoom: AREA_ZOOM});
                 return;
             }
             const hut = map.getLayer('huts') ? pickHut(map.queryRenderedFeatures([[e.point.x - HUT_TAP_PAD, e.point.y - HUT_TAP_PAD],
@@ -251,13 +250,13 @@ export default function MapView(props: MapViewProps) {
             const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
             if (latest.current.layer === 'sun') {
                 if (!map.getLayer('sun-hit')) return;
-                const edge = pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']}));
+                const edge = !near ? null : pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']}));
                 latest.current.onSunEdge(edge, edge === null ? undefined : {at, run: runUnder(map, e.point, latest.current.sunBlock?.edges[edge]?.name ?? null)});
-                latest.current.onLift?.(edge === null ? liftAt(map, e.point, at) : null);
+                latest.current.onLift?.(near && edge === null ? liftAt(map, e.point, at) : null);
                 return;
             }
             if (latest.current.layer !== 'piste') return;
-            const run = runAt(map, e.point, latest.current.onLift ? at : undefined);
+            const run = near ? runAt(map, e.point, latest.current.onLift ? at : undefined) : null;
             const lift = run && 'lift' in run ? run.lift : null;
             latest.current.onLift?.(lift);
             if (run && 'segment' in run) {
@@ -273,12 +272,13 @@ export default function MapView(props: MapViewProps) {
         });
         // There in the Sun view as well, where a tap needs a run of its own.
         const SLOPE_TAPS = ['segments-hit', 'eu-runs-hit', 'eu-covered-hit'];
-        const hover = [OTHER_HIT, 'huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
+        const hover = [OTHER_HIT, 'huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit'];
         map.on('mousemove', e => {
-            const layers = hover.filter(id => map.getLayer(id) && !(latest.current.layer === 'sun' && SLOPE_TAPS.includes(id)));
+            const near = map.getZoom() >= TRACKS_FROM;
+            const layers = (near ? hover : [OTHER_HIT]).filter(id => map.getLayer(id) && !(latest.current.layer === 'sun' && SLOPE_TAPS.includes(id)));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
-                : map.queryRenderedFeatures(e.point, {layers}).length
-                    || (latest.current.onLift && drawsNames(latest.current.layer) && overLift(map, e.point)) ? 'pointer' : '';
+                : (layers.length && map.queryRenderedFeatures(e.point, {layers}).length) || (!near && areaAt(map, e.point))
+                    || (near && latest.current.onLift && drawsNames(latest.current.layer) && overLift(map, e.point)) ? 'pointer' : '';
         });
 
         // A link pasted into the same tab.

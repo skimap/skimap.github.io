@@ -58,6 +58,10 @@ import {useBackClose} from './useBackClose'
 import PinCard, {initialFromLink} from './PinCard'
 import MeetSetCard from './MeetSetCard'
 import MeetBanner from './MeetBanner'
+import SplitSheet from './SplitSheet'
+import SplitPickSheet from './SplitPickSheet'
+import {clock, SplitBar, SplitCard} from './SplitCard'
+import {useSplit} from './useSplit'
 import {useMeet} from './useMeet'
 import {usePace} from '../day/pace'
 import {useSuggestMeet} from './useSuggestMeet'
@@ -405,7 +409,6 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const statusBox = useRef<HTMLDivElement>(null);
     useGlide(statusBox, 'left');
     const minimised = routeMinimised(sheets) && planned !== null;
-    const barShown = followBarShown || minimised;
     useBackClose(followBarShown, useCallback(() => { setSheets(s => backTarget(s) === 'stop-follow' ? stopFollowing(s) : s); }, []));
     const [segment, setSegment] = useState<string | null>(null);
     // The descents of the track shown from the segment card; kept while a report sheet covers the card.
@@ -587,6 +590,10 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     }, [map, activeLayer]);
     const myName = usePersonName(daySession.token, isOpen(sheets, 'group') || isOpen(sheets, 'join')) ?? null;
     const live = useLive(map, opening.invite, currentHash, showToast, closeGroup, myName);
+    // Who took which way, once this person has chosen theirs: over the bar at the bottom, or alone where there is none.
+    const splitShown = live.sharing && !!live.meet?.split && live.way !== null;
+    const splitBar = splitShown && sheets.top === null && !following && !minimised && !tourShown && !meetPicking;
+    const barShown = followBarShown || minimised || splitBar;
     useMeetMarker(map, live.meet, openGroup);
     // The Friends button toggles its window: pressed while open, it closes (once) instead of reopening.
     const toggleGroup = () => { if (friendsPress(sheets.top) === 'close') closeGroup(); else openGroup(); };
@@ -635,7 +642,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         },
         onNone: failed => showToast(failed ? 'route.loadFailed' : 'meet.suggestNone'),
     });
-    const {banner, dismissBanner} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress, pace});
+    const {banner, dismissBanner, graph: meetGraph} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress, pace});
     // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.
     const [pendingGo, setPendingGo] = useState<PendingGo | null>(null);
     const [report, setReport] = useState<SheetReport | null>(null);
@@ -650,7 +657,22 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         routeAndGo(meetRouteStart(meet, String(Date.now())), [meet.lat, meet.lon]);
         dismissBanner();
     }, [routeAndGo, dismissBanner]);
-
+    const endRoute = () => { setFix(null); setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); };
+    // "Split up and meet again"
+    const split = useSplit({map, manifest, live, status: reports, wide, graph: meetGraph, top: sheets.top === 'split' ? 'find' : sheets.top === 'splitPick' ? 'pick' : null,
+        onSent: () => setSheets(s => openSheet(closeSheet(closeSheet(s, 'split'), 'group'), 'splitPick')), onToast: showToast,
+        onRoute: start => { hide('splitPick'); hide('group'); dismissBanner(); routeAndGo(start, start.initial.to); }});
+    const splitHeld = held(sheets, 'split'), splitMeet = live.meet?.split ? live.meet : null;
+    const {end: endSplit} = split;
+    useEffect(() => { if (!splitHeld) endSplit(); }, [splitHeld, endSplit]);
+    useEffect(() => { if (!splitMeet) hide('splitPick'); }, [splitMeet === null, hide]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Somebody else wants to split up: the question comes by itself where nothing is in its way. Otherwise the line at the top has it.
+    useEffect(() => { if (banner?.kind === 'split' && live.way === null && sheets.top === null && !following && !tourShown) { show('splitPick'); dismissBanner(); } }, [banner]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { if (banner?.kind === 'split' && live.way !== null) dismissBanner(); }, [banner, live.way, dismissBanner]);
+    const chooseWay = () => { dismissBanner(); show('splitPick'); };
+    const endMeet = () => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'));
+    const splitCard = splitShown && split.news && live.meet && !tourShown ? <SplitCard place={live.meet.label || t('meet.untitled')} news={split.news} onOpen={openGroup} onDone={endMeet}
+        onRoute={splitBar && hasRoutes(manifest) ? () => split.go(live.way!) : undefined}/> : undefined;
     useEffect(() => {
         if (!pendingGo || !report) return;
         const d = decideAutoGo(pendingGo, report);
@@ -917,12 +939,12 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                     <StatusLine item={status}>
                         {status?.kind === 'toast' && <ToastText text={format(t(status.key), status.vars ?? {})} onClose={closeToast}/>}
                         {status?.kind === 'meet' && live.meet && banner &&
-                            <MeetBanner banner={banner} onRoute={hasRoutes(manifest) ? () => routeToMeet(live.meet!) : undefined} onDismiss={dismissBanner}/>}
+                            <MeetBanner banner={banner} onRoute={hasRoutes(manifest) ? () => routeToMeet(live.meet!) : undefined} onChoose={hasRoutes(manifest) ? chooseWay : undefined} onDismiss={dismissBanner}/>}
                         {status?.kind === 'invite' && <InviteChip label={t('live.joinPending')} onClick={() => show('join')}/>}
                         {status?.kind === 'update' && <UpdateChip onClick={takeUpdate}/>}
                         {status?.kind === 'group' && live.enabled && (live.status === 'sharing' || live.status === 'offline') &&
                             <GroupChip status={live.status} count={live.count} noPosition={live.noPosition} onClick={openGroup}
-                                       meet={live.meet ? {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
+                                       meet={live.meet ? split.news ? {min: null, time: split.news.last === null ? undefined : clock(split.news.last)} : {min: everyoneMin(live.members, live.meet, live.elapsed)} : null}/>}
                         {status?.kind === 'day' && <ShownDayChip label={shownDay ? dayLabel(shownDay, lang) : shownLabel} from={shownFrom} onOpen={shownDay ? () => show('shownDay') : undefined} onBack={backToShown} onClear={() => setTrackOn(false)}/>}
                         {status?.kind === 'resort' && resort && <ResortChip resort={resort} onClick={() => show('resort')} onClose={closeResortChip}/>}
                         {status?.kind === 'offline' && <OfflineChip onClick={openOffline} view={offlineAt}/>}
@@ -957,7 +979,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                          onOpenLink={applyPastedLink} onMeetHere={meetHere} onMeetOnMap={live.canMeet ? meetOnMap : undefined}
                                          onSuggestMeet={hasRoutes(manifest) ? suggest.ask : undefined} suggesting={suggest.asking}
                                          onRouteMeetMe={hasRoutes(manifest) && live.meet ? () => routeToMeet(live.meet!) : undefined}
-                                         onClearMeet={() => void live.clearMeet().then(r => r !== 'ok' && showToast('live.offline'))}/>}
+                                         onSplit={hasRoutes(manifest) && split.can ? () => { if (split.ask()) show('split'); } : undefined}
+                                         split={split.news} onChooseWay={hasRoutes(manifest) ? chooseWay : undefined} onClearMeet={endMeet}/>}
             <LayersSheet open={isOpen(sheets, 'layers')} onClose={closeLayers} layer={activeLayer} onLayerChange={pickLayer}
                          hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
                          hasNames={!!manifest.europe} names={names} onNames={setNames} recorded={recorded} onRecorded={setRecorded}
@@ -1013,6 +1036,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                                   .then(r => r === 'ok' ? (hide('pin'), hide('hut'), hide('meetSet')) : showToast(r === 'busy' ? 'live.busy' : 'live.offline'))
                                                   .finally(() => { settingRef.current = false; setSetting(false); });
                                           }}/>}
+            {live.enabled && hasRoutes(manifest) && <>
+                <SplitSheet open={isOpen(sheets, 'split')} onClose={() => hide('split')} place={split.place} busy={split.busy} lap={split.lap} onLap={split.setLap} limit={split.limit} onLimit={split.setLimit}
+                            onOther={split.other} look={split.look} onLook={split.setLook} onSuggest={suggest.ask && (() => { hide('split'); show('group'); suggest.ask?.(); })}
+                            onSend={() => void split.send()} sending={split.sending} onBox={split.setBox}/>
+                {splitMeet && split.news && <SplitPickSheet open={isOpen(sheets, 'splitPick')} onClose={() => hide('splitPick')} ways={split.ways} news={split.news} look={split.look} onLook={split.setLook} onPick={split.pick} onBox={split.setBox}
+                                title={format(t(splitMeet.by === live.me ? 'split.sent' : 'split.from'), {name: live.members.find(m => m.id === splitMeet.by)?.name ?? '?', place: splitMeet.label || t('meet.untitled')})}/>}
+            </>}
+            {splitBar && splitCard && <SplitBar onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}>{splitCard}</SplitBar>}
             {hasRoutes(manifest) && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onTop={sheets.top === 'route'} onClose={closeRoute}
                                            initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
                                            following={following} onGo={go} fix={fix} add={add} onSay={showToast} wayTap={wayTap} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
@@ -1020,11 +1051,11 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}
                                            bar={planned && !following ? {face: <RouteBarFace route={planned.route}/>, height: ROUTE_BAR_PX, bottom: BOTTOM_BAR + 8 + (sunPanelShown ? panelHeight : 0)} : undefined} status={reports}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
-                                       stopNames={planned?.stops} onReroute={(at, passed, until) => setFix({at, passed, until})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
-                                       onProgress={p => { progress.current = p; }} pace={pace}/>}
+                                       stopNames={planned?.stops} onReroute={(at, passed, until) => setFix({at, passed, until})} onOpen={openFromBar} onStop={stopFollow} onArrived={splitCard && endRoute} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
+                                       onProgress={p => { progress.current = p; }} pace={pace} above={splitCard}/>}
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
-                                               onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}
-                                               bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}/>}
+                                               onClear={endRoute} onHeight={setBarHeight}
+                                               bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)} above={splitCard}/>}
             <ResortSheet status={reports} resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}
                          weather={{sun: manifest.sun ? tileUrl(manifest, 'sun') : undefined, areas: manifest.areas ? tileUrl(manifest, 'areas') : undefined}} onOwnWeather={explainOwnWeather}

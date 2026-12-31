@@ -1,14 +1,23 @@
-import type {Mode} from '../route/graph'
+import type {LatLon, Mode} from '../route/graph'
 
 export const LIVE_URL: string = (import.meta.env.VITE_LIVE_URL ?? '').replace(/\/+$/, '')
 
-export interface Member { id: string; name: string; lat: number | null; lon: number | null; acc: number | null; age: number; eta: number | null }
-export interface Meet { lat: number; lon: number; label: string; mode: Mode; noLifts: boolean; by: string; age: number }
-/** `meet` is undefined when the server predates the meeting point. */
-export interface PostOk { members: Member[]; meet: Meet | null | undefined }
+export type WayKind = 'easy' | 'hard'
+export interface Member {
+  id: string; name: string; lat: number | null; lon: number | null; acc: number | null; age: number; eta: number | null
+  /** The way chosen where the group splits up; `due`: seconds until the expected arrival, below 0 once that has passed. */
+  way?: WayKind; due?: number | null; there?: boolean
+}
+export interface Meet {
+  lat: number; lon: number; label: string; mode: Mode; noLifts: boolean; by: string; age: number
+  /** The group splits up on the way there: `mode` is the easier way, the harder one leads through these points. */
+  split?: {id: string; via: LatLon[]}
+}
+/** `meet` is undefined when the server predates the meeting point. `split`: the server knows groups that split up. */
+export interface PostOk { members: Member[]; meet: Meet | null | undefined; split?: boolean }
 export type LiveFailure = 'offline' | 'ended' | 'busy' | 'full' | 'bad-name'
 export type MeetFailure = LiveFailure | 'not-member'
-export type MeetInput = {lat: number; lon: number; label: string; mode: Mode; noLifts: boolean}
+export type MeetInput = {lat: number; lon: number; label: string; mode: Mode; noLifts: boolean; split?: {via: LatLon[]}}
 
 /** Characters the server takes although they do not show: names in some scripts and emoji are made with them. */
 const JOINERS = /[\u200c\u200d\u{E0020}-\u{E007F}]/u
@@ -69,6 +78,13 @@ export async function createGroup(): Promise<string | LiveFailure> {
 
 const MODES: readonly string[] = ['fastest', 'blue', 'red']
 
+const isPoint = (p: unknown): p is LatLon => Array.isArray(p) && p.length === 2 && p.every(v => typeof v === 'number')
+
+function parseSplit(raw: unknown): Meet['split'] {
+  const s = raw as Meet['split'] | null
+  return s && typeof s === 'object' && typeof s.id === 'string' && Array.isArray(s.via) && s.via.length > 0 && s.via.every(isPoint) ? {id: s.id, via: s.via} : undefined
+}
+
 /** undefined only for undefined input; null for null or anything malformed. */
 export function parseMeet(raw: unknown): Meet | null | undefined {
   if (raw === undefined) return undefined
@@ -77,13 +93,15 @@ export function parseMeet(raw: unknown): Meet | null | undefined {
   if (typeof m.lat !== 'number' || typeof m.lon !== 'number' || typeof m.label !== 'string'
     || typeof m.mode !== 'string' || !MODES.includes(m.mode) || typeof m.noLifts !== 'boolean'
     || typeof m.by !== 'string' || typeof m.age !== 'number') return null
-  return {lat: m.lat, lon: m.lon, label: m.label, mode: m.mode as Mode, noLifts: m.noLifts, by: m.by, age: m.age}
+  const split = parseSplit(m.split)
+  return {lat: m.lat, lon: m.lon, label: m.label, mode: m.mode as Mode, noLifts: m.noLifts, by: m.by, age: m.age, ...(split ? {split} : {})}
 }
 
 function parseMembers(raw: unknown[]): Member[] {
   return raw.map(r => {
-    const m = r as Member
-    return {...m, eta: typeof m.eta === 'number' ? m.eta : null}
+    const {way, due, there, ...m} = r as Member
+    return {...m, eta: typeof m.eta === 'number' ? m.eta : null,
+      ...(way === 'easy' || way === 'hard' ? {way, due: typeof due === 'number' ? due : null, there: there === true} : {})}
   })
 }
 
@@ -91,7 +109,7 @@ async function readPostOk(res: Response): Promise<PostOk | 'offline'> {
   try {
     const body = await res.json()
     if (!Array.isArray(body?.members)) return 'offline'
-    return {members: parseMembers(body.members), meet: parseMeet(body.meet)}
+    return {members: parseMembers(body.members), meet: parseMeet(body.meet), ...(body.split === true ? {split: true} : {})}
   } catch {
     return 'offline'
   }
@@ -105,7 +123,7 @@ function meetFailure(status: number): MeetFailure {
 
 export async function postPosition(
   group: string,
-  me: {member: string; name: string; lat: number | null; lon: number | null; acc: number | null; eta: number | null},
+  me: {member: string; name: string; lat: number | null; lon: number | null; acc: number | null; eta: number | null; pick?: {split: string; way: WayKind}},
 ): Promise<PostOk | LiveFailure> {
   const res = await request(`/g/${encodeURIComponent(group)}`, {
     method: 'POST',

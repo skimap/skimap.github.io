@@ -1,5 +1,5 @@
 import type {LatLon, Mode} from '../route/graph'
-import type {Meet, Member} from './client'
+import type {Meet, Member, WayKind} from './client'
 import {ARRIVED_M, metres} from './eta'
 
 export const LABEL_MAX = 40, STALE_ETA_S = 300
@@ -53,11 +53,11 @@ export function cleanLabel(s: string | null): string {
 }
 
 export function meetKey(m: Meet): string {
-  return [m.lat.toFixed(5), m.lon.toFixed(5), m.label, m.mode, m.noLifts, m.by].join('|')
+  return [m.lat.toFixed(5), m.lon.toFixed(5), m.label, m.mode, m.noLifts, m.by, ...(m.split ? [m.split.id] : [])].join('|')
 }
 
 export interface BannerMemory { seen: string | null; at: LatLon | null }
-export interface Banner { kind: 'set' | 'moved'; name: string; label: string }
+export interface Banner { kind: 'set' | 'moved' | 'split'; name: string; label: string }
 
 /** `meet` undefined means the server does not know meets: keep everything as is. */
 export function nextBanner(
@@ -69,8 +69,8 @@ export function nextBanner(
   const to: LatLon = [meet.lat, meet.lon]
   const memory = {seen: key, at: to}
   if (key === mem.seen || meet.by === me) return {memory, banner: null}
-  let kind: Banner['kind'] = 'set'
-  if (followTo) {
+  let kind: Banner['kind'] = meet.split ? 'split' : 'set'
+  if (followTo && !meet.split) {
     if (metres(followTo, to) <= ARRIVED_M) return {memory, banner: null}
     if (mem.at && metres(followTo, mem.at) <= ARRIVED_M) kind = 'moved'
   }
@@ -99,6 +99,15 @@ export function meetRouteStart(meet: Pick<Meet, 'lat' | 'lon' | 'mode' | 'noLift
   return {
     key: [meet.lat.toFixed(5), meet.lon.toFixed(5), meet.mode, meet.noLifts, nonce].join('|'),
     initial: {to: [meet.lat, meet.lon], mode: meet.mode, noLifts: meet.noLifts},
+  }
+}
+
+/** The route to where a split group meets again, on the way that this person takes. `via`: the points of the harder way that lie ahead. */
+export function splitRouteStart(meet: Pick<Meet, 'lat' | 'lon' | 'mode'>, way: WayKind, via: LatLon[], nonce: string) {
+  const hard = way === 'hard'
+  return {
+    key: ['split', meet.lat.toFixed(5), meet.lon.toFixed(5), way, nonce].join('|'),
+    initial: {to: [meet.lat, meet.lon] as LatLon, mode: hard ? 'fastest' as const : meet.mode, noLifts: false, sunny: false, stops: hard ? via : [], agreed: true},
   }
 }
 

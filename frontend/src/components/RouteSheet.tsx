@@ -18,7 +18,7 @@ import {useRouteSun} from '../route/useRouteSun'
 import {sunOn} from '../sun/routeSun'
 import {useWays, type RouteSun, type Trouble, type WaysFor} from '../route/useWays'
 import {addAvoided, addStop, dropDone, removeStop, reverseStops, setPause, swapStops, usePlaces, type Places} from '../route/usePlaces'
-import {avoidedName, closedEdges, closedLines, moving, type Avoided, type AvoidKind} from '../route/ways'
+import {avoidedName, closedEdges, closedLines, groomed, moving, type Avoided, type AvoidKind} from '../route/ways'
 import {liftFoot, type AimedLift} from '../route/liftFoot'
 import {liftsCloseFlag, nearestName, type LatLon, type Mode, type PassedStop, type RouteResult, type Step} from '../route/graph'
 import type {Departure} from '../route/plan'
@@ -543,7 +543,9 @@ export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | n
 }
 
 /** What a new route starts with. `lift`: `to` is a place on this lift, and the way leads to its bottom station. */
-export interface RouteInitial {/** The way to keep to (route/useWays.ts, Plan). */ keep?: readonly string[]; lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; pauses?: number[]; avoided?: Avoided[]}
+export interface RouteInitial {/** The way to keep to (route/useWays.ts, Plan). */ keep?: readonly string[]; lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; pauses?: number[]; avoided?: Avoided[];
+    /** The way that a split group agreed on: over groomed slopes only, and its stops are just points on the way that nobody is told of. */
+    agreed?: boolean}
 /** A stop or a place to avoid from another card; a new object each time. `kind`: what was tapped, when the card knows. `lift`: a stop there is at its bottom station. */
 export interface AddPlace {what: 'stop' | 'avoid'; at: LatLon; kind?: AvoidKind; name?: string | null; lift?: AimedLift}
 /** The route as the rest of the app sees it. `stops`: what its stops are called. */
@@ -650,7 +652,15 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     };
 
     // The router's data loads when the sheet first opens: routes.json and the area files of the From and To points.
-    const {graph, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to, stops, pace);
+    const [agreed, setAgreed] = useState(!!initial?.agreed);
+    // Another end or another kind of route is this person's own: the points of the agreed way must not pull it there.
+    useEffect(() => {
+        if (!agreed || (to === initial?.to && mode === initial?.mode && noLifts === initial?.noLifts)) return;
+        setAgreed(false);
+        setPlaces(p => ({...p, stops: [], pauses: [], done: 0}));
+    }, [agreed, to, mode, noLifts, initial, setPlaces]);
+    const {graph: all, failed: loadFailed} = useRouteGraph(manifest, open, from.at, to, stops, pace);
+    const graph = useMemo(() => all && agreed ? groomed(all) : all, [all, agreed]);
     const avoid = useMemo(() => graph ? closedEdges(graph, avoided) : new Set<number>(), [graph, avoided]);
 
     const ends = useMemo(() => open ? [from.at, to, ...stops].filter(p => p !== null) : [], [open, from.at, to, stops]);
@@ -663,7 +673,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && hasSun && (sunny || to !== null), at: from.at});
     // Moving is no change of plan: the way that was chosen stays chosen.
     const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided, [...known ?? []], off]);
-    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, pauses: pausesAhead, avoid, shut, leave: leaveAt, close, following, until, again, intent, keep: initial?.keep});
+    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, pauses: pausesAhead, through: agreed, avoid, shut, leave: leaveAt, close, following, until, again, intent, keep: initial?.keep});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -736,7 +746,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     }, [aim, graph, to]);
 
     const stopNames = useRef<string[]>([]);
-    stopNames.current = ahead.map(nameOf);
+    stopNames.current = agreed ? [] : ahead.map(nameOf);
 
     const toRef = useRef(to);
     toRef.current = to;
@@ -776,11 +786,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         if (!map) return;
         // Following redraws the route on the way: that one is just there. A new plan draws itself from A to B, and so does another way of it.
         const way = computed && `${computed.id} ${computed.at}`;
-        const ends = !following && way !== drawnWay.current && from.at && to ? [from.at, ...ahead, to].map(lonLat) : undefined;
+        const ends = !following && way !== drawnWay.current && from.at && to ? [from.at, ...(agreed ? [] : ahead), to].map(lonLat) : undefined;
         const pins: Pin[] = [];
         if (open) {
             for (const a of avoided) pins.push({at: a.at, label: null, kind: 'avoid'});
-            stops.forEach((at, i) => { if (i >= done) pins.push({at, label: String(i + 1), kind: 'stop'}); });
+            if (!agreed) stops.forEach((at, i) => { if (i >= done) pins.push({at, label: String(i + 1), kind: 'stop'}); });
             if (from.at) pins.push({at: from.at, label: 'A'});
             if (to) pins.push({at: to, label: 'B'});
         }
@@ -791,7 +801,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             setPins(map, pins);
             drawnWay.current = way;
         } catch { /* style not ready: styledata comes */ }
-    }, [map, open, computed, following, from.at, to, stops, done, ahead, avoided, avoid, graph, others]);
+    }, [map, open, computed, following, from.at, to, stops, done, ahead, avoided, avoid, graph, others, agreed]);
     useEffect(draw, [draw]);
     // A style change (language, layer) can drop the layers, and the style may still be loading: draw then.
     useEffect(() => {
@@ -867,7 +877,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const choose = (which: Which, at: LatLon, name?: string | null, kind?: AvoidKind) => {
         if (which === 'avoid' && !graph) return;
         // Nothing to avoid under the tap: the next tap can be a better one.
-        if (which === 'stop' ? !put(addStop(places, at)) : which === 'avoid' && !put(addAvoided(places, graph!, at, kind))) return;
+        if (which === 'stop') setAgreed(false);
+        if (which === 'stop' ? !put(addStop(agreed ? {...places, stops: [], pauses: [], done: 0} : places, at)) : which === 'avoid' && !put(addAvoided(places, graph!, at, kind))) return;
         if (name) setNames(n => ({...n, [placeKey(at)]: name}));
         if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else if (which === 'to') { setTo(at); setAim(null); }
         setListOpen(false);
@@ -931,18 +942,19 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const stopRows: StopRow[] = stops.map((at, i) => ({name: nameOf(at), done: i < done, pause: pauses[i],
         ...(computed && i >= done && passed[i - done] ? timesAt(computed.depart, passed[i - done]) : {time: null, leaves: i === done - 1 ? resting : null})}));
     const avoidRows: AvoidRow[] = avoided.map(a => ({kind: a.kind, name: names[placeKey(a.at)] ?? (graph && avoidedName(graph, a)) ?? t(a.kind === 'lift' ? 'route.lift' : 'route.ski')}));
-    const trouble: Trouble | null = computed?.trouble?.kind === 'stop' ? {...computed.trouble, stop: computed.trouble.stop + done} : computed?.trouble ?? null;
+    const trouble: Trouble | null = computed?.trouble?.kind === 'stop' ? agreed ? null : {...computed.trouble, stop: computed.trouble.stop + done} : computed?.trouble ?? null;
     const list = {
         lang, stops: stopRows, avoided: avoidRows, onPick: onPicking,
         onSwapStops: (i: number) => setPlaces(p => swapStops(p, i)), onPause: (i: number, m: number) => setPlaces(p => setPause(p, i, m)), onRemoveStop: (i: number) => setPlaces(p => removeStop(p, i)),
         onRemoveAvoided: (i: number) => setPlaces(p => ({...p, avoided: p.avoided.filter((_, k) => k !== i)})),
     };
 
+    const result = computed?.result ?? null;
     const body = {
-        ...list, reports, useStatus: !off, onUseStatus: status && allShut.length ? (v: boolean) => status.own.setOff(!v) : undefined, ways: infos, way: computed?.at ?? 0, onWay: chooseWay, trouble, onPlaces: wide ? undefined : () => setListOpen(true),
+        ...list, ...(agreed ? {stops: undefined} : {}), reports, useStatus: !off, onUseStatus: status && allShut.length ? (v: boolean) => status.own.setOff(!v) : undefined, ways: infos, way: computed?.at ?? 0, onWay: chooseWay, trouble, onPlaces: wide ? undefined : () => setListOpen(true),
         onTrouble: () => trouble && setPlaces(p => trouble.kind === 'stop' ? removeStop(p, trouble.stop) : {...p, avoided: []}),
         from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
-        pace, result: computed?.result ?? null, depart: computed?.depart ?? new Date(), closed,
+        pace, result: agreed && result?.ok ? {...result, stops: undefined} : result, depart: computed?.depart ?? new Date(), closed,
         noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
         onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose, leave: leaveAt, onLeave: following ? undefined : setLeaveAt, departs: computed?.why, picker,
         onShareRoute: shareRoute, onShareArrival: shareArrival, onSendToGroup: sendToGroup,

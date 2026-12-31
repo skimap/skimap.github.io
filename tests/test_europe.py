@@ -68,6 +68,7 @@ def test_keep_run_filters_like_the_main_fetch_and_keeps_europe_only():
                         "status": "operating", "skiAreas": [{"properties": {"id": "a1", "name": "Area"}}]}}
     k = keep_run(f)
     assert k['id'] == 'r1' and k['area'] == 'a1' and k['diff'] == 'easy' and len(k['c'][0]) == 3
+    assert 'wild' not in k and keep_run({**f, "properties": {**f["properties"], "grooming": "backcountry"}})['wild'] is True
     assert keep_run({**f, "properties": {**f["properties"], "uses": ["nordic"]}}) is None
     far = {**f, "geometry": {"type": "LineString", "coordinates": [[-100, 40, 1], [-100, 40.1, 0]]}}
     assert keep_run(far) is None

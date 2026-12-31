@@ -296,3 +296,11 @@ def test_an_edge_names_the_lines_of_the_map_it_is_made_of(tmp_path):
 def test_a_stretch_of_two_slopes_names_both(tmp_path):
     r = make(tmp_path, [], [run('long', [(0, 900), (0, 0)]), run('short', [(300, 700), (5, 500), (5, 200), (300, 0)])])
     assert ['long', 'short'] in [sorted(r['lines'][i] for i in e[8]) for e in of_kind(r, SKI)]
+
+
+def test_an_edge_along_an_ungroomed_route_says_so(tmp_path):
+    wild = run('wild', [(600, 600), (600, 0)])
+    wild['properties']['wild'] = True
+    r = make(tmp_path, [lift('L', 'chair_lift', (0, 0), (0, 600))], [run('groomed', [(0, 600), (0, 0)]), wild])
+    assert {tuple(r['lines'][i] for i in e[8]): e[9:] for e in of_kind(r, SKI)} == {('groomed',): [], ('wild',): [1]}
+    assert all(len(e) == 9 for e in of_kind(r, LIFT))

@@ -600,3 +600,118 @@ def test_many_phones_can_connect_at_once():
     srv = make_server(0, [ORIGIN], Store())
     assert srv.request_queue_size >= 100
     srv.server_close()
+
+
+# -- a group splits up and meets again --
+
+VIA = [[47.21, 12.71], [47.22, 12.72]]
+
+
+def split_group(store, clock, **over):
+    """Two people; the first sets a place with an easier and a harder way. -> (group, the split's id)"""
+    gid = store.create("ip")
+    store.post(gid, body(M1), "ip")
+    store.post(gid, body(M2, "Bela"), "ip")
+    clock.t += 5
+    out = store.set_meet(gid, meet_body(split={"via": VIA}, **over))
+    clock.t += 5
+    return gid, out["meet"]["split"]["id"]
+
+
+def going(member, sid, way="hard", **over):
+    return {**body(member, "Anna" if member == M1 else "Bela"), "pick": {"split": sid, "way": way}, **over}
+
+
+def of(out, name):
+    return next(m for m in out["members"] if m["name"] == name)
+
+
+def test_a_split_goes_to_everybody_and_the_ways_come_back(store, clock):
+    gid, sid = split_group(store, clock)
+    out = store.post(gid, going(M1, sid, eta=540), "ip")
+    assert out["split"] is True and out["meet"]["split"] == {"id": sid, "via": VIA} and out["meet"]["mode"] == "blue"
+    clock.t += 40
+    out = store.post(gid, body(M2, "Bela"), "ip")
+    assert (of(out, "Anna")["way"], of(out, "Anna")["due"], of(out, "Anna")["there"]) == ("hard", 500, False)
+    assert "way" not in of(out, "Bela")
+
+
+def test_the_expected_time_passes_and_somebody_arrives(store, clock):
+    gid, sid = split_group(store, clock)
+    store.post(gid, going(M1, sid, eta=60), "ip")
+    clock.t += 90
+    assert of(store.post(gid, body(M2, "Bela"), "ip"), "Anna")["due"] == -30
+    assert of(store.post(gid, going(M1, sid, eta=0), "ip"), "Anna")["there"] is True
+
+
+def test_an_update_that_knows_no_time_keeps_the_last_one_but_not_of_another_way(store, clock):
+    gid, sid = split_group(store, clock)
+    store.post(gid, going(M1, sid, eta=600), "ip")
+    clock.t += 100
+    assert of(store.post(gid, going(M1, sid), "ip"), "Anna")["due"] == 500
+    clock.t += 5
+    m = of(store.post(gid, going(M1, sid, "easy"), "ip"), "Anna")
+    assert (m["way"], m["due"], m["there"]) == ("easy", None, False)
+
+
+def test_a_phone_in_a_pocket_loses_its_position_but_not_its_way(store, clock):
+    gid, sid = split_group(store, clock)
+    store.post(gid, going(M1, sid, eta=900), "ip")
+    clock.t += 700
+    store.sweep()
+    m = of(store.post(gid, body(M2, "Bela"), "ip"), "Anna")
+    assert (m["lat"], m["lon"], m["acc"], m["eta"]) == (None, None, None, None)
+    assert (m["way"], m["due"], m["age"]) == ("hard", 200, 700)
+    clock.t += 5
+    assert of(store.post(gid, going(M1, sid), "ip"), "Anna")["lat"] == 47.5  # back: still a member
+
+
+def test_who_has_not_chosen_goes_after_ten_minutes_as_before(store, clock):
+    gid, sid = split_group(store, clock)
+    store.post(gid, body(M2, "Bela"), "ip")
+    clock.t += 601
+    assert [m["name"] for m in store.post(gid, going(M1, sid), "ip")["members"]] == ["Anna"]
+
+
+def test_the_ways_go_with_the_meeting_point(store, clock):
+    for end in ("clear", "replace", "expire"):
+        gid, sid = split_group(store, clock)
+        store.post(gid, going(M1, sid, eta=900), "ip")
+        clock.t += 700
+        store.post(gid, body(M2, "Bela"), "ip")
+        clock.t += 5
+        if end == "clear":
+            store.clear_meet(gid, M2)
+        elif end == "replace":
+            store.set_meet(gid, meet_body(M2))
+        else:
+            clock.t += 10800
+        clock.t += 5
+        assert [m["name"] for m in store.post(gid, body(M2, "Bela"), "ip")["members"]] == ["Bela"], end
+
+
+def test_a_choice_for_an_earlier_split_is_none(store, clock):
+    gid, old = split_group(store, clock)
+    store.set_meet(gid, meet_body(split={"via": VIA}))
+    clock.t += 5
+    out = store.post(gid, going(M1, old, eta=60), "ip")
+    assert "way" not in of(out, "Anna") and out["meet"]["split"]["id"] != old
+
+
+@pytest.mark.parametrize("patch", [
+    {"split": {}}, {"split": 5}, {"split": {"via": []}}, {"split": {"via": VIA * 3}}, {"split": {"via": [[47.2]]}},
+    {"split": {"via": [[91, 12]]}}, {"split": {"via": [["47", 12]]}}, {"split": {"via": VIA}, "mode": "fastest"},
+])
+def test_a_malformed_split_is_refused(store, patch):
+    gid = store.create("ip"); store.post(gid, body(M1), "ip")
+    assert err(store.set_meet, gid, meet_body(**patch)).code == "bad_request"
+
+
+@pytest.mark.parametrize("pick", [5, {}, {"split": 1, "way": "easy"}, {"split": "x", "way": "middle"}, {"split": "x"}])
+def test_a_malformed_choice_is_refused(store, pick):
+    assert err(store.post, store.create("ip"), {**body(), "pick": pick}, "ip").code == "bad_request"
+
+
+def test_the_longest_split_fits_a_request(base):
+    b = meet_body(label="\U0001F3BF" * 40, split={"via": [[-47.123456, -112.123456]] * 5})
+    assert len(json.dumps(b).encode()) < 1024

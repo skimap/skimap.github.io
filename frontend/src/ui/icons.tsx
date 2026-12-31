@@ -379,6 +379,11 @@ export const PinIcon = ({ size = 22 }: P) => (
         <path d="M7 18.5c-1.9.4-3 .9-3 1.5 0 1.1 3.6 2 8 2s8-.9 8-2c0-.6-1.1-1.1-3-1.5" />
     </Svg>
 );
+export const SplitIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 21v-5c0-5-7-4-7-12M12 16c0-5 7-4 7-12M2 7l3-3 3 3M16 7l3-3 3 3" />
+    </Svg>
+);
 export const InviteIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <circle cx="9.5" cy="8" r="3.5" />

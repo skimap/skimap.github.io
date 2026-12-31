@@ -1,6 +1,6 @@
 // Ways through stops and around avoided places, and other ways to choose from. The search between two points is graph.ts;
 // here the legs are put together, places are turned into closed edges, and the search is asked again for a way that differs.
-import {ALL_WALKS, edgesNear, isLift, isSlope, planned, type LatLon, type Mode, type PassedStop, type Planned, type RouteGraph, type RouteOptions, type RouteResult, type Step} from './graph'
+import {ALL_WALKS, edgesNear, isLift, isSlope, outEdges, planned, type LatLon, type Mode, type PassedStop, type Planned, type RouteGraph, type RouteOptions, type RouteResult, type Step} from './graph'
 import type {RouteOk} from './follow'
 
 export const MAX_STOPS = 5
@@ -12,8 +12,13 @@ export const BREAKS = [15, 30, 45, 60, 90]
 /** slope: every slope within 50 m; lift: that lift; run: a whole slope, chosen by its name. */
 export type AvoidKind = 'slope' | 'lift' | 'run'
 export interface Avoided {at: LatLon; kind: AvoidKind}
-/** `pauses`: minutes of break at each of the stops. */
-export interface TripOptions extends RouteOptions {stops?: LatLon[]; pauses?: number[]}
+export interface TripOptions extends RouteOptions {
+    stops?: LatLon[]
+    /** Minutes of break at each of the stops. */
+    pauses?: number[]
+    /** The stops are only points on the way: a slope that goes on past one stays one step. */
+    through?: boolean
+}
 /** `used`: the seconds spent on each edge, in the order of the way. */
 export interface Way {result: RouteOk; used: Map<number, number>}
 
@@ -62,8 +67,34 @@ export function closedEdges(g: RouteGraph, avoided: Avoided[]): Set<number> {
     return new Set(avoided.flatMap(a => closedBy(g, a)))
 }
 
+const kept = new WeakMap<RouteGraph, RouteGraph>()
+
+/** The network without the ski routes that no machine prepares; the same one where there are none. */
+export function groomed(g: RouteGraph): RouteGraph {
+    let r = kept.get(g)
+    if (r) return r
+    const now = new Map<number, number>()
+    g.edges.forEach((e, i) => { if (!e.wild) now.set(i, now.size) }) // the walk up a wild slope is as wild
+    if (now.size === g.edges.length) r = g
+    else {
+        const edges = [...now.keys()].map(i => {
+            const e = g.edges[i]
+            return {...e, ...(e.up === undefined ? {} : {up: now.get(e.up)}), ...(e.back === undefined ? {} : {back: now.get(e.back)})}
+        })
+        r = {...g, edges, ...outEdges(g.nodes.length, edges)}
+    }
+    kept.set(g, r)
+    return r
+}
+
+/** One slope in two steps, made one again. */
+const joined = (a: Step, b: Step): Step => ({...a, time: a.time + b.time, coords: [...a.coords, ...b.coords.slice(1)], est: a.est || b.est,
+    grade: a.grade === null || b.grade === null ? a.grade ?? b.grade : Math.max(a.grade, b.grade)})
+
+const lengthOf = (s: Step) => s.coords.reduce((n, c, i) => i ? n + metres(s.coords[i - 1], c) : 0, 0)
+
 /** planned() through the stops, in their order. */
-export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops = [], pauses = [], ...opts}: TripOptions = {}): Planned {
+export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops = [], pauses = [], through, ...opts}: TripOptions = {}): Planned {
     if (!stops.length) return planned(g, from, to, mode, opts)
     const steps: Step[] = [], passed: PassedStop[] = [], used = new Map<number, number>()
     let time = 0, resting = 0, lifts = 0, steepest: number | null = null, steepestEst = false
@@ -82,7 +113,14 @@ export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops
             steps.push({kind: 'walk', name: null, time: gap, grade: null, coords: [end, begin], startOffset: time, est: false, run: -1, runGrade: null})
             time += gap
         }
-        for (const s of r.steps) steps.push({...s, startOffset: s.startOffset + time})
+        r.steps.forEach((s, i) => {
+            const before = steps[steps.length - 1]
+            if (through && i === 0 && before?.kind === 'ski' && s.kind === 'ski' && s.run === before.run) {
+                for (const p of passed) if (p.step === steps.length) Object.assign(p, {step: steps.length - 1, along: lengthOf(before)})
+                steps[steps.length - 1] = joined(before, s)
+            }
+            else steps.push({...s, startOffset: s.startOffset + time})
+        })
         for (const [e, t] of p.used) used.set(e, (used.get(e) ?? 0) + t)
         time += r.total
         lifts += r.lifts

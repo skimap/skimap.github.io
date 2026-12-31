@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject} from 'react'
 import type {useLive} from './useLive'
 import type {Manifest} from '../map/manifest'
-import type {LatLon} from '../route/graph'
+import type {LatLon, RouteGraph} from '../route/graph'
+import {groomed} from '../route/ways'
 import {useRouteGraph} from '../route/useRouteGraph'
 import {computeEta, planner} from '../live/eta'
 import type {Pace} from '../day/pace'
@@ -16,7 +17,7 @@ export function useMeet(a: {
   following: boolean; followTo: LatLon | null
   progress: MutableRefObject<{timeLeft: number; at: number} | null>
   pace: Pace | null
-}): {banner: Banner | null; dismissBanner: () => void} {
+}): {banner: Banner | null; dismissBanner: () => void; graph: RouteGraph | null} {
   const {live, manifest, following, followTo, progress, pace} = a
   const {meet, members, me, status, setEtaSource} = live
   const [banner, setBanner] = useState<Banner | null>(null)
@@ -30,8 +31,8 @@ export function useMeet(a: {
   const {graph} = useRouteGraph(manifest, !!meet, person, place, NOBODY, pace)
 
   useEffect(() => {
-    setEtaSource((m, fix, now) => computeEta({
-      meet: m, fix, now, planner: graph ? planner(graph) : null,
+    setEtaSource((m, fix, now, way) => computeEta({
+      meet: m, way, fix, now, planner: graph ? planner(m.split ? groomed(graph) : graph) : null,
       following: following && followTo && progress.current ? {to: followTo, ...progress.current} : null,
     }))
     return () => setEtaSource(null)
@@ -50,5 +51,5 @@ export function useMeet(a: {
   }, [meet, members]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dismissBanner = useCallback(() => setBanner(null), [])
-  return {banner, dismissBanner}
+  return {banner, dismissBanner, graph}
 }

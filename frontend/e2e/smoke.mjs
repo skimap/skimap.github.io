@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|home|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live [--only split]]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|snow|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|home|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live [--only split]]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -3995,6 +3995,8 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/admin/uploads') return json(200, {count: 16200, max: 20000});
         if (p === '/day/admin/priority' && req.method() === 'POST') { priority = JSON.parse(req.postData() ?? '{}').areas ?? priority; return route.fulfill({status: 204, headers: cors}); }
         if (p === '/day/admin/priority') return json(200, {areas: priority});
+        if (p === '/day/admin/snow') return json(200, {answers: 0, days: 0, right: {yes: 0, of: 0}, weeks: [], missed: {one: 0, more: 0, most: null}, resorts: [],
+            learned: [['warm', 1], ['refrozen', -1], ['fog', 0]], version: {id: 0, made: null, answers: 0}, next: null});
         if (p === '/day/push/key') return json(503, {error: 'no_push'});
         if (p === '/day/reports') return route.fulfill({status: 204, headers: cors});
         if (p === '/day/names') { names.push({...JSON.parse(req.postData() ?? '{}'), id: names.length + 1, added: '2026-12-26'}); return route.fulfill({status: 204, headers: cors}); }
@@ -4007,6 +4009,58 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         });
         return json(404, {error: 'not_found'});
     });
+}
+
+/** The snow on a slope's card: the prediction, a No with how it really is, and an answer that waits for signal. */
+async function snowScenario(browser) {
+    if (!segTarget) { console.log('  no segment in this site: the snow scenario is skipped'); return; }
+    const [lon, lat] = segTarget.c;
+    const context = await browser.newContext({viewport: {width: 375, height: 812}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', serviceWorkers: 'block',
+        geolocation: {latitude: lat, longitude: lon, accuracy: 10}, permissions: ['geolocation']});
+    await fakeDay(context);
+    const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'};
+    let gone = false, card = {point: 1, people: null, last: null};
+    const said = [];
+    await context.route(url => url.pathname === '/day/snow', route => {
+        const req = route.request();
+        if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+        if (gone) return route.abort();
+        if (req.method() === 'POST') { said.push(req.postDataJSON()); card = {...card, last: {point: said.at(-1).point, at: Date.now() / 1000}}; }
+        return route.fulfill({status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(card)});
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    const open = async () => {
+        await page.goto('about:blank');
+        await page.goto(`${DAY_SITE}/#16/${lat.toFixed(5)}/${lon.toFixed(5)}`);
+        await mapReady(page);
+        const spot = await segmentSpot(page, segTarget);
+        await tap(page, true, spot.x, spot.y);
+        await page.getByTestId('snow').waitFor({timeout: 10000});
+    };
+    const tile = page.getByTestId('snow');
+    step('snow: the prediction, with the question at the slope');
+    await open();
+    await tile.getByText('Probably hard').waitFor();
+    await tile.getByRole('button', {name: 'No', exact: true}).tap();
+    for (const b of await tile.getByRole('button').all()) {
+        const box = await b.boundingBox();
+        check(box.height >= 44 && box.width >= 44, `a button of the snow tile is large enough (${box.width.toFixed(0)} x ${box.height.toFixed(0)})`);
+    }
+    step('snow: without signal the answer waits, and goes when the signal is back');
+    gone = true;
+    await tile.getByRole('button', {name: 'Icy'}).tap();
+    await tile.getByText('It will be sent once you have signal.').waitFor();
+    await page.waitForTimeout(600);
+    await page.screenshot({path: path.join(out, 'snow.png')});
+    gone = false;
+    await open();
+    await page.waitForFunction(() => !JSON.parse(localStorage.getItem('skimap.snow')).some(a => !a.sent), null, {timeout: 5000});
+    check(said.length === 1 && said[0].point === 0 && said[0].shown === 1 && said[0].by === 'model', 'the server got the answer once');
+    await tile.getByText('One skier says: icy').waitFor();
+    check(errors.length === 0, `no page errors: ${errors.join(' | ')}`);
+    await context.close();
 }
 
 /** Route times at the person's own speed: from the second day, offline too, in Hungarian and English, and off again. */
@@ -6090,6 +6144,7 @@ try {
     else if (ONLY === 'calm') { await calmScenario(browser); }
     else if (ONLY === 'cards') { await cardsScenario(browser); }
     else if (ONLY === 'day') { await dayScenario(browser); }
+    else if (ONLY === 'snow') { await snowScenario(browser); }
     else if (ONLY === 'pace') { await paceScenario(browser); }
     else if (ONLY === 'dayshow') { fs.mkdirSync(DAY_SHOTS, {recursive: true}); await dayTrackShowScenario(browser); }
     else if (ONLY === 'inview') { await allInView(browser); }
@@ -6133,6 +6188,7 @@ try {
         await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false);
         await routeViewScenario(browser);
         await paceScenario(browser);
+        await snowScenario(browser);
     } else {
         console.log('skipped routing: the site has no routes');
     }

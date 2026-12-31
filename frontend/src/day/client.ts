@@ -176,6 +176,22 @@ export const backupState = (token: string) => dayRequest<BackupInfo>('/day/admin
 export interface UploadRoom { count: number; max: number }
 export const uploadRoom = (token: string) => dayRequest<UploadRoom>('/day/admin/uploads', {}, token)
 
+/** How the snow model does (day/snow.py snow_view). Points: 0 icy to 4 slushy. `right` and `weeks` count only answers to its own
+ *  prediction; `week` is a Monday. `learned`: -1 harder, 1 softer, 0 not sure yet. `next`: a new version waits for its test. */
+export interface SnowModelInfo {
+  answers: number; days: number
+  right: {yes: number; of: number}
+  weeks: {week: string; yes: number; of: number}[]
+  missed: {one: number; more: number; most: [number, number] | null}
+  resorts: {name: string; shift: number; days: number}[]
+  learned: [string, -1 | 0 | 1][]
+  /** `made` is null for the first one, which learned from no answer. */
+  version: {id: number; made: string | null; answers: number}
+  next: {seen: number; of: number} | null
+}
+/** An older day server answers 404. */
+export const snowModel = (token: string) => dayRequest<SnowModelInfo>('/day/admin/snow', {}, token)
+
 /** Upload notifications: the server's VAPID public key (base64url), and the phone's push subscription endpoint. */
 export const pushKey = (token: string) => dayRequest<{key: string}>('/day/push/key', {}, token)
 export const addPush = (endpoint: string, token: string) => dayRequest<void>('/day/push', json('POST', {endpoint}), token)

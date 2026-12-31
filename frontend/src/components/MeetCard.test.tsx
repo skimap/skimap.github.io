@@ -50,8 +50,9 @@ describe('MeetCard', () => {
     it('turns Clear into a confirm while confirming', () => {
         const h = html({confirming: true});
         expect(h).toContain('End meeting point for everyone?');
-        expect(h).not.toContain('>End meeting point<');
+        expect(h).not.toContain('"End meeting point"');
+        expect(html({confirming: true, onRouteMe: noop})).not.toContain('Route me there');
         expect(html({confirming: true, lang: 'hu'})).toContain('Lezárod a találkozót mindenkinek?');
-        expect(html()).toContain('>End meeting point<');
+        expect(html()).toMatch(/aria-label="End meeting point".*>End<\/span>/);
     });
 });

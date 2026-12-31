@@ -5,6 +5,8 @@ import {metres} from '../live/eta'
 import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
 import type {LiveState} from '../live/session'
 import {Button} from '../ui/Button'
+import {IconEnd, IconHalf, IconTile} from '../ui/IconAction'
+import {IdeaIcon, InviteIcon, LocateIcon, LocateOffIcon, PinIcon} from '../ui/icons'
 import {PrivacyLink} from '../ui/PrivacyLink'
 import {decimal} from '../ui/num'
 import {fieldClass} from '../ui/field'
@@ -14,6 +16,7 @@ import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
 import {openPasted} from './LinkSheet'
 import {ConfirmingMeetCard, etaText} from './MeetCard'
+import {useArmed} from './useArmed'
 import {useBackClose} from './useBackClose'
 
 export const MAX_NAME = 24;
@@ -102,6 +105,7 @@ function InviteForm({lang, onOpenLink}: {lang: Lang; onOpenLink: (l: PastedLink)
 /** The contents of the group sheet, below its title. Names are always text nodes, never HTML. */
 export function GroupBody(p: GroupBodyProps) {
     const t: T = k => STRINGS[p.lang][k];
+    const stop = useArmed('stop', p.onStop);
     const sharing = p.status === 'sharing' || p.status === 'offline';
     const notice: StringKey | null = p.error ?? (p.status === 'ended' ? 'live.ended' : p.status === 'full' ? 'live.full' : p.status === 'bad-name' ? 'live.badName' : null);
     if (!sharing) {
@@ -169,12 +173,22 @@ export function GroupBody(p: GroupBodyProps) {
                 {others.map(m => row(m, false))}
             </ul>
             {rest.length === 0 && p.status === 'sharing' && <p role="status" data-testid="group-alone" className="m-0 mt-1 text-subhead text-ink-2">{t('live.alone')}</p>}
-            {p.onSuggestMeet && <Button variant="secondary" full className="mt-3" disabled={p.suggesting} onClick={p.onSuggestMeet}>{t(p.suggesting ? 'meet.suggesting' : 'meet.suggest')}</Button>}
-            {p.onMeetOnMap && <Button variant="secondary" full className={p.onSuggestMeet ? 'mt-2' : 'mt-3'} onClick={p.onMeetOnMap}>{t('meet.onMap')}</Button>}
-            {p.onMeetHere && <Button variant="secondary" full className="mt-2" onClick={p.onMeetHere}>{t('meet.mine')}</Button>}
-            <Button variant="secondary" full className="mt-2" onClick={p.onInvite}>{t('live.invite')}</Button>
+            {(p.onSuggestMeet || p.onMeetOnMap || p.onMeetHere) && (
+                <>
+                    <h3 className="m-0 mt-3 text-footnote font-semibold uppercase text-ink-2">{t(meet ? 'meet.move' : 'meet.untitled')}</h3>
+                    <div className="flex flex-wrap gap-2 mt-2">
+                        {p.onSuggestMeet && <IconTile icon={<IdeaIcon size={24}/>} word={t(p.suggesting ? 'meet.suggesting.word' : 'meet.suggest.word')}
+                                                      says={t(p.suggesting ? 'meet.suggesting' : 'meet.suggest')} disabled={p.suggesting} onClick={p.onSuggestMeet}/>}
+                        {p.onMeetOnMap && <IconTile icon={<PinIcon size={24}/>} word={t('meet.onMap.word')} says={t('meet.onMap')} onClick={p.onMeetOnMap}/>}
+                        {p.onMeetHere && <IconTile icon={<LocateIcon size={24}/>} word={t('meet.mine.word')} says={t('meet.mine')} onClick={p.onMeetHere}/>}
+                    </div>
+                </>
+            )}
+            <div className="flex flex-wrap gap-2 mt-3">
+                {!stop.asking && <IconHalf icon={<InviteIcon/>} word={t('live.invite.word')} says={t('live.invite')} primary={rest.length === 0} onClick={p.onInvite}/>}
+                <IconEnd icon={<LocateOffIcon/>} word={t('live.stop.word')} says={t('live.stop')} ask={t('live.stopConfirm')} asking={stop.asking} onClick={stop.tap}/>
+            </div>
             <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.pauses')}</p>
-            <Button variant="destructive" full className="mt-3" onClick={p.onStop}>{t('live.stop')}</Button>
         </>
     );
 }

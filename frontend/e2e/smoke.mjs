@@ -2300,6 +2300,7 @@ await A.page.waitForFunction(() => new Set(window.__map.querySourceFeatures('liv
         step('live: Anna stops');
         await open(A.page).catch(() => {});
         await A.page.getByRole('button', {name: 'Stop sharing'}).click();
+        await A.page.getByRole('button', {name: 'Stop sharing your location?'}).click();
         await B.page.waitForTimeout(500);
         await open(B.page).catch(() => {});
         await B.page.getByRole('dialog', {name: 'Ski with friends'}).getByText('Anna', {exact: true}).waitFor({state: 'detached', timeout: 20000});
@@ -4984,7 +4985,7 @@ async function meetNameScenario(browser) {
     await join.getByRole('textbox').fill('Bela');
     await join.getByRole('button', {name: 'Join and share my location', exact: true}).click();
     await page.getByTestId('group-chip').click();
-    await page.getByRole('button', {name: 'Meet where I am', exact: true}).click();
+    await page.getByRole('button', {name: 'Here: Meet where I am', exact: true}).click();
     const card = page.getByRole('dialog', {name: 'Meet here'});
     await card.waitFor({timeout: 10000});
     await page.waitForTimeout(500); // the sheet has slid in
@@ -5014,7 +5015,7 @@ async function meetNameScenario(browser) {
     await card.waitFor({state: 'detached', timeout: 5000});
     step('meet name: Set sends the name');
     await page.getByTestId('group-chip').click();
-    await page.getByRole('button', {name: 'Meet where I am', exact: true}).click();
+    await page.getByRole('button', {name: 'Here: Meet where I am', exact: true}).click();
     await field.fill('Gipfelbahn');
     const sent = page.waitForRequest(r => r.url().endsWith('/meet') && r.method() !== 'OPTIONS', {timeout: 10000});
     await card.getByRole('button', {name: 'Set meeting point', exact: true}).click();
@@ -5023,7 +5024,7 @@ async function meetNameScenario(browser) {
     await card.waitFor({state: 'detached', timeout: 5000});
     step('meet name: a tap on the map chooses the place');
     const chip = page.getByTestId('group-chip'), hint = page.getByTestId('meet-pick');
-    const onMap = page.getByRole('button', {name: 'Choose a meeting point on the map', exact: true});
+    const onMap = page.getByRole('button', {name: 'On map: Choose a meeting point on the map', exact: true});
     await chip.click();
     await onMap.click();
     await hint.waitFor({timeout: 5000});

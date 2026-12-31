@@ -1,7 +1,8 @@
 // What Account's rows and pages need from the server, asked for once when Account opens.
 import {useCallback, useEffect, useState} from 'react'
 import {backupSummary} from '../day/backup'
-import {backupState, buildState, limits, myUploads, uploadRoom, type BackupInfo, type BuildInfo, type DayResult, type Limits, type UploadRoom} from '../day/client'
+import {backupState, buildState, limits, myUploads, snowModel, uploadRoom, type BackupInfo, type BuildInfo, type DayResult, type Limits,
+  type SnowModelInfo, type UploadRoom} from '../day/client'
 import {refreshPace, type MySpeed} from '../day/pace'
 import {addKey, type AddKey} from '../day/shortcut'
 import {fill} from './Limits'
@@ -16,13 +17,14 @@ interface Parts {
   speed: Loaded<MySpeed>
   key: Loaded<AddKey | null>
   limits: Loaded<Limits>
-  /** The owner's three. */
+  /** The owner's four. */
   build: Loaded<BuildInfo>
   backup: Loaded<BackupInfo>
   room: Loaded<UploadRoom>
+  snow: Loaded<SnowModelInfo>
 }
 const LOADING = {state: 'loading'} as const
-const NOTHING: Parts = {days: LOADING, speed: LOADING, key: LOADING, limits: LOADING, build: LOADING, backup: LOADING, room: LOADING}
+const NOTHING: Parts = {days: LOADING, speed: LOADING, key: LOADING, limits: LOADING, build: LOADING, backup: LOADING, room: LOADING, snow: LOADING}
 
 /** The server's answer; `data` may turn down one that is not what it should be. */
 export function loaded<T, U>(r: DayResult<T>, data: (d: T) => U | undefined): Loaded<U> {
@@ -81,6 +83,7 @@ export function useAccountStatus({open, token, owner, reloads, onSite}: {open: b
     void buildState(token).then(r => take({build: loaded(r, d => d)}))
     void backupState(token).then(r => take({backup: loaded(r, d => d)}))
     void uploadRoom(token).then(r => take({room: loaded(r, d => d)}))
+    void snowModel(token).then(r => take({snow: loaded(r, d => Array.isArray(d?.learned) ? d : undefined)}))
     return () => { live = false }
   }, [open, token, owner, onSite, tries, put])
   return {

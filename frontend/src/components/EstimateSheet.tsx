@@ -9,6 +9,7 @@ import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {type CardStatus, StatusNote} from './ResortStatus'
+import SnowTile from './SnowTile'
 import {useBackClose} from './useBackClose'
 
 export function estimateTitle(e: Estimate, t: (k: StringKey) => string): string {
@@ -32,7 +33,7 @@ export function EstimateBody({e}: { e: Estimate }) {
 }
 
 /** A tapped European run without tracks: its terrain-model estimate. */
-export default function EstimateSheet({home, estimate, onClose, onRouteHere, place, onBox, status}: {
+export default function EstimateSheet({home, estimate, onClose, onRouteHere, place, onBox, status, snow}: {
     /** When to leave from there for home. */
     home?: ReactNode;
     estimate: Estimate | null; onClose: () => void;
@@ -43,6 +44,8 @@ export default function EstimateSheet({home, estimate, onClose, onRouteHere, pla
     onBox?: (box: SheetBox | null) => void;
     /** What is open (status/useStatus.ts). */
     status?: CardStatus;
+    /** The tapped point, given only while the day server is on: what the snow is like there. */
+    snow?: { at: [number, number] | null };
 }) {
     const {t} = useLang();
     useBackClose(estimate !== null, onClose);
@@ -52,6 +55,7 @@ export default function EstimateSheet({home, estimate, onClose, onRouteHere, pla
             <div className="flex flex-col gap-3" data-testid="estimate-sheet">
                 {estimate && status && <StatusNote lines={[estimate.id]} status={status.all} now={status.now} own={status.own}/>}
                 {home}
+                {estimate?.id && snow?.at && <SnowTile key={estimate.id} place={{at: snow.at, run: estimate.id, aspect: null, slope: Math.abs(estimate.avg)}}/>}
                 {estimate && <EstimateBody e={estimate}/>}
             </div>
         </BottomSheet>

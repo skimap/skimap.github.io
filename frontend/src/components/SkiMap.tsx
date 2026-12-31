@@ -111,6 +111,7 @@ import SignInSheet from './SignInSheet'
 import {cardHidden, useHiddenSet} from '../day/hidden'
 import {visibleHighlight} from '../map/style'
 import {CLOSED_STORAGE_KEY, closedValue, storedClosed} from '../map/closed'
+import {flushSnow} from '../snow/snow'
 import {useSegmentLines} from '../status/useSegmentLines'
 import {useReportsAround, useStatus} from '../status/useStatus'
 import {hiddenFile, type ReportKind, segmentTracks, trackFiles} from '../day/reportState'
@@ -554,6 +555,15 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         const at = taps[id];
         return hasRoutes(manifest) && at ? () => routeTo(at) : undefined;
     };
+    const snowOn = (id: 'segment' | 'estimate') => dayEnabled() ? {at: taps[id] ?? null} : undefined;
+    // Answers about the snow that were given without signal.
+    useEffect(() => {
+        if (!dayEnabled()) return;
+        const send = () => void flushSnow();
+        send();
+        window.addEventListener('online', send);
+        return () => window.removeEventListener('online', send);
+    }, []);
     // A route is planned: the cards then also offer their place as a stop, or as a place to keep away from.
     const [add, setAdd] = useState<AddPlace | null>(null);
     const wayTap = useRef<((i: number) => void) | null>(null);
@@ -1035,8 +1045,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <LiftSheet home={homeRow(lift?.name ?? null)} lift={isOpen(sheets, 'lift') ? lift : null} onClose={() => hide('lift')} onBox={setCardBox}
                        status={LIVE_URL ? {...liftReports, now: reports.now, own: reports.own, faint: faintLines} : undefined}
                        onRouteHere={hasRoutes(manifest) && lift ? () => routeTo(lift.at, lift) : undefined} place={placeOn('lift', {kind: 'lift', name: lift?.name, lift: lift ?? undefined})}/>
-            <EstimateSheet home={homeRow()} status={reports} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
-            {manifest.segstats && <SegmentSheet home={homeRow()} status={reports} lines={segmentLines} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
+            <EstimateSheet home={homeRow()} status={reports} snow={snowOn('estimate')} estimate={isOpen(sheets, 'estimate') ? estimate : null} onClose={() => hide('estimate')} onRouteHere={routeHere('estimate')} place={placeOn('estimate', {kind: 'slope'})} onBox={setCardBox}/>
+            {manifest.segstats && <SegmentSheet home={homeRow()} status={reports} lines={segmentLines} snow={snowOn('segment')} statsUrl={tileUrl(manifest, 'segstats')} id={isOpen(sheets, 'segment') ? segment : null} onClose={closeSegment} onReport={onReportTrack} tracksFor={tracksFor} lastWinterFor={lastWinterFor} onShowTrack={setHighlight} kept={held(sheets, 'segment')} hidden={hidden} onRouteHere={routeHere('segment')} place={placeOn('segment', {kind: 'slope'})} onBox={setCardBox}/>}
             {tourShown && <Tour intro={tour === 'first'} parts={{routes: hasRoutes(manifest), live: live.enabled, day: dayEnabled()}} wide={wide} onEnd={endTour}
                                 onSignIn={dayEnabled() && !daySession.signedIn ? () => { endTour(); openAccount(); } : undefined}/>}
         </div>

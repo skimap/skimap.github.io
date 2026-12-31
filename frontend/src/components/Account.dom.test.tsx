@@ -121,7 +121,7 @@ it('has the same sections beside each other on a laptop', async () => {
       onNeedSignIn={noop} onShowDay={noop} resorts={{}} reportsTrack={{showingId: null, failedId: null, onShow: noop, onStop: noop}}/></LangProvider>)
   const {rerender} = render(win('profile'))
   await screen.findByLabelText('Your name')
-  expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['Profile', 'Your ski days3', 'iPhone shortcut', 'Limits today', 'Sign-in and account', 'Reports2', 'Map and backups'])
+  expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['Profile', 'Your ski days3', 'iPhone shortcut', 'Limits today', 'Sign-in and account', 'Reports2', 'Map and backups', 'Snow model'])
   screen.getByRole('img', {name: 'Almost reached'})
   screen.getByText('20 km/h')
   fireEvent.click(screen.getByRole('tab', {name: 'Sign-in and account'}))

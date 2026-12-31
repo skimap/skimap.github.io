@@ -34,6 +34,7 @@ from .passkey import PasskeyError
 from .removed import compare
 from .resorts import guess_resort, load_resorts
 from .slopes import load_slopes
+from .snow import SnowNight, has_season, make_weather, read_place, see
 from .stops import KINDS
 from .shortcut import language, said_added, said_not
 from .version import version
@@ -49,6 +50,7 @@ AUTH_HITS = 60  # sign-in requests per IP per window
 AUTH_WINDOW = 600
 HEALTH = " ".join(["ok", version()]).strip().encode()  # "ok 1a2b3c4": which commit runs here
 API_HITS = 600  # signed-in requests per account per window; owners and editors have none
+SNOW_HITS = 300  # cards opened per IP per window: many phones can be behind one address of their network
 OOPS_HITS = 10    # reported app errors per IP per window, and for everybody per day
 OOPS_TOTAL = 300
 # Until this day the hidden list is also given by name, for apps that have not updated since the hashes came.
@@ -393,6 +395,11 @@ class Handler(BaseHTTPRequestHandler):
             store.suggest_name(self._account(), self._read_json(), self._client_ip())
             server.notify_new("name")
             return self._send(204)
+        if parts == ["snow"] and method in ("GET", "POST"):
+            return self._snow(method)
+        if parts == ["admin", "snow"] and method == "GET":
+            self._owner()
+            return self._json(200, store.snow_view())
         if parts == ["admin", "names"] and method == "POST":
             return self._decide_name(self._owner(), self._read_json())
         if parts == ["admin", "build"] and method in ("GET", "POST"):
@@ -568,6 +575,31 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(401, "sign_in")
             return self._stream(store.export_stream())
         raise ApiError(404, "not_found")
+
+    def _snow(self, method: str) -> None:
+        """What the snow is like on a slope (day/snow.py); a POST first keeps what a skier there says about it."""
+        server, store, ip = self.server, self.server.store, self._client_ip()
+        server.snow_limiter.check(ip)
+        now, answer = server.clock(), None
+        if method == "POST":
+            place, answer = store.check_snow(self._read_json(), ip)
+        else:
+            query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            try:
+                numbers = {k: float(query[k]) if k in query else None for k in ("lat", "lon", "aspect", "slope")}
+            except ValueError:
+                raise ApiError(400, "bad_place") from None
+            place = read_place(numbers["lat"], numbers["lon"], query.get("run"), numbers["aspect"], numbers["slope"])
+        if not has_season(now, place["lat"]):
+            raise ApiError(503, "off_season")
+        weather = server.snow_weather.at(place["lat"], place["lon"]) if server.snow_weather else None
+        x = see(weather, now, place) if weather else None
+        seen = x if not answer else see(weather, answer["at"], place) if weather else None
+        if x is None or seen is None:
+            raise ApiError(503, "no_weather", 60)
+        if answer:
+            store.add_snow(place, answer, weather.elev, seen, ip)
+        self._json(200, store.snow_card(place, weather.elev, x))
 
     def _decide_name(self, account: str, body: dict) -> None:
         """approve (with the owner's wording, if given) or reject a suggested name, or take an approved one back."""
@@ -848,7 +880,7 @@ class DayServer(ThreadingHTTPServer):
 def make_server(port: int, origins, store: DayStore, google_client_id, google_keys,
                 export_token: str, host: str = "127.0.0.1",
                 builds=None, pusher=None, clock=time.time,
-                backup_token: str = "", on_slope=None) -> ThreadingHTTPServer:
+                backup_token: str = "", on_slope=None, snow_weather=None) -> ThreadingHTTPServer:
     server = DayServer((host, port), Handler)
     server.origins = frozenset(origins)
     server.store = store
@@ -860,6 +892,8 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.pusher = pusher
     server.on_slope = store.on_slope = on_slope
     server.clock = clock
+    server.snow_weather = snow_weather  # None: no snow predictions
+    server.snow_limiter = RateLimiter(SNOW_HITS, AUTH_WINDOW)
     server.push_lock = threading.Lock()
     server.last_push = {}  # kind: when
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
@@ -882,6 +916,7 @@ def _sweep_forever(server) -> None:
             server.key_limiter.sweep()
             server.api_limiter.sweep()
             server.oops_limiter.sweep()
+            server.snow_limiter.sweep()
             server.oops_total.sweep()
         except Exception as e:
             print("sweep", type(e).__name__, file=sys.stderr, flush=True)
@@ -958,7 +993,8 @@ def main() -> None:
     server = make_server(int(env.get("DAY_PORT", "8788")), origins, store,
                          env.get("DAY_GOOGLE_CLIENT_ID", "").strip(), KeyCache(), export_token,
                          pusher=make_pusher(os.path.join(store.path, "vapid.pem")),
-                         builds=builds, backup_token=backup_token, on_slope=load_slopes())
+                         builds=builds, backup_token=backup_token, on_slope=load_slopes(),
+                         snow_weather=make_weather(env.get("DAY_WEATHER", "")))
     threading.Thread(target=_sweep_forever, args=(server,), daemon=True).start()
     threading.Thread(target=catch_up, args=(store,), daemon=True).start()
     jobs = []
@@ -977,6 +1013,7 @@ def main() -> None:
     def routes(path):
         return fetch_json(tiles + "/" + path, limit=MAX_ROUTES)
     jobs.append(PaceWatch(store, manifest, routes).tick)
+    jobs.append(SnowNight(store).tick)
     threading.Thread(target=_tick_forever, args=(jobs,), daemon=True).start()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

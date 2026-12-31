@@ -71,6 +71,14 @@ def fake_builders(monkeypatch, tmp_path):
         calls.append('basemap')
         return out
 
+    def build_low_basemap(basemap, out, cfg):
+        assert basemap.read_bytes()[:7] == b'PMTiles'
+        if areas.get('no_low'):
+            raise FileNotFoundError('tile-join')
+        tiny_archive(out, b'l')
+        calls.append('basemaplow')
+        return out
+
     def build_hillshade(detail, cfg, out, known=None):
         tiny_archive(out, b'h')
         areas['known'] = known and known.read_bytes()
@@ -117,6 +125,7 @@ def fake_builders(monkeypatch, tmp_path):
     monkeypatch.setattr(build_tiles, 'build_vectors', build_vectors)
     monkeypatch.setattr(build_tiles, 'build_surface', build_surface)
     monkeypatch.setattr(build_tiles, 'build_basemap', build_basemap)
+    monkeypatch.setattr(build_tiles, 'build_low_basemap', build_low_basemap)
     monkeypatch.setattr(build_tiles, 'build_hillshade', build_hillshade)
     monkeypatch.setattr(build_tiles, 'copy_fonts', copy_fonts)
     monkeypatch.setattr(build_tiles, 'track_areas', lambda heat, cfg: (areas['region'], areas['detail']))
@@ -225,6 +234,35 @@ def test_basemap_built_then_reused(fake_builders, tmp_path):
     assert fake_builders.count('basemap') == 1
     m = json.loads((site / 'latest.json').read_text())
     assert (site / m['basemap']).exists() and (site / m['hillshade']).exists()
+
+
+def test_the_far_out_zooms_are_a_small_file_beside_the_basemap(fake_builders, tmp_path):
+    site, args = tmp_path / 'site', ['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')]
+    first = build_tiles.main(args)
+    assert first['basemaplow'] == first['basemap'].replace('basemap.', 'basemaplow.') and (site / first['basemaplow']).exists()
+    assert build_tiles.main(args)['basemaplow'] == first['basemaplow'] and fake_builders.count('basemaplow') == 1
+
+
+def test_a_live_basemap_without_the_small_file_gets_one_and_is_not_cut_again(fake_builders, tmp_path):
+    site, args = tmp_path / 'site', ['--local', str(tmp_path / 'site'), '--work', str(tmp_path / 'work')]
+    areas['no_low'] = True
+    first = build_tiles.main(args)
+    assert 'basemaplow' not in first and (site / first['basemap']).exists()
+    del areas['no_low']
+    second = build_tiles.main(args)
+    assert second['basemap'] == first['basemap'] and (site / second['basemaplow']).exists()
+    assert fake_builders.count('basemap') == 1 and second == json.loads((site / 'latest.json').read_text())
+    assert not list((tmp_path / 'work').rglob('live-*'))
+
+
+def test_a_new_basemap_without_the_small_file_does_not_keep_the_old_one(fake_builders, tmp_path, monkeypatch, capsys):
+    site, args, first = _first_then_moved(tmp_path)
+    seen = _publish_then(monkeypatch, site)
+    areas['no_low'] = True
+    m = build_tiles.main(args)
+    assert seen['live']['basemaplow'] == first['basemaplow']
+    assert m['basemap'] != first['basemap'] and 'basemaplow' not in m
+    assert 'warning: no small basemap file: FileNotFoundError' in capsys.readouterr().err
 
 
 def test_oversized_basemap_is_not_published(fake_builders, tmp_path, monkeypatch):
@@ -1539,7 +1577,7 @@ def test_a_slow_cut_is_swapped_into_the_published_build(fake_builders, tmp_path,
     assert seen['live']['basemap'] == first['basemap'] and seen['live']['hillshade'] == first['hillshade']
     assert live['basemap'] != first['basemap'] and live['hillshade'] != first['hillshade']
     assert (live['version'], live['built']) == (seen['live']['version'], seen['live']['built'])
-    assert {k for k in live if live[k] != seen['live'][k]} == {'basemap', 'hillshade', 'offline'}
+    assert {k for k in live if live[k] != seen['live'][k]} == {'basemap', 'basemaplow', 'hillshade', 'offline'}
     key = live['basemap'].split('/')[1]
     assert live['offline'] == f'v/{live["version"]}/offline-{key}.json' and (site / live['offline']).is_file()
     assert json.loads((site / 'v' / live['version'] / 'manifest.json').read_text()) == live

@@ -213,7 +213,7 @@ def test_a_bucket_that_cannot_be_read_stops_the_build_without_naming_it(live, tm
 
 
 def test_a_build_without_a_feature_the_live_map_has_is_stopped(capsys):
-    live = {'version': '1', 'built': 'x', 'previous': '0', 'exported': 'x', 'basemap': 'b', 'tracks': 't', 'routes': 'r', 'sun': 's'}
+    live = {'version': '1', 'built': 'x', 'previous': '0', 'exported': 'x', 'basemap': 'b', 'basemaplow': 'l', 'tracks': 't', 'routes': 'r', 'sun': 's'}
     publish_check.check_features(live, {'tracks', 'routes', 'sun'}, None)
     publish_check.check_features(None, {'tracks'}, None)
     with pytest.raises(SystemExit, match='lacks routes, sun'):

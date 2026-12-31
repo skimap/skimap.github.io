@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Use superpowers:executing-plans to implement this plan task-by-task, in one session. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Tasks 1 and 2 are live (pull request 42); the height lines came back later, at the owner's wish. Tasks 3 and 4 are not started.
+**Status:** Tasks 1 and 2 are live (pull request 42); the height lines came back later, at the owner's wish. Tasks 3 and 4 were replaced by "Task 3, as built" below: one new small file beside the old one, instead of cutting the old one in two.
 
 **Goal:** Slope sections show their steepness colours without recorded lines, height lines, dividing lines and arrows over them, and the background map comes in two files that Cloudflare can keep.
 
@@ -28,16 +28,15 @@
 ## Pull requests
 
 1. **D-look:** tasks 1 and 2. No map build.
-2. **D-reader:** task 3. Merge it, then wait at least 7 days.
-3. **D-split:** task 4. Never in the same merge as task 3.
+2. **D-low:** task 3, as built. One pull request, in any order with older apps.
 
 ## Review Focus
 
 1. A tapped recorded run that passes behind slope sections must be visible along its whole length, not only between them. (Task 1)
 2. A shown ski day or a selected section must stay clearly visible. (Task 1)
 3. The Studio, where the owner judges sections, keeps today's look. (Task 1)
-4. An area saved with the old single file, opened without signal after the split, still has its background at every zoom. (Task 3)
-5. The Protomaps source is unreachable on the night of the first split: the build publishes over the old single file, not without a background. (Task 4)
+4. An area saved with the whole file, opened without signal, still has its background at every zoom. (Task 3)
+5. The small file cannot be made: the build publishes without it, and the app reads the whole file as before. (Task 3)
 
 ---
 
@@ -91,44 +90,12 @@ it('draws a tapped recorded run above the sections', () => {
 - [ ] **Step 3:** Smoke step `calm` (both sizes): at `#15` and `#17` on a section of the test site, `queryRenderedFeatures` finds `segment-ground`, the style has no `surface-contours`, and a tap opens the section's card and shows its direction arrow. Steps that look for height lines or unselected arrows on the public map go, or move to the Studio step. Run every smoke step, then `rm -rf /tmp/skimap-e2e-*`.
 - [ ] **Step 4:** Full checks. **Commit** (`Colour key: no height lines any more`).
 
-### Task 3: The app reads a background map in one file or two
+### Task 3, as built: a small file for the zoomed-out map
 
-**Files:**
-- Modify: `frontend/src/map/manifest.ts`, `frontend/src/map/style.ts`, `frontend/src/offline/store.ts` (`ArchiveKey`), `offline/areas.ts`, `offline/extents.ts`, `offline/tiles.ts`
-- Test: the test file beside each
+Why not two halves, measured on 31 December 2026: the whole file is 833 MB, zooms 0–10 are 330 MB and zooms 11–15 are 503 MB. Cloudflare keeps files up to 512 MB, so the second half would have been too big again after a few new resorts, and an older app needs the whole file, hence the 7 days of waiting.
 
-**Interfaces:**
-- `Manifest.basemaplow?: string`; `PathKey` and `ArchiveKey` gain `'basemaplow'`. **With** it, `basemaplow` holds zooms 0–10 and `basemap` zooms 11–15. **Without** it, `basemap` holds 0–15, as today, and nothing at all changes.
-- With two files, `buildStyle` draws: every basemap layer from `basemap-low` below zoom 11 (id `low-<id>`, `maxzoom` 11 except for the layers of `LOW_GROUND` and `LOW_LABELS`, which go on above it as they do today), and every basemap layer from `basemap` with `minzoom` at least 11. `winter-sports` gets the same pair. `background` stays single.
-- `areaTiles` uses `regionBox` for `basemaplow` as for `basemap`. `alternativeUrls` for a `basemaplow.pmtiles` address also returns saved `basemap.pmtiles` addresses of records that have no `basemaplow`, after the exact matches.
-
-- [ ] **Step 1: Failing tests**
-
-```ts
-/** What is drawn at a zoom, whichever file it comes from. */
-const drawn = (s: StyleSpecification, z: number) => [...new Set(s.layers
-    .filter(l => (l.minzoom ?? 0) <= z && z < (l.maxzoom ?? 25)).map(l => l.id.replace(/^low-/, '')))].sort();
-it.each([0, 5, 10.9, 11, 13, 16])('draws the same layers at zoom %s from two files as from one', z =>
-    expect(drawn(buildStyle({...M, basemaplow: 'base/k/basemaplow.pmtiles'}, 'piste', 'hu'), z)).toEqual(drawn(buildStyle(M, 'piste', 'hu'), z)));
-```
-  Also: with two files no layer of source `basemap` has a `minzoom` under 11, and `basemap-low` reads `basemaplow`; without the key the style deep-equals today's; an update from a one-file save to a two-file map counts the bytes of both; a save of the old single file answers a `basemaplow` tile through `alternativeUrls`; `parseOfflineIndex` reads an `archives` list with and without `basemaplow`.
-- [ ] **Step 2:** See them fail. **Step 3:** Implement. **Step 4:** Full checks; the smoke step `basemap` on the live-like site if one with a basemap is at hand, else say it did not run. **Step 5: Commit** (`Background map: the app reads one file or two`).
-- [ ] **Step 6:** In the same pull request, change the status line at the top of this plan. Task 4 may merge 7 days after this one is live; `git log` has the date.
-
-### Task 4: The build makes two files
-
-**Files:**
-- Modify: `tools/build_basemap.py`, `tools/build_tiles.py`, `tools/upload_r2.py` (`Manifest`), `tools/offline_index.py`, `docs/setup-r2.md`
-- Test: `tests/test_basemap.py`, `tests/test_build_tiles.py`, `tests/test_upload_r2.py`, `tests/test_offline_index.py`
-
-**Interfaces:**
-- `build_basemap(region_tiles, detail_tiles, cfg, out_dir: Path, dry_run=False) -> dict[str, Path]`: `{'basemap': out_dir/'basemap.pmtiles', 'basemaplow': out_dir/'basemaplow.pmtiles'}`. The low file is `merge_archives([region, world], …)`, the other `merge_archives([detail], …)`.
-- `_zooms(cfg)` ends with the marker `'two files'`, so `plan_base` cuts a new basemap once, by its own rule for changed zooms, and then keeps it as usual.
-- `build_tiles.BASE_NAMES = ('basemap', 'basemaplow', 'hillshade')`; `base_names(client, bucket, key) -> tuple[str, ...]`: those of them the bucket has under that key. A previous basemap counts as whole (`has_prev`) with at least `basemap` and `hillshade`. Files reused from a previous key are its `base_names`, so an old single file never gets a warning or an entry for a file it does not have.
-- `MAX_BASEMAP_BYTES` holds for the sum of both. `CACHED_FILE_BYTES = 500_000_000`: a file above it prints `::warning::<name> is <n> MB; Cloudflare keeps files up to 512 MB, so this one is fetched from R2 every time`, and the build goes on.
-- `offline_index.ARCHIVES` gets `'basemaplow'` at the end; both basemap files use the wide boxes.
-
-- [ ] **Step 1: Failing tests:** the two files hold exactly zooms 0–10 and 11–15 of small stand-in parts; an old live basemap with the old zooms list is cut again and one with the marker is not; `test_an_old_single_file_stays_when_the_source_is_gone`: a site published with only `basemap` and `hillshade`, then `areas['unavailable'] = True`: the new manifest names the old `basemap`, the old `hillshade`, and no `basemaplow`; the swap after a build writes all three names; the warning at 500 MB (constant lowered in the test); the undo test passes for a build with one file and a build with two.
-- [ ] **Step 2:** See them fail. **Step 3:** Implement. `docs/setup-r2.md`: the two files, and that the cache rule of step 6 covers both.
-- [ ] **Step 4:** `python -m pytest -q`. `python -m tools.build_basemap --dry-run` needs build.protomaps.com: run it where that is reachable, else rely on the measured sizes in the spec. **Step 5: Commit** (`Map build: the background map in two files that Cloudflare can keep`).
-- [ ] **Step 6: After the first build with it** (read only): both files in `latest.json` are under 512 MB; asking twice for bytes 0–16383 of each gives `cf-cache-status: HIT` the second time and status 206; the live map shows its background at zoom 5, 10, 11 and 15; an old save opened offline still has its background.
+- `basemaplow.pmtiles` holds zooms 0–10 with only what the style draws (`tools/basemap_style.json`: no farmland, no names in 60 languages). 196 MB; the four tiles of a phone's start view are 287 KB instead of 397 KB; its directory fits in the first request.
+- `basemap.pmtiles` stays whole. An older app and a saved area read it as before, so nothing has to wait and offline saves do not change.
+- `build_low_basemap` makes it with `tile-join` in about 10 seconds: from a new cut, or once from the bucket's basemap when the live one has none. A failure is a warning, and the manifest then has no `basemaplow`.
+- With `basemaplow` in the manifest, `farAndNear` in `style.ts` draws every basemap layer from it below zoom 11 and from `basemap` above. Offline, `alternativeUrls` answers it from the saved whole file.
+- Zooms 11–15 still come from R2 on every visit. To let Cloudflare keep them too, slim that file the same way (about 410 MB).

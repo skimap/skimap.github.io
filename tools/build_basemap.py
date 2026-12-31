@@ -27,6 +27,9 @@ ASSETS_REPO = 'https://github.com/protomaps/basemaps-assets'
 ASSETS_COMMIT = '028c18f713baecad011301ff7a69acc39bcc2ae7'
 FONTSTACKS = ['Noto Sans Regular', 'Noto Sans Medium', 'Noto Sans Italic']
 SPRITE_FLAVOR = 'light'
+# What the map's style reads of the background map; style.test.ts compares the list with the style. A change
+# reaches the small file (build_low_basemap) with the next cut of the basemap.
+STYLE_READS = REPO / 'tools' / 'basemap_style.json'
 
 
 # Protomaps publishes one build a day and deletes old ones, so a pinned date stops working.
@@ -259,6 +262,22 @@ def build_basemap(region_tiles: Tiles, detail_tiles: Tiles, cfg: dict, out: Path
         out.parent.mkdir(parents=True, exist_ok=True)
         n = merge_archives([Path(c[3]) for c in cmds], out)
         print(f'basemap: {out}: {n} tiles, {out.stat().st_size / 1e6:.1f} MB')
+    return out
+
+
+def low_cmd(basemap: Path, out: Path, cfg: dict) -> list[str]:
+    reads = json.loads(STYLE_READS.read_text())
+    return ['tile-join', '-f', '-q', '-pk', '-pg', f'-z{cfg["region_max_zoom"]}', '-o', str(out),
+            *(a for name in reads['attributes'] for a in ('-y', name)),
+            '-j', json.dumps({'landuse': ['in', 'kind', *reads['landuse']]}), str(basemap)]
+
+
+def build_low_basemap(basemap: Path, out: Path, cfg: dict) -> Path:
+    """The zooms up to region_max_zoom of a basemap as a file of their own, with only what the style draws. A phone
+    opens the map with it: Cloudflare keeps it (the whole basemap is over its 512 MB) and its directory
+    comes with the first request."""
+    # in the folder, by name: the command line is written into the archive
+    subprocess.run(low_cmd(Path(basemap.name), out.absolute(), cfg), cwd=basemap.parent, check=True)
     return out
 
 

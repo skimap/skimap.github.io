@@ -6,6 +6,7 @@ Layout in the bucket:
     routes/eu/<hash>.json                                     per-area route files, content-addressed, pruned by build_tiles
     v/<version>/manifest.json                                 that build's own manifest: what an undo writes back
     base/<area>-<build>/basemap.pmtiles, hillshade.pmtiles    reused while it covers the tracks, until it ages out
+    base/<area>-<build>/basemaplow.pmtiles                    its far-out zooms, small: what a phone opens the map with
     base/<area>-<build>/area.json                             the squares and zooms it was cut for
     assets/fonts/..., assets/sprites/v4/light*                glyphs and icons for the style
     t/<ski area>.jpg, t/pictures.json                         pictures for the areas' own pages (tools/area_pictures.py)
@@ -58,6 +59,7 @@ class Manifest(TypedDict):
     sun: NotRequired[str]
     offline: NotRequired[str]
     basemap: NotRequired[str]
+    basemaplow: NotRequired[str]
     hillshade: NotRequired[str]
     eustatus: NotRequired[str]
     europe: NotRequired[str]
@@ -279,8 +281,9 @@ def swap_base(client, bucket: str, version: str, key: str, base_files: dict[str,
     live = read_manifest(client, bucket)  # last before the writes: an undo must not be written over
     if live_state(live) != (version, None) or (own or {}).get('undone'):
         return False
-    write_manifest(client, bucket, own_key(version), {**(own or live), **changed})
-    write_manifest(client, bucket, 'latest.json', {**live, **changed})
+    for target, manifest in ((own_key(version), own or live), ('latest.json', live)):
+        kept = {k: v for k, v in manifest.items() if not str(v).startswith('base/')}  # no file of the basemap before it
+        write_manifest(client, bucket, target, {**kept, **changed})
     hashes['offline'] = hashlib.sha256(offline.read_bytes()).hexdigest()
     write_hashes()
     return True

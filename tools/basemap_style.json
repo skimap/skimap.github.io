@@ -1,0 +1,6 @@
+{
+ "attributes": ["kind", "kind_detail", "is_tunnel", "is_link", "is_bridge", "oneway", "min_zoom", "sort_key", "population_rank", "capital", "network", "shield_text", "ref", "ref:en", "addr_housenumber",
+  "name", "name2", "name3", "pgf:name", "pgf:name2", "pgf:name3", "script", "script2", "script3", "name:hu", "name:en"],
+ "landuse": ["national_park", "park", "cemetery", "protected_area", "nature_reserve", "forest", "golf_course", "wood", "scrub", "grassland", "grass", "glacier", "sand", "military", "naval_base", "airfield",
+  "allotments", "village_green", "playground", "hospital", "industrial", "school", "university", "college", "beach", "zoo", "aerodrome", "runway", "taxiway", "pedestrian", "dam", "pier", "winter_sports"]
+}

@@ -21,6 +21,9 @@ export interface DescentStats {
     max: number;
 }
 
+/** The first zoom that shows recorded runs (tracks.pmtiles, tools/build_vectors.py). */
+export const DESCENTS_FROM = 6;
+
 const cache = new Map<string, Promise<Map<number, DescentStats>>>();
 
 /** Loads once per URL; a failed load is forgotten so the next call tries again. */

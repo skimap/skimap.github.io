@@ -10,7 +10,8 @@ import {dayEnabled} from '../day/client'
 import {cardHidden, useHiddenSet} from '../day/hidden'
 import {useLang} from '../i18n'
 import {PISTE_LEGEND, PISTE_LIMITS} from '../legend'
-import {type DescentStats, loadDescentStats} from '../map/descents'
+import {DESCENTS_FROM, type DescentStats, loadDescentStats} from '../map/descents'
+import {useZoomedTo} from '../map/useZoomedTo'
 import type {Estimate} from '../map/estimate'
 import {NO_HUTS} from '../map/huts'
 import type {SheetBox} from '../map/keepInView'
@@ -72,12 +73,13 @@ export default function EmbedMap({manifest, resort}: {manifest: Manifest; resort
     // What people took off the map since it was built is not shown here either.
     const [descents, setDescents] = useState<DescentStats[] | null>(null)
     const descentsUrl = tileUrl(manifest, 'descents')
+    const runsShown = useZoomedTo(map, DESCENTS_FROM)
     useEffect(() => {
-        if (!map || !dayEnabled()) return // the map comes first
+        if (!runsShown || !dayEnabled()) return // the map comes first
         let live = true
         loadDescentStats(descentsUrl).then(m => { if (live) setDescents([...m.values()]) }).catch(nothing)
         return () => { live = false }
-    }, [map, descentsUrl])
+    }, [runsShown, descentsUrl])
     const {ids: hidden, segments: hiddenSegments} = useHiddenSet(descents, manifest.version, manifest.segments)
 
     const segment = picked?.kind === 'segment' ? picked.id : null

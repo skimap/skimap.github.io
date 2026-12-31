@@ -118,7 +118,7 @@ def _say(text: str):
 def check_features(live: dict | None, names, accept: str | None):
     """Exit when the live map has something (its manifest's keys) that this build has not: a stage failed. The map
     then stays as it is until the next build, with its new days a night late. The basemap has its own rules."""
-    lost = sorted(k for k in live or {} if k not in NOT_FILES + ('basemap', 'hillshade') and k not in names)
+    lost = sorted(k for k in live or {} if k not in NOT_FILES + ('basemap', 'basemaplow', 'hillshade') and k not in names)
     if not lost:
         return
     print(f'::warning::this build has no {", ".join(lost)}, the live map has; see the warnings above', flush=True)

@@ -223,6 +223,16 @@ export function applyEstimate(map: Pick<MapLibreMap, 'getLayer' | 'setFilter'>, 
     for (const l of ['eu-selected-casing', 'eu-covered-selected-casing', 'eu-selected', 'eu-covered-selected']) if (map.getLayer(l)) map.setFilter(l, estimateFilter(id));
 }
 
+/** Every layer of the basemap in two, each in the other's place: from the small file below zoom 11, from the big one above. */
+function farAndNear(layers: LayerSpecification[]): LayerSpecification[] {
+    const from = REGION_MAX_ZOOM + 1;
+    return layers.flatMap(l => {
+        if (!('source' in l) || l.source !== 'basemap') return [l];
+        const near = {...l, minzoom: Math.max(l.minzoom ?? 0, from)}, far = {...l, id: `far-${l.id}`, source: 'basemap-low', maxzoom: Math.min(l.maxzoom ?? from, from)};
+        return [...((l.minzoom ?? 0) < from ? [far] : []), ...((l.maxzoom ?? Infinity) > from ? [near] : [])] as LayerSpecification[];
+    });
+}
+
 /** `detail`: the Studio's look, with dividing lines, travel arrows and the recorded lines on every slope section.
  *  The public map shows only the steepness colours and the height lines there. `recorded`: the switch for all
  *  that is drawn from recordings (see recorded.ts). */
@@ -247,7 +257,7 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         sources.basemap = {type: 'vector', url: tileUrl(m, 'basemap'), attribution: ATTRIBUTION.basemap};
         const flavor = light ? winterFlavor() : namedFlavor('dark');
         base = basemapLayers('basemap', flavor, {lang}) as LayerSpecification[];
-        sources['basemap-low'] = {type: 'vector', url: tileUrl(m, 'basemap'), maxzoom: REGION_MAX_ZOOM};
+        sources['basemap-low'] = {type: 'vector', url: tileUrl(m, m.basemaplow ? 'basemaplow' : 'basemap'), maxzoom: REGION_MAX_ZOOM, attribution: ATTRIBUTION.basemap};
         // Same layers, same paint, from the capped source; ids get a prefix. Below zoom 11 the full source
         // serves the same tiles, so the copy starts exactly where the full source switches to z11 tiles.
         lowBase = (basemapLayers('basemap-low', flavor, {lang}) as LayerSpecification[])
@@ -591,11 +601,11 @@ export function buildStyle(m: Manifest, layer: LayerId, lang: Lang, selected: nu
         glyphs: `${TILES_BASE}/${m.glyphs}`,
         sprite: `${TILES_BASE}/${m.sprite}`,
         sources,
-        layers: [...groundLayers.filter(l => l.type === 'background'), ...lowGround,
+        layers: (m.basemaplow ? farAndNear : (l: LayerSpecification[]) => l)([...groundLayers.filter(l => l.type === 'background'), ...lowGround,
             ...groundLayers.filter(l => l.type !== 'background'), ...heatLayers,
             ...(liftLines && !covers ? [liftLines] : []), ...euLayers.map(follow), ...tracks.map(follow),
             // under the slope and lift names, which win a place where both want it, and over the basemap's sign of the same hut
             ...(m.huts ? [...places.flatMap(l => splitPlaces(l, huts)), hutLayer(huts, light)] : []), ...nameLabels, ...lowLabels,
-            ...labels.filter(l => !places.includes(l)), ...areas],
+            ...labels.filter(l => !places.includes(l)), ...areas]),
     };
 }

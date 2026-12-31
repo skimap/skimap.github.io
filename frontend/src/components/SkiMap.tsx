@@ -124,7 +124,8 @@ import ReportSheet from './ReportSheet'
 import ReportsSheet from './ReportsSheet'
 import AccountSheet from './AccountSheet'
 import AccountWindow, {ReportsDock, reportsTarget, type AccountTab} from './AccountWindow'
-import {DescentStats, loadDescentStats} from '../map/descents'
+import {DESCENTS_FROM, DescentStats, loadDescentStats} from '../map/descents'
+import {useZoomedTo} from '../map/useZoomedTo'
 import {inviteProblem, parseInvite} from '../live/invite'
 import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
@@ -297,12 +298,13 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     // Reported descents the owner hid; nothing is fetched while the day server is off.
     const descentsUrl = tileUrl(manifest, 'descents');
     const [allStats, setAllStats] = useState<DescentStats[] | null>(null);
+    const runsShown = useZoomedTo(map, DESCENTS_FROM);
     useEffect(() => {
-        if (!dayEnabled() || !map) return; // the map comes first
+        if (!dayEnabled() || !runsShown) return; // the map comes first
         let live = true;
         loadDescentStats(descentsUrl).then(m => { if (live) setAllStats([...m.values()]); }).catch(() => {});
         return () => { live = false; };
-    }, [descentsUrl, map]);
+    }, [descentsUrl, runsShown]);
     const {ids: hidden, segments: hiddenSegments, add: addHidden} = useHiddenSet(allStats, manifest.version, manifest.segments);
     const daySession = useDaySession();
     // What the report sheet is about, and which sheet the sign-in sheet returns to.

@@ -404,6 +404,10 @@ describe('alternativeUrls', () => {
         expect(alternativeUrls([mk('A', M1, 1)], url(M3, 'tracks'))).toEqual([url(M1, 'tracks')]);
         expect(alternativeUrls([mk('A', M1, 1)], 'https://x/other/basemap.pmtiles')).toEqual([url(M1, 'basemap')]);
     });
+    it('finds the zoomed-out background map in the whole one that an area is saved with', () => {
+        const live = `${TILES_BASE}/base/k/basemaplow.pmtiles`;
+        expect(alternativeUrls([mk('A', M1, 1)], live)).toEqual([url(M1, 'basemap')]);
+    });
     it('has none for an unknown file name or when only that URL is saved', () => {
         expect(alternativeUrls([mk('A', M1, 1)], 'https://x/unknown.pmtiles')).toEqual([]);
         expect(alternativeUrls([mk('A', M1, 1)], url(M1, 'tracks'))).toEqual([]);

@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import type {Lang} from '../i18n'
 import {STRINGS, StringKey, useLang} from '../i18n'
 import type {LatLon, Mode} from '../route/graph'
@@ -15,14 +16,14 @@ export const MAX_LABEL = 60;
 /** What a shared link asks the app to open at start. */
 export interface InitialOpen {
     pin?: {at: LatLon; label: string | null; time: string | null};
-    route?: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunny?: boolean; stops?: LatLon[]; avoided?: Avoided[]};
+    route?: {from: LatLon; to: LatLon; mode: Mode; noLifts: boolean; sunny?: boolean; stops?: LatLon[]; pauses?: number[]; avoided?: Avoided[]};
 }
 
 export function initialFromLink(link: SharedLink | null): InitialOpen {
     if (!link) return {};
     if (link.kind === 'pin') return {pin: {at: link.at, label: link.label, time: link.time}};
     return {route: {from: link.from, to: link.to, mode: link.mode, noLifts: link.noLifts, ...(link.sunny ? {sunny: true} : {}),
-        ...(link.stops ? {stops: link.stops} : {}), ...(link.avoided ? {avoided: link.avoided} : {})}};
+        ...(link.stops ? {stops: link.stops} : {}), ...(link.pauses ? {pauses: link.pauses} : {}), ...(link.avoided ? {avoided: link.avoided} : {})}};
 }
 
 export interface PinBodyProps {
@@ -78,17 +79,20 @@ export function PinActions(p: Omit<PinBodyProps, 'label' | 'time' | 'onLabel' | 
 }
 
 interface PinCardProps extends Omit<PinBodyProps, 'lang'> {
+    /** When to leave from there for home. */
+    home?: ReactNode;
     open: boolean;
     onBox?: (box: SheetBox | null) => void;
 }
 
-export default function PinCard({open, onBox, ...body}: PinCardProps) {
+export default function PinCard({open, onBox, home, ...body}: PinCardProps) {
     const {t, lang} = useLang();
     useBackClose(open, body.onClose);
     return (
         <BottomSheet open={open} onBox={onBox} onClose={body.onClose} kind={body.editable ? 'task' : 'info'} title={t('pin.title')}
                      footer={<PinActions lang={lang} editable={body.editable} onRouteHere={body.onRouteHere} place={body.place} onShare={body.onShare} onMeetHere={body.onMeetHere}/>}>
             <PinBody lang={lang} {...body}/>
+            {home && <div className="mt-2">{home}</div>}
         </BottomSheet>
     );
 }

@@ -34,16 +34,16 @@ export function namesDimmed(dimmed: boolean | undefined, highlight: number[], se
 }
 
 /** [paint property, opacity] per layer: faded while something else on the map is being looked at, and each of the
- *  `closed` lifts and slopes by itself. */
-export function namesPaint(dimmed: boolean, closed: string[] = []): Record<NameLayerId, [string, number | ExpressionSpecification]> {
-    const opacity = faint(dimmed ? 0.35 : 1, closed);
+ *  `closed` lifts and slopes by itself. `lift`: the one whose card is open, which shows in full. */
+export function namesPaint(dimmed: boolean, closed: string[] = [], lift: string | null = null): Record<NameLayerId, [string, number | ExpressionSpecification]> {
+    const opacity = faint(dimmed ? 0.35 : 1, closed, lift);
     return {'lift-lines': ['line-opacity', opacity], 'run-names': ['text-opacity', opacity], 'lift-names': ['text-opacity', opacity]};
 }
 
 /** The three layers, bottom to top; see namesVisibility for `light`. */
-export function nameLayers(shown: NamesShown, light: boolean, dimmed: boolean, closed: string[] = []): LayerSpecification[] {
+export function nameLayers(shown: NamesShown, light: boolean, dimmed: boolean, closed: string[] = [], lift: string | null = null): LayerSpecification[] {
     const visibility = namesVisibility(shown, light);
-    const paint = namesPaint(dimmed, closed);
+    const paint = namesPaint(dimmed, closed, lift);
     const from = (kind: 'run' | 'lift') => ({source: 'europe', 'source-layer': 'names',
         filter: ['==', ['get', 'kind'], kind] as ['==', ['get', string], string]});
     const label = (id: 'run-names' | 'lift-names', kind: 'run' | 'lift', minzoom: number,

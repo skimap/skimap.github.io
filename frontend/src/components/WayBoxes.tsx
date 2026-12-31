@@ -3,15 +3,20 @@ import {format, STRINGS, type Lang, type StringKey} from '../i18n'
 import {stepColor} from '../map/routeLayer'
 import type {RouteOk} from '../route/follow'
 import type {Step} from '../route/graph'
-import {walked} from '../route/ways'
+import {moving, walked} from '../route/ways'
 import {LiftIcon, SkyIcon, SteepIcon, WalkIcon} from '../ui/icons'
 import {radioKeys, radioTab} from '../ui/radioKeys'
 import {useMark} from '../ui/useMark'
 
-/** One way to choose from, with what is said about it. `sun`: 0 to 1, null when there is nothing to say. */
+/** One way to choose from, by its time on the move as its strip is, with what is said about it. `sun`: 0 to 1, null when there is nothing to say. */
 export interface WayInfo {way: RouteOk; sun: number | null; /** a lift on it will have closed */ closed: boolean}
 
 const minutes = (s: number) => Math.max(1, Math.round(s / 60));
+/** "24 min", from an hour on "1 h 9 min". */
+export function howLong(seconds: number, t: (k: StringKey) => string): string {
+    const all = minutes(seconds), h = Math.floor(all / 60), n = all % 60;
+    return [h > 0 && format(t('day.stops.h'), {n: h}), (n > 0 || h === 0) && format(t('route.minutes'), {n})].filter(Boolean).join(' ');
+}
 /** The minutes on foot; null when there is nothing to say: a few steps to the lift are part of every way. */
 const onFoot = (way: RouteOk) => walked(way) >= 60 ? minutes(walked(way)) : null;
 /** The share is an estimate: in steps of 5 %. */
@@ -66,7 +71,7 @@ function Facts({info, t, narrow = false}: {info: WayInfo; t: (k: StringKey) => s
 export function wayLabel({way, sun, closed}: WayInfo, t: (k: StringKey) => string): string {
     const foot = onFoot(way);
     return [
-        format(t(way.lifts === 0 ? 'route.bar.summaryNone' : way.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: minutes(way.total), lifts: way.lifts}),
+        format(t(way.lifts === 0 ? 'route.bar.summaryNone' : way.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: howLong(moving(way), t), lifts: way.lifts}),
         way.steepest !== null ? format(t('route.steepest'), {n: Math.round(way.steepest)}) : null,
         foot !== null ? format(t('route.onFoot'), {n: foot}) : null,
         sun !== null ? format(t('route.sun.share'), {n: sunPercent(sun)}) : null,
@@ -111,7 +116,7 @@ function Boxes({lang, ways, chosen, onChoose}: {lang: Lang; ways: WayInfo[]; cho
                         {on && <span data-mark="" aria-hidden="true" className="absolute inset-0 -z-10 rounded-btn bg-accent-tint shadow-[inset_0_0_0_2px_var(--accent)]"/>}
                         <span className="flex-1 min-w-0 flex flex-col gap-1.5 px-2 py-2">
                         <span className="flex flex-wrap items-center justify-between gap-x-1">
-                            <span className="text-callout font-bold tabular-nums whitespace-nowrap">{format(t('route.minutes'), {n: minutes(way.total)})}</span>
+                            <span className="text-callout font-bold tabular-nums whitespace-nowrap">{format(t('route.minutes'), {n: minutes(moving(way))})}</span>
                             {way.lifts > 0 && <span className={`inline-flex items-center gap-0.5 text-footnote tabular-nums ${closed ? 'text-danger font-bold' : 'text-ink-2'}`}><LiftIcon size={14}/>{way.lifts}</span>}
                         </span>
                         <Strip steps={way.steps}/>

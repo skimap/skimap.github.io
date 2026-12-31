@@ -215,6 +215,9 @@ export const NoEntryIcon = ({ size = 22 }: P) => (
     </Svg>
 );
 /** A cabin under its cable. */
+export const HomeIcon = ({ size = 22 }: P) => (
+    <Svg size={size}><path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6"/></Svg>
+);
 export const LiftIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M2 7 22 3M12 5v5" />
@@ -349,6 +352,12 @@ export const SignOutIcon = ({ size = 22 }: P) => (
 export const TodoIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17M11 6h10M11 12h10M11 18h10" />
+    </Svg>
+);
+/** A break: a cup with something hot in it. */
+export const CupIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8.5 3.5v3M12.5 3.5v3" />
     </Svg>
 );
 /** A clock turning back. */

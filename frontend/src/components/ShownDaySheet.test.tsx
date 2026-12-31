@@ -9,7 +9,7 @@ const day = {id: 'a', added: '2026-12-20', date: '2026-02-14', resort: 'Kaprun',
 const numbers = {descents: 11, totalDrop: 5669, steepest: 45}
 const show = (n: DayNumbers | null, o = {}, stops: DayStop[] | null | 'coming' = null) => {
     vi.stubGlobal('navigator', {language: 'en'});
-    return renderToStaticMarkup(<LangProvider><ShownDaySheet day={{...day, ...o}} numbers={n} stops={stops === 'coming' ? undefined : stops} open onClose={() => {}} onShare={() => {}} busy={false}/></LangProvider>);
+    return renderToStaticMarkup(<LangProvider><ShownDaySheet day={{...day, ...o}} numbers={n} stops={{stops: stops === 'coming' ? undefined : stops, tz: 'Europe/Vienna', correct: async () => true}} onStop={() => {}} open onClose={() => {}} onShare={() => {}} busy={false}/></LangProvider>);
 };
 const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 afterEach(() => vi.unstubAllGlobals());

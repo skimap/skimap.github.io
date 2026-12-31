@@ -24,8 +24,9 @@ interface FollowLayerProps {
     lastFix: Fix | null;
     /** What the route's stops are called, in their order. */
     stopNames?: string[];
-    /** Plan again from here; `passed`: how many of the route's stops lie behind. */
-    onReroute: (at: LatLon, passed: number) => void;
+    /** Plan again from here; `passed`: how many of the route's stops lie behind; `until`: when the break that has begun
+     *  there ends (ms). */
+    onReroute: (at: LatLon, passed: number, until: number | null) => void;
     onOpen: () => void;
     onStop: () => void;
     /** Instead of onStop when the guidance ended because the person is there. */
@@ -66,7 +67,7 @@ export default function FollowLayer({route, to, stopNames = [], showBar, lastFix
     const run = (actions: Action[]) => {
         setFollow(driver.follow);
         for (const a of actions) {
-            if (a.type === 'reroute') { const r = planned.current.route; live.current.onReroute(a.at, r ? stopsPassed(r, driver.follow) : 0); }
+            if (a.type === 'reroute') { const r = planned.current.route; live.current.onReroute(a.at, r ? stopsPassed(r, driver.follow) : 0, driver.until); }
             else ((driver.follow.arrived && live.current.onArrived) || live.current.onStop)();
         }
     };
@@ -76,8 +77,8 @@ export default function FollowLayer({route, to, stopNames = [], showBar, lastFix
 
     useEffect(() => {
         const t = Date.now();
-        progress.current?.(route ? {timeLeft: barInfo(route, follow, t, today(t)).timeLeft, at: t} : null);
-    }, [route, follow, today]);
+        progress.current?.(route ? {timeLeft: barInfo(route, follow, t, today(t), driver.until).timeLeft, at: t} : null);
+    }, [route, follow, today, driver]);
 
     useEffect(() => {
         const off = positionFeed.subscribe(onFix);
@@ -110,7 +111,7 @@ export default function FollowLayer({route, to, stopNames = [], showBar, lastFix
 
     if (!showBar) return null;
     const after = route ? route.steps[Math.min(follow.step, route.steps.length - 1) + 2] ?? null : null;
-    const info = route ? barInfo(route, follow, now, today(now)) : null;
+    const info = route ? barInfo(route, follow, now, today(now), driver.until) : null;
     return (
         <div ref={box} className="absolute z-[1050] left-2 right-2 bottom-[calc(8px+env(safe-area-inset-bottom))] sm:left-auto sm:right-2 sm:bottom-8 sm:w-[380px]" style={bottom ? {bottom} : undefined}>
             {above && <div className="mb-2">{above}</div>}

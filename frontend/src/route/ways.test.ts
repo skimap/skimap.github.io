@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest'
 import {edgesNear, planned, route} from './graph'
 import {g, ll} from './testNet'
-import {asWay, avoidedAt, backTo, closedBy, closedEdges, groomed, otherWays, trip, wayKey, type Way} from './ways'
+import {asWay, avoidedAt, backTo, closedBy, closedEdges, groomed, moving, otherWays, trip, wayKey, worthShowing, type Way} from './ways'
 
 const top = ll(0, 3000), valley = ll(0, 0)
 const way = (p: ReturnType<typeof trip>): Way => { const w = asWay(p); if (!w) throw new Error('no way'); return w }
@@ -98,6 +98,34 @@ describe('trip', () => {
     })
 })
 
+describe('breaks', () => {
+    const stops = [ll(1500, 1500), ll(-1500, 1500)]
+    it('move everything after their stop, and are no part of the time on the move', () => {
+        const plain = way(trip(g, top, valley, 'fastest', {stops})).result, w = way(trip(g, top, valley, 'fastest', {stops, pauses: [45, 0]})).result
+        expect(w.stops).toEqual([{step: 1, at: 390, pause: 2700}, {step: 4, at: 2700 + 390 + 390 + 600 + 330}])
+        expect(w.steps.map((s, i) => Math.round(s.startOffset - plain.steps[i].startOffset))).toEqual([0, 2700, 2700, 2700, 2700])
+        expect(w).toMatchObject({total: plain.total + 2700, pause: 2700})
+        expect(moving(w)).toBeCloseTo(plain.total)
+        expect(moving(plain)).toBe(plain.total)
+    })
+    it('leave no trace where there are none', () => {
+        expect(trip(g, top, valley, 'fastest', {stops, pauses: [0, 0]})).toEqual(trip(g, top, valley, 'fastest', {stops}))
+    })
+    it('are over before the sun of the next leg counts', () => {
+        const seen: number[] = []
+        trip(g, top, valley, 'fastest', {stops: [ll(-1500, 1500)], pauses: [60], factor: (e, at) => { if (e === 3) seen.push(at); return 1 }})
+        expect(Math.max(...seen)).toBeGreaterThanOrEqual(3600 + 329)
+    })
+    it('make no way "not much longer"', () => {
+        const of = (edge: number, total: number, pause: number): Way => ({used: new Map([[edge, total]]),
+            result: {ok: true, steps: [], total: total + pause, lifts: 0, steepest: null, steepestEst: false, ...(pause ? {pause} : {})}})
+        for (const pause of [0, 5400]) {
+            expect(worthShowing(of(1, 1200, pause), [of(0, 600, pause)])).toBe(false)
+            expect(worthShowing(of(1, 800, pause), [of(0, 600, pause)])).toBe(true)
+        }
+    })
+})
+
 describe('other ways', () => {
     const first = way(trip(g, top, valley, 'fastest'))
     it('finds ways that differ and are not much longer, three in all', () => {
@@ -126,6 +154,9 @@ describe('the chosen way while following', () => {
     const chosen = new Set(west.used.keys())
     it('stays the chosen one from the start on', () => {
         expect(wayKey(backTo(g, top, valley, 'fastest', {}, chosen, way(trip(g, top, valley, 'fastest'))))).toBe(wayKey(west))
+        const slow = new Set([6]), quick = way(trip(g, top, valley, 'fastest'))
+        expect(names(backTo(g, top, valley, 'fastest', {}, slow, quick))).toEqual(['Mid'])
+        expect(names(backTo(g, top, valley, 'fastest', {}, slow, quick, true))).toEqual(['Slow'])
     })
     it('is given up when the skier has left it for good', () => {
         const at = ll(0, 1400)

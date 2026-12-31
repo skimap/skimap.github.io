@@ -339,7 +339,7 @@ describe('sheets state', () => {
 describe('route beside other windows (wide)', () => {
   const group: Sheets = { top: 'group', previous: 'route', route: true, follow: false }
   it('on a laptop the route stays open under the friends panel and small cards, and is covered by modals', () => {
-    for (const top of ['group', 'pin', 'segment', 'descent', 'estimate', 'meetSet', 'split', 'splitPick'] as const) {
+    for (const top of ['group', 'pin', 'segment', 'descent', 'estimate', 'lift', 'meetSet', 'split', 'splitPick'] as const) {
       const s = { ...group, top }
       expect(routeOpen(s, true)).toBe(true)
       expect(routeCovered(s, true)).toBe(false)

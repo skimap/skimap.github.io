@@ -1,8 +1,9 @@
 import type {ReactNode} from 'react'
+import {clock} from '../route/plan'
 import {format, StringKey, useLang, type Lang} from '../i18n'
 import type {BarInfo} from '../route/follow'
 import type {Step} from '../route/graph'
-import {StopIcon} from '../ui/icons'
+import {CupIcon, StopIcon} from '../ui/icons'
 import {decimal} from '../ui/num'
 import {stepName} from './RouteSheet'
 
@@ -36,11 +37,22 @@ function StepIcon({kind, down}: {kind: Step['kind']; down?: boolean}) {
 export default function FollowBar({info, after = null, stop = null, noWay, onOpen, onStop}: FollowBarProps) {
     const {t, lang} = useLang();
     const message: StringKey | null = noWay ? 'follow.noWay' : !info ? 'follow.waiting'
-        : info.arrived ? 'follow.arrived' : info.waiting ? 'follow.waiting' : null;
+        : info.arrived ? 'follow.arrived' : info.waiting && !info.rest ? 'follow.waiting' : null;
 
     let main: ReactNode = null;
     let second: ReactNode = null;
-    if (message === null && info) {
+    if (message === null && info?.rest) {
+        const {step, next, rest} = info;
+        const then = step.kind !== 'walk' ? stepName(step, t) : next ? format(t('follow.walkTo'), {x: stepName(next, t)}) : t('follow.arrive');
+        main = (
+            <span className="flex items-center gap-2">
+                <CupIcon size={26}/>
+                <span className="flex-1 min-w-0 line-clamp-2 leading-tight">{t('route.break')}</span>
+                <span className="shrink-0 tabular-nums">{format(t('route.minutes'), {n: Math.ceil(rest.left / 60)})}</span>
+            </span>
+        );
+        second = <span className="block line-clamp-2 break-words">{format(t('follow.until'), {time: clock(new Date(rest.until))})} · {format(t('follow.then'), {x: then})}</span>;
+    } else if (message === null && info) {
         const {step, next} = info;
         const walk = step.kind === 'walk';
         const arrive = t('follow.arrive');

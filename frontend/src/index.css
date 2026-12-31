@@ -142,8 +142,15 @@ body {
 .area-dot-near > * { opacity: 0; }
 @keyframes area-dot-in { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes area-name-in { from { opacity: 0; } to { opacity: 1; } }
+/* The stop chosen on the card of an own ski day. */
+.stop-mark { pointer-events: none; }
+.stop-mark > span {
+    display: block; width: 26px; height: 26px; border-radius: 9999px; border: 5px solid #141a26;
+    box-shadow: 0 0 0 3px #fff, inset 0 0 0 2px #fff, 0 1px 6px 3px rgba(0, 0, 0, .35);
+    animation: area-dot-in 300ms cubic-bezier(.2, 1.6, .4, 1) backwards;
+}
 @media (prefers-reduced-motion: reduce) {
-    .area-dot-mark, .area-dot-name { animation: none; transition: none; }
+    .area-dot-mark, .area-dot-name, .stop-mark > span { animation: none; transition: none; }
 }
 
 /* iOS 26+ blurs whatever lies under the status bar of a Home Screen web app, unless a full-width,
@@ -241,6 +248,10 @@ html, body {
 .ways-enter > :nth-child(2) { animation-delay: 50ms; }
 .ways-enter > :nth-child(3) { animation-delay: 100ms; }
 @keyframes way-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Where the person is staying. The place to tap is larger than what it shows. */
+.home-mark { display: grid; place-items: center; width: 44px; height: 44px; color: #fff; cursor: pointer; position: relative; }
+.home-mark::before { content: ''; position: absolute; inset: 7px; border-radius: 9999px; background: #1d73d8; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.home-mark > svg { position: relative; }
 .way-mark { display: grid; place-items: center; min-width: 44px; height: 44px; cursor: pointer; }
 .way-mark > span {
     padding: 0 9px; border-radius: 9999px; background: #fff; color: #141a26; border: 1.5px solid #7b8494; box-shadow: 0 1px 4px rgba(0, 0, 0, .25);

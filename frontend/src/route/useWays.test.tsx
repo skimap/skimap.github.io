@@ -81,6 +81,30 @@ describe('the ways to choose from', () => {
     })
 })
 
+describe('breaks', () => {
+    const stops = [valley]
+    const totals = (c: {ways: {result: {total: number}}[]} | null) => c!.ways.map(w => Math.round(w.result.total))
+    it('a changed one keeps the chosen way, and every way has its times at once', () => {
+        const {result, rerender, settle} = start({to: top, stops, pauses: [0]})
+        settle()
+        const before = totals(result.current.computed)
+        expect(before.length).toBeGreaterThan(1)
+        act(() => result.current.choose(1))
+        const chosen = names([result.current.computed!.ways[1]])
+        rerender(plan({to: top, stops, pauses: [45]}))
+        expect(totals(result.current.computed).every(t => t > 2700)).toBe(true)
+        settle()
+        expect(names([result.current.computed!.ways[result.current.computed!.at]])).toEqual(chosen)
+        expect(totals(result.current.computed)).toEqual(before.map(t => t + 2700))
+    })
+    it('the rest of the way leaves when the running one ends, and now once it is over', () => {
+        const {result, rerender} = start({following: true, until: Date.now() + 1800_000})
+        expect(result.current.computed!.depart.getTime()).toBe(Date.now() + 1800_000)
+        rerender(plan({following: true, until: Date.now() - 1000}))
+        expect(result.current.computed!.depart.getTime()).toBe(Date.now())
+    })
+})
+
 describe('what is reported closed', () => {
     const of = (name: string, ...edges: number[]): Reported => ({name, lift: name === 'Lift', grade: 1, lines: [name], edges, at: '2026-12-08T09:40:00+01:00'})
     const mid = of('Mid', 0, 1), west = of('West', 2, 3), lift = of('Lift', 7)

@@ -8,7 +8,8 @@ const JUST_PAST_MS = 3_600_000
 
 export interface Departure { at: Date; why: 'now' | 'chosen' | 'stopped' }
 
-const clock = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+/** "09:05" */
+export const clock = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 const on = (day: Date, time: string, daysLater = 0) => {
     const [h, m] = time.split(':').map(Number)
     return new Date(day.getFullYear(), day.getMonth(), day.getDate() + daysLater, h, m)

@@ -11,7 +11,8 @@ import {ChevronIcon} from '../ui/icons'
 /** What the cards need of useStatus. */
 export interface CardStatus { all: Known[]; now: Date; own?: OwnStatus }
 
-const LIFT: Partial<Record<string, StringKey>> = {
+/** What the types of lifts are called. */
+export const LIFT: Partial<Record<string, StringKey>> = {
     gondola: 'status.lift.gondola', cable_car: 'status.lift.cable_car', chairlift: 'status.lift.chairlift',
     drag_lift: 'status.lift.drag_lift', carpet: 'status.lift.carpet', funicular: 'status.lift.funicular',
 }

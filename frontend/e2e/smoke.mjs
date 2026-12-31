@@ -599,6 +599,7 @@ async function offlineScenario(browser, name, size, phone) {
         step('offline route not saved');
         await openRoute(page);
         await page.getByText('save the area under Offline maps').waitFor({timeout: 10000});
+        await page.waitForTimeout(600); // the sheet slides in
         await page.screenshot({path: path.join(out, `${name}-offline-route-not-saved.png`)});
     }
     check(errors.length === 0, `no page errors (got ${JSON.stringify(errors)})`);

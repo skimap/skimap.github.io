@@ -46,6 +46,19 @@ describe('follow', () => {
         expect(b.next).toBe(straight.steps[2])
     })
 
+    it('counts the breaks still ahead, and what is left of the one that has begun', () => {
+        const r = {...straight, stops: [{step: 1, at: 100, pause: 900}, {step: 2, at: 1200, pause: 1800}]}
+        const f = (step: number): Follow => ({...startFollow(), step, along: 500, lastFix: 0})
+        expect(barInfo(r, f(0), 0).timeLeft).toBeCloseTo(50 + 200 + 300 + 2700, 3)
+        expect(barInfo(r, f(0), 0, 2).timeLeft).toBeCloseTo(2 * 550 + 2700, 3)
+        expect(barInfo(r, f(1), 0).timeLeft).toBeCloseTo(100 + 300 + 1800, 3)
+        expect(barInfo(r, f(1), 0).rest).toBeNull()
+        const b = barInfo(r, f(1), 60_000, 1, 660_000)
+        expect(b.rest).toEqual({left: 600, until: 660_000})
+        expect(b.timeLeft).toBeCloseTo(100 + 300 + 1800 + 600, 3)
+        expect(barInfo(r, f(1), 700_000, 1, 660_000).rest).toBeNull()
+    })
+
     it('leaves a stop behind once its place on the way is reached, and names the one that comes next', () => {
         const r = {...straight, stops: [{step: 1, at: 100}, {step: 3, at: 600}]}
         const go = (x: number) => onFix(r, x > 1000 ? {...startFollow(), step: 1} : startFollow(), fix(at(x, 0), 1000), END)

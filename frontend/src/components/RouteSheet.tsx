@@ -17,10 +17,10 @@ import type {Pace} from '../day/pace'
 import {useRouteSun} from '../route/useRouteSun'
 import {sunOn} from '../sun/routeSun'
 import {useWays, type RouteSun, type Trouble, type WaysFor} from '../route/useWays'
-import {addAvoided, addStop, removeStop, swapStops, usePlaces, type Places} from '../route/usePlaces'
-import {avoidedName, closedEdges, closedLines, type Avoided, type AvoidKind} from '../route/ways'
+import {addAvoided, addStop, dropDone, removeStop, reverseStops, setPause, swapStops, usePlaces, type Places} from '../route/usePlaces'
+import {avoidedName, closedEdges, closedLines, moving, type Avoided, type AvoidKind} from '../route/ways'
 import {liftFoot, type AimedLift} from '../route/liftFoot'
-import {liftsCloseFlag, nearestName, type LatLon, type Mode, type RouteResult, type Step} from '../route/graph'
+import {liftsCloseFlag, nearestName, type LatLon, type Mode, type PassedStop, type RouteResult, type Step} from '../route/graph'
 import type {Departure} from '../route/plan'
 import type {SharedLink} from '../route/share'
 import {Button, IconButton} from '../ui/Button'
@@ -35,8 +35,8 @@ import BottomSheet from './BottomSheet'
 import MapCross, {placeUnder} from './MapCross'
 import PlacePicker from './PlacePicker'
 import ReportedClosed, {type RouteReports} from './ReportedClosed'
-import RouteStops, {AddMore, StopButtons, StopMark, type AvoidRow, type StopRow} from './RouteStops'
-import WayBoxes, {sunPercent, type WayInfo} from './WayBoxes'
+import RouteStops, {AddMore, StopButtons, StopMark, stopTimes, type AvoidRow, type StopRow} from './RouteStops'
+import WayBoxes, {howLong, sunPercent, type WayInfo} from './WayBoxes'
 import {HUT_LABEL, hutAt} from '../map/huts'
 import {useHutList} from '../map/useHuts'
 import type {SheetBox} from '../map/keepInView'
@@ -82,6 +82,9 @@ const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 /** The start and the minutes as they are shown, added up: "09:00" and "11 min" never arrive at "09:10". */
 const arrival = (depart: Date, seconds: number) => hhmm(new Date(Math.floor(depart.getTime() / 60000) * 60000 + minutes(seconds) * 60000));
 
+/** When one comes to a stop, and when one goes on after a break there. */
+const timesAt = (depart: Date, s: PassedStop) => ({time: arrival(depart, s.at), leaves: s.pause ? arrival(depart, s.at + s.pause) : null});
+
 function readClose(): string {
     try {
         const v = localStorage.getItem(CLOSE_KEY);
@@ -117,13 +120,13 @@ export function shouldAskLocation(o: {visible: boolean; fromKind: 'location' | '
 /** "18 min · 2 lifts · arrive 14:22", for the sheet and the minimised bar. */
 export function routeSummary(r: RouteOk, depart: Date, t: (k: StringKey) => string): string {
     return format(t(r.lifts === 0 ? 'route.summaryNone' : r.lifts === 1 ? 'route.summaryOne' : 'route.summary'), {
-        min: minutes(r.total), lifts: r.lifts, time: arrival(depart, r.total),
+        min: howLong(r.total, t), lifts: r.lifts, time: arrival(depart, r.total),
     });
 }
 
 /** "18 min · 2 lifts", for the minimised bar: no arrival time, which would be stale by the time it is read. */
 export function routeBarSummary(r: RouteOk, t: (k: StringKey) => string): string {
-    return format(t(r.lifts === 0 ? 'route.bar.summaryNone' : r.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: minutes(r.total), lifts: r.lifts});
+    return format(t(r.lifts === 0 ? 'route.bar.summaryNone' : r.lifts === 1 ? 'route.bar.summaryOne' : 'route.bar.summary'), {min: howLong(r.total, t), lifts: r.lifts});
 }
 
 /** A kept route that becomes visible again leaves from now: its clock is refreshed, its start point is not. */
@@ -139,8 +142,12 @@ export const placeKey = ([lat, lon]: LatLon): string => `${lat},${lon}`;
 export const planKey = (fromKind: FromPoint['kind'], r: {from: LatLon; to: LatLon; via?: string}): string =>
     `${fromKind === 'location' ? 'me' : placeKey(r.from)}|${placeKey(r.to)}${r.via ? `|${r.via}` : ''}`;
 
-/** The small sheet's second line: what makes the arrival above it no plain "now plus so many minutes". */
-export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]; shut?: boolean; out?: string}, now: Date, t: (k: StringKey) => string): string | null {
+/** "45 min of it break", under the whole time. */
+const breakText = (seconds: number, t: (k: StringKey) => string) => format(t('route.breakOf'), {time: howLong(seconds, t)});
+
+/** The small sheet's second line: the breaks, and what makes the arrival above it no plain "now plus so many minutes". */
+export function smallNote(p: {departs?: Departure['why']; depart: Date; closed: number[]; shut?: boolean; out?: string; pause?: number}, now: Date, t: (k: StringKey) => string): string | null {
+    if (p.pause) return [breakText(p.pause, t), smallNote({...p, pause: 0}, now, t)].filter(Boolean).join(' · ');
     if (p.shut) return t('route.small.shut');
     if (p.departs === 'stopped' || p.departs === 'chosen') return leavesText(p.depart, now, t);
     return p.closed.length > 0 ? t('route.small.closed') : p.out ? format(t('route.small.out'), {x: p.out}) : null;
@@ -206,6 +213,7 @@ export interface RouteBodyProps {
     stops?: StopRow[];
     avoided?: AvoidRow[];
     onSwapStops?: (i: number) => void;
+    onPause?: (i: number, minutes: number) => void;
     onRemoveStop?: (i: number) => void;
     onRemoveAvoided?: (i: number) => void;
     /** Opens the list (absent on a laptop, where it is always there). */
@@ -375,6 +383,7 @@ function RouteAnswer(p: StepsProps) {
                     <p className="m-0 text-headline font-bold">
                         <Rolling text={routeSummary(r, p.depart, t)}/>
                     </p>
+                    {!!r.pause && <p data-testid="route-break" className="m-0 text-subhead text-ink-2">{breakText(r.pause, t)}</p>}
                     {p.pace && r.steps.some(s => s.kind === 'ski') && (
                         <p data-testid="route-pace" className="m-0 text-subhead text-ink-2">{t(Math.abs(p.pace.today - 1) < 0.05 ? 'route.ownPace' : 'route.ownPaceToday')}</p>
                     )}
@@ -402,8 +411,11 @@ function RouteList(p: StepsProps) {
     const stopsAt = (step: number) => (r.stops ?? []).flatMap((s, i) => s.step === step ? [(
         <li key={`stop${i}`} data-testid="route-stop" className="flex items-center gap-3 min-h-[44px] py-1 -ml-[11px] text-body">
             <StopMark n={behind + i + 1}/>
-            <span className="flex-1 min-w-0 font-semibold line-clamp-2 [overflow-wrap:anywhere]">{p.stops?.[behind + i]?.name ?? format(t('route.stopNth'), {n: behind + i + 1})}</span>
-            <span className="tabular-nums shrink-0">{arrival(p.depart, s.at)}</span>
+            <span className="flex-1 min-w-0">
+                <span className="block font-semibold line-clamp-2 [overflow-wrap:anywhere]">{p.stops?.[behind + i]?.name ?? format(t('route.stopNth'), {n: behind + i + 1})}</span>
+                {!!s.pause && <span className="block text-subhead text-ink-2">{format(t('route.breakN'), {n: s.pause / 60})}</span>}
+            </span>
+            <span className="tabular-nums shrink-0">{stopTimes(timesAt(p.depart, s))}</span>
         </li>
     )] : []);
     return (
@@ -474,8 +486,8 @@ export function RouteBody(p: RouteBodyProps & {onWithoutLifts?: () => void; onSh
     );
 }
 
-const PlacesList = (p: Pick<RouteBodyProps, 'lang' | 'onSwapStops' | 'onRemoveStop' | 'onRemoveAvoided'> & {stops: StopRow[]; avoided: AvoidRow[]}) => (
-    <RouteStops lang={p.lang} stops={p.stops} avoided={p.avoided} onSwap={i => p.onSwapStops?.(i)} onRemoveStop={i => p.onRemoveStop?.(i)} onRemoveAvoided={i => p.onRemoveAvoided?.(i)}/>
+const PlacesList = (p: Pick<RouteBodyProps, 'lang' | 'onSwapStops' | 'onPause' | 'onRemoveStop' | 'onRemoveAvoided'> & {stops: StopRow[]; avoided: AvoidRow[]}) => (
+    <RouteStops lang={p.lang} stops={p.stops} avoided={p.avoided} onSwap={i => p.onSwapStops?.(i)} onPause={(i, m) => p.onPause?.(i, m)} onRemoveStop={i => p.onRemoveStop?.(i)} onRemoveAvoided={i => p.onRemoveAvoided?.(i)}/>
 );
 
 /** "+ Stop" and "Avoid". With a list to open, they open it once there is something in it. */
@@ -531,7 +543,7 @@ export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | n
 }
 
 /** What a new route starts with. `lift`: `to` is a place on this lift, and the way leads to its bottom station. */
-export interface RouteInitial {lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; avoided?: Avoided[]}
+export interface RouteInitial {lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; pauses?: number[]; avoided?: Avoided[]}
 /** A stop or a place to avoid from another card; a new object each time. `kind`: what was tapped, when the card knows. `lift`: a stop there is at its bottom station. */
 export interface AddPlace {what: 'stop' | 'avoid'; at: LatLon; kind?: AvoidKind; name?: string | null; lift?: AimedLift}
 /** The route as the rest of the app sees it. `stops`: what its stops are called. */
@@ -559,8 +571,8 @@ export interface RouteSheetProps {
     /** The route is being followed: From is the latest fix, the map is not refitted, no position is asked for. */
     following: boolean;
     onGo: () => void;
-    /** The latest fix while following, and how many of the route's stops lie behind. A new object re-plans from there (same To, mode and No lifts). */
-    fix: {at: LatLon; passed: number} | null;
+    /** The latest fix while following, and how many of the route's stops lie behind, `until`: the end (ms) of the break that begins there. A new object re-plans from there (same To, mode and No lifts). */
+    fix: {at: LatLon; passed: number; until: number | null} | null;
     add?: AddPlace | null;
     /** Tells the person something in a word. */
     onSay?: (k: StringKey) => void;
@@ -628,8 +640,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     /** Counts the times the clock is read again. */
     const [again, setAgain] = useState(0);
     const [noLocation, setNoLocation] = useState<false | 'hint' | 'failed'>(false);
-    const {places, setPlaces, ahead} = usePlaces(initial);
-    const {stops, avoided, done} = places;
+    const {places, setPlaces, ahead, pausesAhead} = usePlaces(initial);
+    const {stops, pauses, avoided, done} = places;
+    const [until, setUntil] = useState<number | null>(null);
 
     const setClose = (v: string) => {
         setCloseState(v);
@@ -650,7 +663,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && hasSun && (sunny || to !== null), at: from.at});
     // Moving is no change of plan: the way that was chosen stays chosen.
     const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided, [...known ?? []], off]);
-    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, avoid, shut, leave: leaveAt, close, following, again, intent});
+    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, pauses: pausesAhead, avoid, shut, leave: leaveAt, close, following, until, again, intent});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -696,12 +709,13 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         request.current++; // an answer still on its way must not move the start
         setNoLocation(false);
         setFrom(f => ({kind: 'location', at: fix?.at ?? f.at}));
+        setUntil(fix?.until ?? null); // together with the start and the stops: one new plan, not two
         if (fix === countedFix.current) return;
         countedFix.current = fix;
         if (fix?.passed) setPlaces(p => ({...p, done: Math.min(p.stops.length, p.done + fix.passed)}));
     }, [following, fix, setPlaces]);
     // The stops already behind are no part of a plan made after the way was left.
-    useEffect(() => { if (!following) setPlaces(p => p.done ? {...p, stops: p.stops.slice(p.done), done: 0} : p); }, [following, setPlaces]);
+    useEffect(() => { if (!following) setPlaces(dropDone); }, [following, setPlaces]);
 
     const huts = useHutList(manifest.huts ? tileUrl(manifest, 'huts') : undefined, open);
     // A place chosen by its name keeps that name: the nearest one can be the slope beside the lift.
@@ -795,7 +809,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         return showWayMarks(map, others.flatMap(({way, i}) => {
             const at = markPlace(way, [shown, ...others.filter(o => o.i !== i).map(o => o.way)], taken);
             if (at) taken.push(at);
-            return at ? [{at, text: format(t('route.minutes'), {n: minutes(way.total)}), onTap: () => chooseWay(i)}] : [];
+            return at ? [{at, text: format(t('route.minutes'), {n: minutes(moving(way))}), onTap: () => chooseWay(i)}] : [];
         }));
     }, [map, computed, others, chooseWay, t]);
     // A tap on a line names it by its place among the lines drawn.
@@ -832,7 +846,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     }, [map, open, computed]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const shareRoute = from.at && to ? () => onShare({kind: 'route', from: from.at!, to, mode, noLifts, ...(sunny ? {sunny: true as const} : {}),
-        ...(ahead.length ? {stops: ahead} : {}), ...(avoided.length ? {avoided} : {})}) : undefined;
+        ...(ahead.length ? {stops: ahead, pauses: pausesAhead} : {}), ...(avoided.length ? {avoided} : {})}) : undefined;
     const shareArrival = to && computed && computed.result.ok ? () => {
         const r = computed.result;
         if (!r.ok) return;
@@ -885,7 +899,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         setNoLocation(false);
         setFrom(sw.from);
         setTo(sw.to);
-        setPlaces(p => ({...p, stops: [...p.stops].reverse()}));
+        setAim(null);
+        setPlaces(reverseStops);
     };
 
     // Phone: the top card shows while the route is open (also while picking a point, so the person can switch
@@ -912,12 +927,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     }, [cardShown, onCardHeight]);
 
     const passed = computed?.result.ok ? computed.result.stops ?? [] : [];
-    const stopRows: StopRow[] = stops.map((at, i) => ({name: nameOf(at), done: i < done, time: computed && i >= done && passed[i - done] ? arrival(computed.depart, passed[i - done].at) : null}));
+    const resting = following && until !== null && until > Date.now() ? hhmm(new Date(until)) : null;
+    const stopRows: StopRow[] = stops.map((at, i) => ({name: nameOf(at), done: i < done, pause: pauses[i],
+        ...(computed && i >= done && passed[i - done] ? timesAt(computed.depart, passed[i - done]) : {time: null, leaves: i === done - 1 ? resting : null})}));
     const avoidRows: AvoidRow[] = avoided.map(a => ({kind: a.kind, name: names[placeKey(a.at)] ?? (graph && avoidedName(graph, a)) ?? t(a.kind === 'lift' ? 'route.lift' : 'route.ski')}));
     const trouble: Trouble | null = computed?.trouble?.kind === 'stop' ? {...computed.trouble, stop: computed.trouble.stop + done} : computed?.trouble ?? null;
     const list = {
         lang, stops: stopRows, avoided: avoidRows, onPick: onPicking,
-        onSwapStops: (i: number) => setPlaces(p => swapStops(p, i)), onRemoveStop: (i: number) => setPlaces(p => removeStop(p, i)),
+        onSwapStops: (i: number) => setPlaces(p => swapStops(p, i)), onPause: (i: number, m: number) => setPlaces(p => setPause(p, i, m)), onRemoveStop: (i: number) => setPlaces(p => removeStop(p, i)),
         onRemoveAvoided: (i: number) => setPlaces(p => ({...p, avoided: p.avoided.filter((_, k) => k !== i)})),
     };
 
@@ -953,7 +970,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                     <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox} folds bar={bar}
                                  small={goable && computed?.result.ok ? {
                                      above: infos.length > 0 && <div data-shared className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
-                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({departs: computed.why, depart: computed.depart, closed, shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
+                                     text: routeSummary(computed.result, computed.depart, t), note: smallNote({pause: computed.result.pause, departs: computed.why, depart: computed.depart, closed, shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
                                      action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
                                  } : undefined} shrink={plan}>
                         {/* the answer first: under the switches it would be below the edge of the sheet */}

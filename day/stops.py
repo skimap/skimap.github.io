@@ -12,6 +12,8 @@ times). What it was is told from the place, the length and what follows:
 - wait (for others): up to WAIT_S, on a slope or at a lift;
 - other: the rest.
 
+The person can say what a stop was (`corrected`): that is kept beside the estimate, which stays known.
+
 The numbers come from 52 stops one person judged (experiments/stays/README.md); the short hut visit from one of them.
 """
 import bisect
@@ -25,7 +27,8 @@ from .clean import _dist, _remove_jumps
 from .gpx import parse_gpx
 from .slopes import M_PER_DEG, SLOPES_FILE, UNIT, _numbers, cell_of, in_cell
 
-VERSION = 2  # raise it when a rule changes: a stored answer of another version is worked out again
+VERSION = 3  # raise it when a rule changes: a stored answer of another version is worked out again
+KINDS = ("lift", "hut", "toilet", "wait", "other")
 STAY_M, STAY_S = 35, 60
 JOIN_S, JOIN_M = 60, 80  # a queue moves on: two stays this near are one
 SAME_HUT_S = 300  # from the terrace to the skis and back: one visit
@@ -130,22 +133,23 @@ def _at(a, times, t):
 
 
 def _kind(here, seconds, rises, asleep, places):
-    """(kind, name of the hut)"""
+    """(kind, name of the hut near it, whatever the kind)"""
     hut, h = places.nearest(here, places.huts)
+    name = h[2] if hut <= FAR_HUT_M else ""
     station = places.nearest(here, places.stations(here))[0]
     queue = rises and not asleep and station <= AT_STATION_M and station < hut
     if hut <= AT_HUT_M and seconds >= HUT_S or hut <= FAR_HUT_M and seconds >= LONG_S and not queue:
-        return "hut", h[2]
+        return "hut", name
     toilet = places.nearest(here, places.toilets)[0]
     if SHORT_S <= seconds < LONG_S and min(hut, toilet) <= AT_HUT_M and min(hut, toilet) < station:
-        return ("hut", h[2]) if hut <= AT_HUT_M else ("toilet", "")
+        return "hut" if hut <= AT_HUT_M else "toilet", name
     if rises and station <= AT_STATION_M:
-        return "lift", ""
-    return "wait" if seconds <= WAIT_S and places.on_slope(here) else "other", ""
+        return "lift", name
+    return "wait" if seconds <= WAIT_S and places.on_slope(here) else "other", name
 
 
 def timed_stops(segments):
-    """[[kind, name, start, end]] in order; segments as parse_gpx gives them."""
+    """[[kind, name, start, end, (lat, lon)]] in order; segments as parse_gpx gives them."""
     pieces = _pieces(segments)
     if not pieces:
         return []
@@ -167,22 +171,43 @@ def timed_stops(segments):
             later = min(bisect.bisect_left(times, end + RISE_S), len(a) - 1)
             asleep = max(times[k + 1] - times[k] for k in range(i, j)) >= ASLEEP * (end - start)
             kind, name = _kind(here, end - start, a[later][2] - a[j][2] >= RISE_M, asleep, places)
-            found.append([kind, name, start, end])
+            found.append([kind, name, start, end, here])
     if not passed:
         return []
     out = []
-    for kind, name, start, end in found:
+    for kind, name, start, end, here in found:
         if end < passed[0] - END_S or start > passed[-1] + END_S:
             continue  # the way there or home
         if out and kind == "hut" and out[-1][:2] == [kind, name] and start - out[-1][3] <= SAME_HUT_S:
+            if end - start > longest:
+                out[-1][4], longest = here, end - start
             out[-1][3] = end
         else:
-            out.append([kind, name, start, end])
+            out.append([kind, name, start, end, here])
+            longest = end - start
     return out
 
 
 def stops_of(gpx):
-    """[{"kind": "lift" | "hut" | "toilet" | "wait" | "other", "s": seconds, "name": the hut's, when known}] in order: no
-    place and no time of day."""
-    return [{"kind": kind, "s": round(end - start), **({"name": name} if name else {})}
-            for kind, name, start, end in timed_stops(parse_gpx(gpx))]
+    """[{"kind": one of KINDS, "s": seconds, "at": its start in seconds since 1970, "p": [lat, lon], "name": of the hut near
+    it, when known}] in order."""
+    return [{"kind": kind, "s": round(end - start), "at": round(start), "p": [round(here[0], 5), round(here[1], 5)],
+             **({"name": name} if name else {})}
+            for kind, name, start, end, here in timed_stops(parse_gpx(gpx))]
+
+
+def overlap(stop, fix):
+    """How many seconds of the stop the correction [start, end, kind] was made for."""
+    return max(0, min(fix[1], stop["at"] + stop["s"]) - max(fix[0], stop["at"]))
+
+
+def corrected(stops, fixes):
+    """The stops as the person corrected them, `was` the estimate's kind. Newer rules may see a stop begin or end elsewhere,
+    or as two: a correction holds for what it covers at least half of."""
+    out = []
+    for stop in stops:
+        fix = max(fixes, key=lambda f: overlap(stop, f), default=None)
+        if fix and 2 * overlap(stop, fix) >= stop["s"] and fix[2] != stop["kind"]:
+            stop = {**stop, "kind": fix[2], "was": stop["kind"]}
+        out.append(stop)
+    return out

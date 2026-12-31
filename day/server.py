@@ -34,6 +34,7 @@ from .passkey import PasskeyError
 from .removed import compare
 from .resorts import guess_resort, load_resorts
 from .slopes import load_slopes
+from .stops import KINDS
 from .shortcut import language, said_added, said_not
 from .version import version
 from .store import FRESH_SIGN_IN_S, DayStore, StoreError
@@ -328,18 +329,26 @@ class Handler(BaseHTTPRequestHandler):
             if not ID_RE.fullmatch(parts[1]):
                 raise ApiError(404, "not_found")
             return self._json(200, store.upload_track(parts[1], account))
-        if n == 3 and parts[0] == "uploads" and parts[2] == "stops" and method == "GET":
+        if n == 3 and parts[0] == "uploads" and parts[2] == "stops" and method in ("GET", "POST"):
             account = self._account()
             if not ID_RE.fullmatch(parts[1]):
                 raise ApiError(404, "not_found")
+            if method == "POST":
+                body = self._read_json()
+                at, kind = body.get("at"), body.get("kind", "")  # null: back to the estimate
+                if type(at) is not int or not (kind is None or isinstance(kind, str) and kind in KINDS):
+                    raise ApiError(400, "bad_request")
             stops = store.kept_stops(parts[1], account)
             if stops is None:  # the first time: the whole recording is read, like an upload
                 if not server.parse_slots.acquire(timeout=10):
                     raise ApiError(503, "busy", 5)
                 try:
-                    stops = store.find_stops(parts[1])
+                    store.find_stops(parts[1])
                 finally:
                     server.parse_slots.release()
+                stops = store.kept_stops(parts[1], account)
+            if method == "POST":
+                stops = store.correct_stop(parts[1], account, at, kind)
             return self._json(200, {"stops": stops})
         if n == 3 and parts[0] == "uploads" and parts[2] == "hide" and method == "POST":
             account = self._account()

@@ -14,8 +14,9 @@ on:
 permissions:
   contents: read
 
+# A run that skips itself after a cancelled map build must not push a waiting one out (see deploy.yml).
 concurrency:
-  group: pictures
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && format('skipped-{0}', github.run_id) || 'pictures' }}
   cancel-in-progress: false
 
 env:

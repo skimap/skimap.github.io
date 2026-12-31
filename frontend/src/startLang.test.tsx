@@ -11,14 +11,14 @@ const opensIn = (phone: string | undefined, picked: string | null = null) => {
 }
 afterEach(() => { vi.unstubAllGlobals() })
 
-it.each(['en', 'en-US', 'en-GB', 'EN-us'])('opens in English on a phone set to %s', phone => {
-  expect(opensIn(phone)).toBe('en')
-})
-it.each(['hu', 'hu-HU', 'de-AT', 'sk', 'it-IT', '', undefined])('opens in Hungarian on a phone set to %s', phone => {
+it.each(['hu', 'hu-HU', 'HU-hu'])('opens in Hungarian on a phone set to %s', phone => {
   expect(opensIn(phone)).toBe('hu')
+})
+it.each(['en', 'en-US', 'de-AT', 'sk', 'it-IT', 'hup', '', undefined])('opens in English on a phone set to %s', phone => {
+  expect(opensIn(phone)).toBe('en')
 })
 it('keeps the language the person picked, whatever the phone is set to', () => {
   expect(opensIn('en-US', 'hu')).toBe('hu')
   expect(opensIn('hu-HU', 'en')).toBe('en')
-  expect(opensIn('de-AT', 'en')).toBe('en')
+  expect(opensIn('de-AT', 'hu')).toBe('hu')
 })

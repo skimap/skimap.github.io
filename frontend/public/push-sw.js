@@ -73,7 +73,7 @@ async function pushedKinds() {
 }
 
 async function showPushed() {
-  const lang = /^en\b/i.test(self.navigator.language || '') ? 'en' : 'hu' // the default of src/i18n.tsx
+  const lang = /^hu\b/i.test(self.navigator.language || '') ? 'hu' : 'en' // the default of src/i18n.tsx
   const asked = await pushedKinds()
   // One notification per kind, in the order of each kind's newest note: map notices replace each other.
   // With no answer it cannot know whose device this is, so it says only that there is news.

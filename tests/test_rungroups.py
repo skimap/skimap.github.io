@@ -149,3 +149,33 @@ def test_label_of_a_long_circuit_name():
 
 def test_label_without_comma_is_unchanged():
     assert _label([feat('p', 100, ref='18', name='Märchenwald')]) == ['18 · Märchenwald']
+
+
+def test_a_stretch_shared_by_runs_does_not_give_one_the_name_of_the_other():
+    # Piancavallo: 6 is the Busa Grande and has more pieces than 11, whose name was therefore the rarer one
+    pieces = [feat('a', 900, ref='6', name='Busa Grande'), feat('b', 100, ref='6', name='Busa Grande'),
+              feat('c', 900, ref='11', name='Nazionale Bassa'), feat('d', 200, ref='4b', name='Sauc Basso'),
+              feat('e', 100, ref='4b', name='Sauc Basso'),
+              feat('s', 50, ref='11, 6, 4b', name='Nazionale Bassa, Busa Grande, Sauc Basso')]
+    for order in (pieces, pieces[::-1]):
+        assert _label(order) == ['11 · Nazionale Bassa', '4b · Sauc Basso', '6 · Busa Grande']
+
+
+def test_numbers_and_names_of_a_shared_stretch_go_in_pairs():
+    assert _label([feat('s', 50, ref='8, 7', name='Sole, Tublat')]) == ['7 · Tublat', '8 · Sole']
+    # 'a' is no piste number here, but it has its name in the list like the others
+    assert _label([feat('s', 50, ref='4b, a', name='Sauc Basso, Skiweg Sauc'),
+                   feat('t', 50, name='Sauc Basso'), feat('u', 50, name='Sauc Basso')])[0] == '4b · Sauc Basso'
+
+
+def test_names_that_do_not_pair_up_count_only_for_a_run_without_its_own():
+    pieces = [feat('a', 100, ref='5', name='Safari'), feat('b', 100, ref='5', name='Safari'),
+              feat('s', 50, ref='5, 6', name='Rosa')]
+    assert _label(pieces) == ['5 · Safari', '6 · Rosa']
+
+
+def test_a_circuit_piece_that_joins_a_numbered_run_by_name():
+    pieces = [feat('a', 100, ref='4', name='The Challenge, Safari'),
+              feat('b', 100, ref='The Challenge, Leogang-Runde', name='The Challenge, Safari')]
+    groups, _ = group_runs(pieces)
+    assert len(groups) == 1 and groups[0].ref == '4' and len(groups[0].pieces) == 2

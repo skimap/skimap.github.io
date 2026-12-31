@@ -103,12 +103,19 @@ export const myUploads = (token: string) => dayRequest<{uploads: MyUpload[]}>('/
 export interface UploadTrack { id: string; added: string; season: string; parts: {points: number[][]}[] }
 export const uploadTrack = (id: string, token: string) => dayRequest<UploadTrack>(`/day/uploads/${encodeURIComponent(id)}`, {}, token)
 
-/** One stop of a day, without its place and time of day. `s`: seconds; `name`: of the hut, where it is known. */
-export interface DayStop { kind: 'lift' | 'hut' | 'toilet' | 'wait' | 'other'; s: number; name?: string }
+export const STOP_KINDS = ['lift', 'hut', 'toilet', 'wait', 'other'] as const
+export type StopKind = typeof STOP_KINDS[number]
+/** One stop of a day. `s`: seconds; `name`: of the hut near it, whatever the kind; `at`: its start in seconds since 1970 and
+ *  `p`: [lat, lon], both missing from an older day server; `was`: the estimate's kind, where the person corrected it. */
+export interface DayStop { kind: StopKind; s: number; name?: string; at?: number; p?: [number, number]; was?: StopKind }
+const stopsPath = (id: string) => `/day/uploads/${encodeURIComponent(id)}/stops`
 /** The stops of an own day, null when its recording is gone. An older day server answers 404. The first time the server
  *  reads the whole recording, so it may take a few seconds. */
 export const dayStops = (id: string, token: string) =>
-  dayRequest<{stops: DayStop[] | null}>(`/day/uploads/${encodeURIComponent(id)}/stops`, {}, token, 20_000)
+  dayRequest<{stops: DayStop[] | null}>(stopsPath(id), {}, token, 20_000)
+/** What the stop that starts at `at` was; null: as estimated. */
+export const correctStop = (id: string, at: number, kind: StopKind | null, token: string) =>
+  dayRequest<{stops: DayStop[]}>(stopsPath(id), json('POST', {at, kind}), token)
 
 export const deleteUpload = (id: string, token: string) =>
   dayRequest<void>(`/day/uploads/${encodeURIComponent(id)}`, {method: 'DELETE'}, token)

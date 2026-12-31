@@ -16,7 +16,7 @@ const step = (over: Partial<Step>): Step => ({
     kind: 'ski', name: 'Hausberg', time: 300, grade: 32, coords: [[12, 47], [12, 47.01]], startOffset: 0, est: false, run: -1, runGrade: null, ...over,
 });
 const info = (over: Partial<BarInfo> = {}): BarInfo => ({
-    step: step({}), next: step({kind: 'lift', name: 'Gamsleiten', grade: null}), stop: null, distLeft: 840, timeLeft: 540, waiting: false, arrived: false, ...over,
+    step: step({}), next: step({kind: 'lift', name: 'Gamsleiten', grade: null}), stop: null, distLeft: 840, timeLeft: 540, rest: null, waiting: false, arrived: false, ...over,
 });
 const noop = () => {};
 const html = (i: BarInfo | null, over: {noWay?: boolean} = {}) => renderToStaticMarkup(
@@ -84,6 +84,18 @@ describe('FollowBar', () => {
     });
     it('says "then: arrive" on the last step', () => {
         expect(html(info({next: null}))).toContain('then: arrive');
+    });
+    it('during a break says until when, how long that is and what comes next, also without a position', () => {
+        const rest = {left: 31 * 60 + 5, until: new Date(2026, 11, 7, 12, 58).getTime()};
+        for (const waiting of [false, true]) {
+            const h = html(info({rest, waiting}));
+            expect(h).toContain('>Break<');
+            expect(h).toContain('until 12:58 · then: Hausberg');
+            expect(h).toContain('32 min');
+            expect(h).not.toContain('840 m');
+        }
+        expect(html(info({rest, step: step({kind: 'walk', name: null})}))).toContain('then: Walk to Gamsleiten');
+        expect(html(info({rest}), {noWay: true})).toContain(en['follow.noWay']);
     });
     it('shows waiting for position, no way, and arrived', () => {
         expect(html(info({waiting: true}))).toContain(en['follow.waiting']);

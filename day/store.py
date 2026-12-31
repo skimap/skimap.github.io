@@ -41,7 +41,7 @@ from .pacestore import PaceMixin
 from .people import PeopleMixin
 from .removed import RemovedMixin
 from .snow import SNOW_SCHEMA, SnowMixin
-from .stops import VERSION as STOPS_VERSION, stops_of
+from .stops import VERSION as STOPS_VERSION, corrected, overlap, stops_of
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
 
@@ -247,6 +247,9 @@ class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixi
         if not any(r[1] == "stops" for r in self._db.execute("pragma table_info(uploads)")):
             with self._db:  # a database made before the stops of a day were told
                 self._db.execute("alter table uploads add column stops text")
+        if not any(r[1] == "stop_fixes" for r in self._db.execute("pragma table_info(uploads)")):
+            with self._db:  # [[start, end, kind]]: what the person said a stop was
+                self._db.execute("alter table uploads add column stop_fixes text")
         self._db.executescript(SUMMARY_TRIGGERS + PACE_TRIGGERS)
         # a database made by the first version has push_subs.added (not null): fill it, never read it
         self._push_added = any(r[1] == "added" for r in self._db.execute("pragma table_info(push_subs)"))
@@ -978,30 +981,51 @@ class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixi
         return {"id": row[0], "added": row[2], "season": row[3],
                 "parts": [{"points": json.loads(p[0])} for p in parts]}
 
-    @locked
-    def kept_stops(self, upload_id, account):
-        """The stops of the person's own day as find_stops kept them; None when they are not worked out yet. Nobody
-        else's: a site owner does not see them either."""
-        row = self._db.execute("select account, stops from uploads where id=?", (upload_id,)).fetchone()
+    def _own_stops(self, upload_id, account):
+        """(the estimate as find_stops kept it or None, the corrections) of the person's own day. Nobody else's: a site
+        owner does not see them either."""
+        row = self._db.execute("select account, stops, stop_fixes from uploads where id=?", (upload_id,)).fetchone()
         if not row:
             raise StoreError(404, "not_found")
         if row[0] != account:
             raise StoreError(403, "forbidden")
         kept = json.loads(row[1]) if row[1] else {}
-        return kept["stops"] if kept.get("v") == STOPS_VERSION else None
+        return kept["stops"] if kept.get("v") == STOPS_VERSION else None, json.loads(row[2] or "[]")
+
+    @locked
+    def kept_stops(self, upload_id, account):
+        """The stops of the person's own day, as they corrected them; None when they are not worked out yet."""
+        stops, fixes = self._own_stops(upload_id, account)
+        return None if stops is None else corrected(stops, fixes)
 
     def find_stops(self, upload_id):
         """Work out a day's stops from its whole recording (day/stops.py) and keep them. The file is read without the
-        store lock. None when the file is gone."""
+        store lock. False when the file is gone."""
         try:
             with gzip.open(self._original_path(upload_id)) as f:
                 found = stops_of(f.read())
         except FileNotFoundError:
-            return None
+            return False
         text = json.dumps({"v": STOPS_VERSION, "stops": found}, ensure_ascii=False, separators=(",", ":"))
         with self._lock, self._db:
             self._db.execute("update uploads set stops=? where id=?", (text, upload_id))
-        return found
+        return True
+
+    @locked
+    def correct_stop(self, upload_id, account, at, kind):
+        """The person says what the stop that starts at `at` was; None, or what the estimate says: no correction. Returns
+        the day's stops."""
+        stops, fixes = self._own_stops(upload_id, account)
+        stop = next((s for s in stops or () if s["at"] == at), None)
+        if stop is None:
+            raise StoreError(404, "not_found")
+        fixes = [f for f in fixes if not overlap(stop, f)]
+        if kind not in (None, stop["kind"]):
+            fixes.append([at, at + stop["s"], kind])
+        with self._db:
+            self._db.execute("update uploads set stop_fixes=? where id=?",
+                             (json.dumps(fixes, separators=(",", ":")) if fixes else None, upload_id))
+        return corrected(stops, fixes)
 
     @locked
     def delete_upload(self, upload_id, account):

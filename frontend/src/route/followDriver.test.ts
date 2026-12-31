@@ -87,6 +87,86 @@ describe('follow driver', () => {
     });
 });
 
+describe('a break at a stop', () => {
+    const m = (n: number) => n / 111195;
+    const EAST = (n: number) => 12 + n / (111195 * Math.cos(47 * Math.PI / 180));
+    const ski = (a: number, b: number) => ({...ROUTE.steps[0], coords: [[12, a], [12, b]] as [number, number][]});
+    // the stop is half way, at 47.005
+    const HALF: RouteOk = {...ROUTE, steps: [ski(47, 47.005), ski(47.005, 47.01)], stops: [{step: 1, at: 150, pause: 2700}]};
+    const REST: RouteOk = {...ROUTE, steps: [ski(47.005, 47.01)]};
+    const MIN = 60 * S;
+    /** On the way, 100 m before the stop. */
+    const before = () => {
+        const d = createFollowDriver();
+        d.setRoute(HALF, TO, 0);
+        d.fix(ON(0), 0);
+        d.setRoute({...HALF}, TO, 0);
+        expect(d.fix(fix(47.005 - m(100), 12, 10 * S), 10 * S)).toEqual([]);
+        expect(d.until).toBeNull();
+        return d;
+    };
+    /** At the stop since 20 s, with the rest of the way planned. */
+    const resting = () => {
+        const d = before();
+        expect(d.fix(fix(47.005, 12, 20 * S), 20 * S)).toEqual([{type: 'reroute', at: [47.005, 12]}]);
+        expect(d.until).toBe(20 * S + 45 * MIN);
+        expect(d.setRoute(REST, TO, 21 * S)).toEqual([]);
+        return d;
+    };
+    /** A fix and a tick each second. */
+    const stay = (d: ReturnType<typeof before>, lon: number, from: number, to: number) => {
+        const acts = [];
+        for (let t = from; t <= to; t += S) acts.push(...d.fix(fix(47.005, lon, t), t), ...d.tick(t));
+        return acts;
+    };
+    it('begins there, once, and plans the rest of the way', () => {
+        const d = resting();
+        expect(stay(d, 12, 22 * S, 60 * S)).toEqual([]);
+        expect(d.until).toBe(20 * S + 45 * MIN);
+    });
+    it('in a hut 90 m beside the slope is no leaving of the way; once it is over, that is', () => {
+        const d = resting();
+        expect(stay(d, EAST(90), 22 * S, 5 * MIN)).toEqual([]);
+        const over = 20 * S + 45 * MIN;
+        expect(stay(d, EAST(90), over - 20 * S, over - S)).toEqual([]);
+        expect(stay(d, EAST(90), over, over)).toEqual([{type: 'reroute', at: [47.005, EAST(90)]}]);
+        expect(d.until).toBeNull();
+    });
+    it('ends when the skier goes on early, and then the way is planned to leave now', () => {
+        const d = resting();
+        expect(stay(d, EAST(400), 5 * MIN, 5 * MIN + (OFF_S - 1) * S)).toEqual([]);
+        expect(stay(d, EAST(400), 5 * MIN + OFF_S * S, 5 * MIN + OFF_S * S)).toEqual([{type: 'reroute', at: [47.005, EAST(400)]}]);
+        expect(d.until).toBeNull();
+    });
+    it('is not ended by one wild position, nor by the silence after it', () => {
+        const d = resting();
+        stay(d, EAST(400), 5 * MIN, 5 * MIN);
+        for (let t = 5 * MIN; t < 6 * MIN; t += S) expect(d.tick(t)).toEqual([]);
+        expect(stay(d, 12, 6 * MIN, 7 * MIN)).toEqual([]);
+        expect(d.until).not.toBeNull();
+    });
+    it('runs on without a position', () => {
+        const d = resting();
+        d.tick(44 * MIN);
+        expect(d.until).not.toBeNull();
+        d.tick(46 * MIN);
+        expect(d.until).toBeNull();
+    });
+    it('does not begin where a gap in the position has jumped past the stop', () => {
+        const d = before();
+        expect(d.fix(fix(47.0085, 12, 5 * MIN), 5 * MIN)).toEqual([]);
+        expect(d.until).toBeNull();
+    });
+    it('begins at once when Go is tapped at the stop', () => {
+        const d = createFollowDriver();
+        const here: RouteOk = {...REST, stops: [{step: 0, at: 0, pause: 900}]};
+        d.setRoute(here, TO, 0);
+        d.fix(fix(47.005, 12, 0), 0);
+        expect(d.setRoute({...here}, TO, S)).toEqual([{type: 'reroute', at: [47.005, 12]}]);
+        expect(d.until).toBe(S + 900 * S);
+    });
+});
+
 describe('wake lock', () => {
     const fake = () => {
         const locks: {released: boolean}[] = [];

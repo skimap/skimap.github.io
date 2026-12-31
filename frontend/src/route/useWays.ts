@@ -3,6 +3,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {sunRoute, type SunAnswer, type SunField} from '../sun/routeSun'
 import type {LatLon, Mode, RouteGraph, RouteResult} from './graph'
+import {edgeKey} from './home'
 import {departure, type Departure} from './plan'
 import {reportedIn, type Reported} from './reported'
 import type {RouteSunStatus} from './useRouteSun'
@@ -48,6 +49,8 @@ export interface Plan {
     sunStatus: RouteSunStatus
     /** The stops still ahead. */
     stops: LatLon[]
+    /** They are only points on the way (ways.ts). */
+    through?: boolean
     /** Minutes of break at each of them. */
     pauses?: number[]
     avoid: ReadonlySet<number>
@@ -62,6 +65,8 @@ export interface Plan {
     again: number
     /** What the person asked for, as a text. A chosen way counts as long as this stays the same: not when they only moved. */
     intent: string
+    /** The way to begin with and to keep to (home.ts, edgeKey), instead of the quickest one. */
+    keep?: readonly string[]
 }
 
 /** What stops the way that was not found. `free`: planned without the avoided places, there is one. */
@@ -72,6 +77,9 @@ export function troubleOf(r: RouteResult, stops: number, free: () => boolean): T
     return {kind: 'stop', stop: Math.min(r.leg, stops - 1), off: r.reason === 'end-off-network'}
 }
 
+/** So much longer than before, in seconds, and the points of an agreed way are not worth going back for. */
+const ASTRAY_S = 300
+
 let ids = 0
 const NOTHING: Reported[] = []
 const NO_BREAKS: number[] = []
@@ -81,16 +89,17 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
     const [computed, setComputed] = useState<Ways | null>(null)
     const latest = useRef(computed)
     latest.current = computed
-    const chosen = useRef<{intent: string; edges: ReadonlySet<number>} | null>(null)
+    const chosen = useRef<{intent: string; edges: ReadonlySet<number>; keep?: boolean} | null>(null)
+    const asked = useRef(p.keep)
     const wasFollowing = useRef(false)
     const intent = useRef(p.intent)
     intent.current = p.intent
-    const {graph, open, from, to, mode, noLifts, stops, pauses = NO_BREAKS, avoid, shut = NOTHING, leave, close, following, until = null, again} = p
+    const {graph, open, from, to, mode, noLifts, stops, pauses = NO_BREAKS, through, avoid, shut = NOTHING, leave, close, following, until = null, again} = p
     const field = p.sunny ? p.field : null, sunStatus = p.sunny ? p.sunStatus : 'off'
 
     useEffect(() => {
         if (!open || !graph || !from || !to) { setComputed(null); return }
-        const now = new Date(), all = {noLifts, stops, pauses, avoid}
+        const now = new Date(), all = {noLifts, stops, pauses, through, avoid}
         const without = {...all, avoid: new Set([...avoid, ...shut.flatMap(r => r.edges)])}
         let opts = all
         // Until the sun data is here, and where there is none, the plain way shows.
@@ -101,13 +110,22 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         }
         // The reports are of today, so they say nothing about a way that leaves tomorrow. Where nothing else leads there, the way
         // goes over what is reported closed: the report may be wrong.
-        const plan = (at: Date) => {
+        const planned = (at: Date) => {
             opts = shut.length && at.toDateString() === now.toDateString() ? without : all
             const r = search(at)
             if (r.result.ok || opts === all) return r
             opts = all
             const anyway = search(at)
             return anyway.result.ok ? anyway : r
+        }
+        const was = latest.current?.result
+        const plan = (at: Date) => {
+            const r = planned(at)
+            if (!through || !following || !stops.length || !was?.ok || (r.result.ok && r.result.total <= was.total + ASTRAY_S)) return r
+            // They went another way, and the points of the agreed one lie behind or above them by now: straight on to the place.
+            opts = {...opts, stops: [], pauses: []}
+            const on = search(at)
+            return on.result.ok ? on : r
         }
         let leaves = departure(now, {leave: following ? null : leave, close, lifts: false})
         if (following && until !== null && until > now.getTime()) leaves = {at: new Date(until), why: 'now'}
@@ -125,6 +143,11 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         const first = asWay(r), plain = asWay(r.plain)
         const today = shut.length > 0 && depart.toDateString() === now.toDateString(), only = today && first !== null && opts === all
         const out = today && first && !only ? reportedIn(graph, trip(graph, from, to, mode, all).used.keys(), shut) : []
+        if (asked.current) {
+            const keys = new Set(asked.current)
+            asked.current = undefined
+            chosen.current = {intent: intent.current, keep: true, edges: new Set(graph.edges.flatMap((_, i) => keys.has(edgeKey(graph, i)) ? [i] : []))}
+        }
         // Go, and its end, change where the way starts, not what was asked for.
         if (chosen.current && wasFollowing.current !== following) chosen.current.intent = intent.current
         wasFollowing.current = following
@@ -133,7 +156,7 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         const ways: Way[] = first ? [first] : []
         let at = 0
         if (first && mine) {
-            const w = backTo(graph, from, to, mode, opts, mine.edges, first)
+            const w = backTo(graph, from, to, mode, opts, mine.edges, first, mine.keep)
             if (following) ways[0] = w
             else if (wayKey(w) !== wayKey(first)) at = ways.push(w) - 1
         }
@@ -148,7 +171,7 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         if (allThere) at = Math.max(0, same.indexOf(ways[at]))
         setComputed({
             id, ways: shown, at, result: shown[at]?.result ?? r.result, shut: {out, only}, sun, depart, why: leaves.why, settled: !first || following,
-            trouble: troubleOf(r.result, stops.length, () => avoid.size > 0 && trip(graph, from, to, mode, {noLifts, stops}).result.ok),
+            trouble: troubleOf(r.result, stops.length, () => avoid.size > 0 && trip(graph, from, to, mode, {noLifts, stops, through}).result.ok),
             for: wanted,
         })
         if (!first || following) return
@@ -170,7 +193,7 @@ export function useWays(p: Plan): {computed: Ways | null; choose: (i: number) =>
         }
         timer = window.setTimeout(turn)
         return () => window.clearTimeout(timer)
-    }, [open, graph, from, to, mode, noLifts, field, sunStatus, stops, pauses, avoid, shut, leave, close, following, until, again])
+    }, [open, graph, from, to, mode, noLifts, field, sunStatus, stops, pauses, through, avoid, shut, leave, close, following, until, again])
 
     const choose = useCallback((i: number) => {
         const c = latest.current, w = c?.ways[i]

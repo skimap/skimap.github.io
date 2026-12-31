@@ -134,6 +134,17 @@ export function stateOf(lines: string[], all: Iterable<ResortStatus>, now: Date)
     return {state: rows.some(x => x.state === 'c') ? 'c' : 'p', at}
 }
 
+/** What the resorts say about a lift besides open or closed: its type, and its first and last ride today. */
+export function liftFacts(line: string, all: Iterable<ResortStatus>, now: Date): {kind: string; hours: string | null} {
+    const id = line.slice(0, ID_LENGTH), out = {kind: '', hours: null as string | null}
+    for (const {ties, report} of all) for (const x of report.l) {
+        if (!Object.prototype.hasOwnProperty.call(ties.lifts, x.name) || !ties.lifts[x.name].includes(id)) continue
+        out.kind ||= x.kind
+        if (x.state !== 'c') out.hours ??= hoursToday(ties.hours[x.name], report.at, now)
+    }
+    return out
+}
+
 export interface StatusDeps {
     fetch: typeof fetch
     storage: Storage | undefined

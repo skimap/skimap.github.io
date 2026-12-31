@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import {format, useLang} from '../i18n'
 import {hoursText} from '../map/hours'
 import {HUT_LABEL, type Hut} from '../map/huts'
@@ -10,8 +11,10 @@ import {useBackClose} from './useBackClose'
 const LINK = 'min-h-[44px] flex items-center text-body text-accent-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-text'
 
 /** A tapped hut, bar or toilet: what it is, when it opens where that is known, and the way there. */
-export default function HutSheet({hut, onClose, onRouteHere, place, onMeetHere, onBox}: {
+export default function HutSheet({home, hut, onClose, onRouteHere, place, onMeetHere, onBox}: {
     hut: Hut | null; onClose: () => void;
+    /** When to leave from there for home. */
+    home?: ReactNode;
     /** Absent on a map without routes. */
     onRouteHere?: () => void;
     /** While a route is planned. */
@@ -39,6 +42,7 @@ export default function HutSheet({hut, onClose, onRouteHere, place, onMeetHere, 
                     {hours.map(line => <p key={line} className="m-0 text-callout font-semibold text-ink tabular-nums">{line}</p>)}
                 </div>}
                 <p className="m-0 text-subhead text-ink-2">{t(hours ? 'hut.hoursNote' : 'hut.note')}</p>
+                {home}
                 {(hut.w || hut.p) && <div className="flex flex-wrap gap-x-6">
                     {hut.w && <a href={hut.w} target="_blank" rel="noopener" className={LINK}>{t('hut.site')}</a>}
                     {hut.p && <a href={`tel:${hut.p.replace(/[^+\d]/g, '')}`} className={LINK}>{format(t('hut.call'), {phone: hut.p})}</a>}

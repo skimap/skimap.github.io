@@ -107,7 +107,7 @@ export function onFix(r: RouteOk, f: Follow, fix: Fix, to: LatLon): Follow {
 /** How many of the route's stops lie behind: their place on the route is reached, to ARRIVE_M. */
 export function stopsPassed(r: RouteOk, f: Follow): number {
     const toEnd = r.steps[f.step] ? stepLength(r.steps[f.step]) - f.along : 0
-    return (r.stops ?? []).filter(s => s.step <= f.step || (f.lastFix !== null && s.step === f.step + 1 && toEnd <= ARRIVE_M)).length
+    return (r.stops ?? []).filter(s => s.along !== undefined ? s.step < f.step || (s.step === f.step && f.along >= s.along - ARRIVE_M) : s.step <= f.step || (f.lastFix !== null && s.step === f.step + 1 && toEnd <= ARRIVE_M)).length
 }
 
 /** Where a stop of the route is on it. */
@@ -167,6 +167,6 @@ export function barInfo(r: RouteOk, f: Follow, now: number, today = 1, until: nu
     const passed = stopsPassed(r, f), rest = until !== null && until > now ? {left: (until - now) / 1000, until} : null
     timeLeft += (r.stops ?? []).slice(passed).reduce((n, s) => n + (s.pause ?? 0), rest?.left ?? 0)
     if (f.arrived) distLeft = timeLeft = 0
-    const at = (r.stops ?? []).findIndex(s => s.step === i + 1), stop = at >= 0 && at >= passed ? at : null
+    const at = (r.stops ?? []).findIndex(s => s.step === i + 1 && s.along === undefined), stop = at >= 0 && at >= passed ? at : null
     return {step, next: r.steps[i + 1] ?? null, stop, distLeft, timeLeft, rest, waiting: isWaiting(f, now), arrived: f.arrived}
 }

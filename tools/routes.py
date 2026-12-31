@@ -1,7 +1,7 @@
 """routes.json, format 2: the official run and lift network for the browser's router.
 
     {"format": 2, "nodes": [[lon, lat], ...], "runs": [[label | null, grade | null], ...],
-     "edges": [[from, to, kind, time_s, typ | null, est 0 | 1, run, geom, lines, 0, steep, steep_from], ...],
+     "edges": [[from, to, kind, time_s, typ | null, est 0 | 1, run, geom, lines, ungroomed 0 | 1, steep, steep_from], ...],
      "geoms": [[[lon, lat], ...], ...],
      "z": [metres | null, ...], "lines": ["<first 10 signs of an OpenSkiMap id>", ...]}
 
@@ -11,9 +11,10 @@ run group ([label, grade]), then one per lift ([name, null], and a 1 when it als
 valley: its edge goes up, the browser adds the way down); walks use -1 and have no geometry (-1).
 z is each node's height, null where it is not known. An edge's lines are indexes into `lines`: every lift or slope of
 the map that runs along most of it, so that a report about them can be tied to it; walks have none.
+A ski edge along a route that no machine prepares has a tenth entry, 1.
 steep is the grade of a ski edge's steepest 100 m in whole %, which typ may hide, and steep_from the metres from the
-edge's start to them; a shorter edge, and one whose heights are not known, ends before these. The 0 keeps a place free:
-a 1 there is for an edge that no machine prepares.
+edge's start to them; the tenth entry is then 0 for a prepared one. A shorter edge, and one whose heights are not known,
+has neither.
 Ski times come from the speed model fitted to recorded descents; a flat ski edge takes 2 m/s. Every metre
 climbed on a ski edge adds 5 s.
 """
@@ -241,6 +242,7 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
 
     difficulty = {(f.get('properties') or {}).get('id') or f'_{n}': (f.get('properties') or {}).get('difficulty')
                   for n, f in enumerate(features)}
+    wild = {(f.get('properties') or {}).get('id') or f'_{n}' for n, f in enumerate(features) if (f.get('properties') or {}).get('wild')}
     named = {i for f in features if (i := (f.get('properties') or {}).get('id'))} | {i for lf in lifts if (i := lf.get('id'))}
     safe = _SafeHeights(heights) if heights is not None else None
 
@@ -271,8 +273,10 @@ def routes_doc(features: list[dict], lifts: list[dict], descents: list[dict],
             node_runs.setdefault(e.b, set()).add(e.run)
         ids = [lf.get('id')] if e.kind == 0 else [s.piece for s in e.spans]
         its = list(dict.fromkeys(lines.setdefault(str(i)[:LINE_ID], len(lines)) for i in ids if i in named))
+        unprepared = int(e.kind == 1 and any(s.piece in wild for s in e.spans))
         steep = steepest_part(e, profiles, safe) if e.kind == 1 else None
-        edges.append([e.a, e.b, e.kind, round(t), typ, est, run, len(geoms), its, *((0, *steep) if steep else ())])
+        edges.append([e.a, e.b, e.kind, round(t), typ, est, run, len(geoms), its,
+                      *((unprepared, *steep) if steep else (1,) if unprepared else ())])
         geoms.append(_simplify(e.coords))
     edges += _walk_edges(network.nodes, ski_pairs, node_runs)
 

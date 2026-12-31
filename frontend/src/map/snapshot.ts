@@ -2,7 +2,7 @@
 import type maplibregl from 'maplibre-gl'
 
 /** Friends, meeting points, pins, routes and ski days. */
-export const PERSONAL_SOURCES = ['live', 'meet', 'marker', 'pins', 'route', 'route-other', 'route-avoid', 'day-preview']
+export const PERSONAL_SOURCES = ['live', 'meet', 'marker', 'pins', 'route', 'route-other', 'route-avoid', 'split', 'day-preview']
 
 /** The map's own marks for ski areas, and their names. */
 export const AREA_BUBBLES = ['ski-areas-clusters', 'ski-areas-count', 'ski-areas-points', 'ski-areas-names', 'resort-names']

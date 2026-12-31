@@ -26,6 +26,12 @@ describe('MeetBanner', () => {
     it('falls back to a generic label', () => {
         expect(html({kind: 'set', name: 'Anna', label: ''})).toContain('Anna set a meeting point: Meeting point');
     });
+    it('asks for a way where somebody wants to split up, and does not offer the plain route then', () => {
+        const h = renderToStaticMarkup(<MeetBanner banner={{kind: 'split', name: 'Anna', label: 'Seilbahn bottom'}} onRoute={noop} onChoose={noop} onDismiss={noop}/>);
+        expect(h).toContain('Anna: split up, meet at Seilbahn bottom');
+        expect(h).toContain('Choose a way');
+        expect(h).not.toContain('Route me there');
+    });
     it('offers routing only when it can, and always a close button', () => {
         const b = {kind: 'set' as const, name: 'Anna', label: 'x'};
         expect(html(b)).not.toContain('Route me there');

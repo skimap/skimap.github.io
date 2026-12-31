@@ -8,7 +8,7 @@
 
 ## Map build (tools/edge_grades.py, tools/routes.py)
 
-- Every slope edge of 100 m or more gets two more numbers at its end, after a 0 that keeps the place of the mark for ungroomed routes (split up and meet again): the steepest 100 m of it in whole %, and the metres from its start to where that begins. Apps from before ignore them; files from before lack them, and the planner then works as it did.
+- Every slope edge of 100 m or more gets two more numbers at its end, after the mark for ungroomed routes (0 or 1, from "split up and meet again"): the steepest 100 m of it in whole %, and the metres from its start to where that begins. Apps from before ignore them; files from before lack them, and the planner then works as it did.
 - It is height lost along the slope: measured by phones where they were, else from the terrain model along the line (not its fall line: a traverse is not steep), and unknown where neither says anything. The sign's colour plays no part.
 - The typical grade stays what decides whether a slope is allowed at all.
 

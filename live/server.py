@@ -40,6 +40,8 @@ MEET_TTL = 10800
 LABEL_MAX = 40
 ETA_MAX = 86400
 MODES = ("fastest", "blue", "red")
+WAYS = ("easy", "hard")
+VIA_MAX = 5
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{22}")
 DEFAULT_ORIGINS = "https://siterkep.hu,https://www.siterkep.hu"
@@ -82,6 +84,34 @@ def _eta(value: object) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= ETA_MAX:
         raise LiveError(400, "bad_request")
     return value
+
+
+def _place(lat: object, lon: object) -> tuple[float, float]:
+    lat, lon = _number(lat), _number(lon)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise LiveError(400, "bad_request")
+    return lat, lon
+
+
+def _split(value: object, mode: str) -> dict | None:
+    """The group splits up: `mode` is the easier way, the harder one leads through these points."""
+    if value is None:
+        return None
+    via = value.get("via") if isinstance(value, dict) else None
+    if mode == "fastest" or not isinstance(via, list) or not 1 <= len(via) <= VIA_MAX:
+        raise LiveError(400, "bad_request")
+    if any(not isinstance(p, list) or len(p) != 2 for p in via):
+        raise LiveError(400, "bad_request")
+    return {"id": secrets.token_urlsafe(6), "via": [list(_place(*p)) for p in via]}
+
+
+def _pick(value: object) -> tuple[str, str] | None:
+    """Which way this person takes, and of which split."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("split"), str) or value.get("way") not in WAYS:
+        raise LiveError(400, "bad_request")
+    return value["split"], value["way"]
 
 
 def _label(value: object) -> str:
@@ -140,14 +170,13 @@ class Store:
         if (lat is None) != (lon is None):
             raise LiveError(400, "bad_request")
         if lat is not None:
-            lat, lon = _number(lat), _number(lon)
-            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-                raise LiveError(400, "bad_request")
+            lat, lon = _place(lat, lon)
         if acc is not None:
             acc = _number(acc)
             if acc < 0:
                 raise LiveError(400, "bad_request")
         eta = _eta(body.get("eta"))
+        pick = _pick(body.get("pick"))
         with self.lock:
             now = self.clock()
             group = self.groups.get(gid)
@@ -162,7 +191,7 @@ class Store:
                 self._new_group(ip, now, gid)
                 group = self.groups[gid]
             members = group["members"]
-            self._drop_stale(members, now)
+            self._drop_stale(group, now)
             known = members.get(member)
             if known is not None:
                 wait = POST_INTERVAL - (now - known["req"])
@@ -172,10 +201,23 @@ class Store:
                     raise LiveError(429, "too_fast", retry_after=math.ceil(wait))
             elif len(members) >= MAX_MEMBERS:
                 raise LiveError(409, "group_full")
-            members[member] = {"name": name, "lat": lat, "lon": lon, "acc": acc, "eta": eta,
-                               "t": now, "req": now}
+            split = group["meet"] and group["meet"]["split"]
+            # a choice for a split that was replaced or ended meanwhile is none
+            way = pick[1] if pick and split and pick[0] == split["id"] else None
+            members[member] = {"name": name, "lat": lat, "lon": lon, "acc": acc, "eta": eta, "way": way,
+                               "due": self._due(known, way, eta, now), "t": now, "req": now}
             group["touched"] = now
             return self._view(gid, group, member, now)
+
+    @staticmethod
+    def _due(known: dict | None, way: str | None, eta: int | None, now: float) -> tuple[float, bool] | None:
+        """(when this person is expected, whether they are there). A phone that was just taken out of a pocket does not
+        know yet: what it said before stays, as long as the way is the same."""
+        if way is None:
+            return None
+        if eta is not None:
+            return now + eta, eta == 0
+        return known["due"] if known and known["way"] == way else None
 
     def _view(self, gid: str, group: dict, asker: str, now: float) -> dict:
         """The response body every post and meet change returns: the asker under its own id, the others under
@@ -186,13 +228,17 @@ class Store:
         return {
             "members": [
                 {"id": shown(mid), "name": m["name"], "lat": m["lat"], "lon": m["lon"],
-                 "acc": m["acc"], "age": int(now - m["t"]), "eta": m["eta"]}
+                 "acc": m["acc"], "age": int(now - m["t"]), "eta": m["eta"],
+                 **({} if m["way"] is None else {"way": m["way"], "due": m["due"] and round(m["due"][0] - now),
+                                                 "there": bool(m["due"] and m["due"][1])})}
                 for mid, m in group["members"].items()
             ],
             "meet": None if meet is None else {
                 "lat": meet["lat"], "lon": meet["lon"], "label": meet["label"], "mode": meet["mode"],
                 "noLifts": meet["noLifts"], "by": shown(meet["by"]), "age": int(now - meet["set"]),
+                **({"split": meet["split"]} if meet["split"] else {}),
             },
+            "split": True,  # this server knows splits: an app shows them only then
             "now": int(time.time()),
         }
 
@@ -202,13 +248,12 @@ class Store:
         member = body.get("member")
         if not _is_id(member):
             raise LiveError(400, "bad_request")
-        lat, lon = _number(body.get("lat")), _number(body.get("lon"))
-        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            raise LiveError(400, "bad_request")
+        lat, lon = _place(body.get("lat"), body.get("lon"))
         label = _label(body.get("label"))
         mode = body.get("mode", "fastest")
         if mode not in MODES:
             raise LiveError(400, "bad_request")
+        split = _split(body.get("split"), mode)
         no_lifts = body.get("noLifts", False)
         if not isinstance(no_lifts, bool):
             raise LiveError(400, "bad_request")
@@ -220,9 +265,8 @@ class Store:
             if wait > 0:
                 raise LiveError(429, "too_fast", retry_after=math.ceil(wait))
             group["meet"] = {"lat": lat, "lon": lon, "label": label, "mode": mode,
-                             "noLifts": no_lifts, "by": member, "set": now}
-            for m in group["members"].values():
-                m["eta"] = None
+                             "noLifts": no_lifts, "by": member, "set": now, "split": split}
+            self._forget_ways(group)
             known["req"] = now
             group["touched"] = now
             return self._view(gid, group, member, now)
@@ -233,15 +277,14 @@ class Store:
         with self.lock:
             group = self._member_group(gid, member, self.clock())
             group["meet"] = None
-            for m in group["members"].values():
-                m["eta"] = None
+            self._forget_ways(group)
 
     def _member_group(self, gid: str, member: str, now: float) -> dict:
         """The live group `member` belongs to, else 403. Caller holds the lock."""
         group = self.groups.get(gid)
         if group is None or now - group["touched"] > GROUP_TTL:
             raise LiveError(403, "not_member")
-        self._drop_stale(group["members"], now)
+        self._drop_stale(group, now)
         if member not in group["members"]:
             raise LiveError(403, "not_member")
         return group
@@ -260,8 +303,7 @@ class Store:
             for gid in [g for g, v in self.groups.items() if now - v["touched"] > GROUP_TTL]:
                 del self.groups[gid]
             for group in self.groups.values():
-                self._drop_stale(group["members"], now)
-                self._drop_stale_meet(group, now)
+                self._drop_stale(group, now)
             for ip in list(self.creates):
                 self.creates[ip] = [t for t in self.creates[ip] if now - t < 3600]
                 if not self.creates[ip]:
@@ -271,11 +313,25 @@ class Store:
     def _drop_stale_meet(group: dict, now: float) -> None:
         if group["meet"] is not None and now - group["meet"]["set"] > MEET_TTL:
             group["meet"] = None
+            Store._forget_ways(group)
 
     @staticmethod
-    def _drop_stale(members: dict, now: float) -> None:
-        for mid in [m for m, v in members.items() if now - v["t"] > MEMBER_TTL]:
-            del members[mid]
+    def _forget_ways(group: dict) -> None:
+        for m in group["members"].values():
+            m["eta"] = m["way"] = m["due"] = None
+
+    @staticmethod
+    def _drop_stale(group: dict, now: float) -> None:
+        """Who was not heard from for ten minutes goes. Somebody on the way to the place where a split group meets again
+        has the phone in a pocket: the others keep seeing the way and the expected time, but the position goes all the same."""
+        Store._drop_stale_meet(group, now)
+        for mid, m in list(group["members"].items()):
+            if now - m["t"] <= MEMBER_TTL:
+                continue
+            if m["way"] is None:
+                del group["members"][mid]
+            else:
+                m["lat"] = m["lon"] = m["acc"] = m["eta"] = None
 
 
 def _report(e: Exception, *where: str) -> None:

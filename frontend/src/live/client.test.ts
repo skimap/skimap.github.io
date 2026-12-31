@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
-import {LIVE_URL, clearMeet, createGroup, leaveGroup, newId, parseMeet, postPosition, setMeet} from './client'
+import {LIVE_URL, clearMeet, createGroup, leaveGroup, newId, parseMeet, postPosition, setMeet, type PostOk} from './client'
 
 const me = {member: 'm'.repeat(22), name: 'Ági', lat: 47.1, lon: 19.2, acc: 8, eta: null as number | null}
 const reply = (status: number, body: unknown = {}) =>
@@ -29,6 +29,16 @@ describe('postPosition', () => {
     expect(parseMeet(undefined)).toBeUndefined()
     expect(parseMeet('x')).toBeNull()
   })
+  it('reads who takes which way, and leaves a malformed split out', async () => {
+    const meet = {lat: 1, lon: 2, label: '', mode: 'red', noLifts: false, by: 'a', age: 0}
+    const m = {id: 'a', name: 'A', lat: null, lon: null, acc: null, age: 1, eta: null}
+    const read = async (body: object) => { vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body)))); return await postPosition('g', me) as PostOk }
+    const r = await read({members: [{...m, way: 'hard', due: -3, there: false}, {...m, way: 'x', due: 1}], meet: {...meet, split: {id: 's', via: [[1, 2]]}}, split: true})
+    expect(r.members).toEqual([{...m, way: 'hard', due: -3, there: false}, m])
+    expect([r.split, r.meet?.split]).toEqual([true, {id: 's', via: [[1, 2]]}])
+    for (const split of [{id: 1, via: [[1, 2]]}, {id: 's', via: []}, {id: 's', via: [[1]]}, 'x', null]) expect((await read({members: [], meet: {...meet, split}})).meet).toEqual(meet)
+  })
+
   it('sends eta in the post body', async () => {
     const f = vi.fn((_u: string, _i: RequestInit) => reply(200, {members: []}))
     vi.stubGlobal('fetch', f)

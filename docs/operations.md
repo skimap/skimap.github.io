@@ -48,6 +48,19 @@ sudo systemctl restart skimap-day
 
 The second command must print `DAY_MAX_UPLOADS=40000`. If it prints nothing, add that line with `sudo nano /etc/skimap-day.env`. Look at the free space too (`df -h /var/lib`): below 500 MB uploads stop whatever the limit is.
 
+## The snow model
+
+It predicts the snow on the slopes' cards and learns by itself every night after 01:00 UTC, from what skiers answered. **Snow model** in the owner's Account shows how it does. What it did last night, on the VM: `journalctl -u skimap-day --since today | grep "snow model"`.
+
+If it learned nonsense (somebody sent false answers, say), look at the answers, delete the bad ones and let it begin again from the first version. The good answers stay, and it learns from them the next night:
+
+```bash
+sudo python3 -c "import sqlite3; d=sqlite3.connect('/var/lib/skimap-day/day.db'); print(*d.execute('select day, resort, count(*), avg(point) from snow_answers group by 1, 2 order by 1 desc limit 40'), sep='\n')"
+sudo systemctl stop skimap-day
+sudo -u skimap python3 -c "import sqlite3; d=sqlite3.connect('/var/lib/skimap-day/day.db'); d.execute('delete from snow_answers where day=? and resort=?', ('2027-01-12', 'Name of the resort')); d.execute('delete from snow_models'); d.commit()"
+sudo systemctl start skimap-day
+```
+
 ## The lists made by hand, about once a season
 
 A build only reads these files in `tools/`; each program says at its top what it needs and how long it takes. Run them on a computer with the repository, then open a pull request with the changed file.

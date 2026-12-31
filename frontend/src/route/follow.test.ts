@@ -73,6 +73,14 @@ describe('follow', () => {
         expect(stopsPassed(straight, go(1500))).toBe(0)
     })
 
+    it('leaves a point in the middle of a step behind there, and never names it', () => {
+        const r = {...straight, stops: [{step: 1, at: 200, along: 500}]}
+        const go = (x: number) => onFix(r, {...startFollow(), step: 1}, fix(at(x, 0), 1000), END)
+        expect([go(1400), go(1490), go(1900)].map(f => stopsPassed(r, f))).toEqual([0, 1, 1])
+        expect(stopsPassed(r, {...startFollow(), step: 2})).toBe(1)
+        expect(barInfo(r, onFix(r, startFollow(), fix(at(500, 0), 1000), END), 1000).stop).toBeNull()
+    })
+
     it('ignores a fix with bad accuracy', () => {
         const f0 = onFix(straight, startFollow(), fix(at(100, 0), 0), END)
         const f1 = onFix(straight, f0, fix(at(1500, 200), 1000, MAX_ACC_M + 30), END)

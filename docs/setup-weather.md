@@ -4,6 +4,7 @@ The forecast of the sun view, of the sunny routes and on the ski areas' cards co
 
 - **What it needs:** Docker, 8 GB of free disk (a 5 GB store that never grows, and the program), at most 1 GB of memory and one core. It loads only the pieces of the weather files that somebody asks for, from the public files Open-Meteo keeps at Amazon.
 - **Who reaches it:** only the VM itself, on port 8789. The live server (`live/forecast.py`) asks it and hands the answer to the phones, as before.
+- **The snow on a slope's card** needs it too: the day server (`day/snowweather.py`) asks the same address by itself, and never the free service. Without our own copy there is no snow prediction. `DAY_WEATHER` in `/etc/skimap-day.env` can name another address, or `off`.
 - **Licence:** the data is CC BY 4.0, so the Open-Meteo credit in the app stays. The program is AGPL-3.0; we run it unchanged, so there is nothing to publish.
 
 ## Install it and switch over (on the VM)

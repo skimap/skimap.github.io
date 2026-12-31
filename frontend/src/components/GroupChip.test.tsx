@@ -26,6 +26,9 @@ describe('GroupChip', () => {
         expect(u).not.toContain('Találkozó ·');
         expect(u).not.toContain('Megosztva');
     });
+    it('shows a time of day where the group splits up', () => {
+        expect(html({meet: {min: null, time: '14:22'}})).toContain('Találkozó · ≈14:22');
+    });
     it('keeps the no-position and offline texts above a meeting point', () => {
         const h = html({meet: {min: 9}, noPosition: true});
         expect(h).toContain('A helyzeted nem kerül megosztásra');

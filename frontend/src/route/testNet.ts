@@ -20,4 +20,9 @@ const EDGES: [number, number, number, number, number | null, number, number, num
 ]
 const GEOMS: [number, number][][] = [[[0, 3000], [0, 1500]], [[0, 1500], [0, 0]], [[0, 3000], [-1500, 1500]], [[-1500, 1500], [0, 0]],
     [[0, 3000], [1500, 1500]], [[1500, 1500], [0, 0]], [[0, 3000], [3000, 1500], [0, 0]], [[0, 0], [20, 1500], [0, 3000]], [[0, 3000], [300, 4000]]]
-export const g = parseRoutes({format: 2, nodes: NODES.map(([x, y]) => pt(x, y)), ids: [], runs: RUNS, edges: EDGES, geoms: GEOMS.map(l => l.map(([x, y]) => pt(x, y)))})
+type Edge = [number, number, number, number, number | null, number, number, number, number[]?, number?]
+/** The network with more on it: nodes from 6 on, runs from 6 on, lines from 9 on. */
+export const net = (more: {nodes?: [number, number][]; runs?: [string | null, number][]; edges?: Edge[]; geoms?: [number, number][][]} = {}) => parseRoutes({format: 2, ids: [],
+    nodes: [...NODES, ...more.nodes ?? []].map(([x, y]) => pt(x, y)), runs: [...RUNS, ...more.runs ?? []], edges: [...EDGES, ...more.edges ?? []],
+    geoms: [...GEOMS, ...more.geoms ?? []].map(l => l.map(([x, y]) => pt(x, y)))})
+export const g = net()

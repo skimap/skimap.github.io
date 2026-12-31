@@ -2,10 +2,11 @@ import type {ReactNode} from 'react'
 import {format, type StringKey} from '../i18n'
 import {showsShortcut} from '../day/shortcut'
 import {CalendarIcon, FlagIcon, LimitsIcon, MapIcon, OpenOutIcon, PasskeyIcon, ShareIcon, SpeedIcon} from '../ui/icons'
+import {Flake} from '../ui/snowIcons'
 import type {RowTone} from '../ui/List'
 import {limitState, siteState, type AccountStatus} from './accountStatus'
 
-export type SectionId = 'days' | 'speed' | 'shortcut' | 'limits' | 'signIn' | 'reports' | 'site' | 'studio'
+export type SectionId = 'days' | 'speed' | 'shortcut' | 'limits' | 'signIn' | 'reports' | 'site' | 'snow' | 'studio'
 
 /** One thing in Account: a row on the phone's first page, a tab in the laptop's window. */
 export interface AccountSection {
@@ -37,7 +38,7 @@ interface Input {
 
 /** What this person has in Account. A part that their server does not know is left out. */
 export function accountSections({status, owner, editor, reportCount, paused, ios, shortcut, now}: Input, t: (k: StringKey) => string): AccountSection[] {
-  const {days, speed, key, limits} = status
+  const {days, speed, key, limits, snow} = status
   const out: AccountSection[] = [{id: 'days', group: 'own', icon: <CalendarIcon/>, title: t('day.mine'), value: days.state === 'ready' ? String(days.data) : undefined}]
   const onOff = (on: boolean) => ({value: t(on ? 'account.on' : 'account.off'), minor: true})
   if (speed.state !== 'absent') out.push({id: 'speed', group: 'own', icon: <SpeedIcon/>, title: t('speed.title'), ...(speed.state === 'ready' ? onOff(speed.data.on) : {})})
@@ -55,6 +56,10 @@ export function accountSections({status, owner, editor, reportCount, paused, ios
       {id: 'site', group: 'site', icon: <MapIcon/>, title: t('account.site'),
         ...(site === null ? {} : site === 'fine' ? {value: t('account.siteFine'), minor: true} : site === 'paused' ? {value: t('account.sitePaused'), tone: 'near'}
           : {value: site.problems === 1 ? t('account.siteProblem') : format(t('account.siteProblems'), {n: site.problems}), tone: 'bad'})})
+  }
+  if (owner && snow.state !== 'absent') {
+    const right = snow.state === 'ready' ? snow.data.right : null
+    out.push({id: 'snow', group: 'site', icon: <Flake k={1} size={22}/>, title: t('snowModel.title'), ...(right?.of ? {value: `${Math.round(right.yes / right.of * 100)}%`, minor: true} : {})})
   }
   if (owner || editor) out.push({id: 'studio', group: 'site', icon: <OpenOutIcon/>, title: t('account.studio'), href: '/studio/'})
   return out

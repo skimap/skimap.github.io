@@ -145,3 +145,14 @@ describe('troubleOf', () => {
         expect(troubleOf(no('no-route', 2), 2, () => false)).toEqual({kind: 'stop', stop: 1, off: false})
     })
 })
+
+describe('an agreed way that was left', () => {
+    const via = [ll(-750, 2250)]
+    it('is taken up again from above its points, and given up below them', () => {
+        const over = {through: true, stops: via, following: true}
+        const {result, rerender} = start(over)
+        expect(names(result.current.computed?.ways)).toEqual(['West'])
+        rerender(plan({...over, from: ll(0, 1500)})) // half way down the other slope: back up with the lift would take 20 minutes
+        expect(names(result.current.computed?.ways)).toEqual(['Mid'])
+    })
+})

@@ -301,11 +301,50 @@ describe('the group window changes shell, not window, when sharing starts', () =
 describe('where shall we meet', () => {
     it('is offered while sharing with somebody who can be seen, first of the ways to meet', () => {
         const h = html({status: 'sharing', lang: 'hu', onSuggestMeet: noop, onMeetOnMap: noop});
-        expect(h).toContain('>Hol találkozzunk?<');
+        expect(h).toContain('aria-label="Javaslat: Hol találkozzunk?"');
         expect(h.indexOf('Hol találkozzunk?')).toBeLessThan(h.indexOf(STRINGS.hu['meet.onMap']));
         expect(html({status: 'sharing', onMeetOnMap: noop})).not.toContain('Where shall we meet?');
     });
     it('says that it is looking', () => {
-        expect(html({status: 'sharing', onSuggestMeet: noop, suggesting: true})).toMatch(/<button[^>]*disabled[^>]*>Looking for a place…</);
+        expect(html({status: 'sharing', onSuggestMeet: noop, suggesting: true})).toMatch(/<button[^>]*aria-label="Looking for a place…"[^>]*disabled/);
+    });
+});
+
+describe('the actions while sharing', () => {
+    const two = [mem('me', 'Ann'), mem('b', 'Bea')];
+    const all = {status: 'sharing' as const, members: two, onSuggestMeet: noop, onMeetOnMap: noop, onMeetHere: noop};
+    it('are icons with one word, named by the whole sentence', () => {
+        const h = html(all);
+        for (const [word, name] of [['Suggest', 'Suggest: Where shall we meet?'], ['On map', 'On map: Choose a meeting point on the map'], ['Here', 'Here: Meet where I am'], ['Invite', 'Invite friends'], ['Stop', 'Stop sharing']]) {
+            expect(h).toMatch(new RegExp(`<button[^>]*aria-label="${name.replace('?', '\\?')}"[^>]*><svg.*?</svg><span[^>]*>${word}</span>`));
+        }
+    });
+    it('are in Hungarian', () => {
+        const h = html({...all, lang: 'hu'});
+        for (const word of ['Javaslat', 'Térképen', 'Itt', 'Meghívás', 'Leállítás']) expect(h).toContain(`>${word}</span>`);
+    });
+    it('say over the tiles whether they set or move the meeting point, and nothing without tiles', () => {
+        const meet: Meet = {lat: 47, lon: 12, label: 'Top', mode: 'fastest', noLifts: false, by: 'me', age: 0};
+        expect(html(all)).toContain('>Meeting point</h3>');
+        expect(html({...all, meet})).toContain('>Move the meeting point</h3>');
+        expect(html({status: 'sharing', members: two})).not.toContain('<h3');
+    });
+    it('offer to split up beside the other ways to meet, only where that can be done', () => {
+        expect(html({...all, onSplit: noop})).toMatch(/<button[^>]*aria-label="Split up and meet again"[^>]*><svg.*?<\/svg><span[^>]*>Split up<\/span>/);
+        expect(html(all)).not.toContain('Split up');
+        expect(html({...all, onSplit: noop, lang: 'hu'})).toContain('>Szétválás</span>');
+    });
+    it('show who took which way in the place of the plain meeting point', () => {
+        const meet: Meet = {lat: 47, lon: 12, label: 'Top', mode: 'red', noLifts: false, by: 'me', age: 0, split: {id: 's', via: []}};
+        const split = {groups: [{way: 'hard' as const, mine: false, names: ['Bea'], at: null, there: true}], waiting: [], old: [], last: null, allThere: false};
+        const h = html({...all, meet, split, onRouteMeetMe: noop, onChooseWay: noop});
+        expect(h).toContain('data-testid="split-hard"');
+        expect(h).toContain('Choose a way');
+        expect(h).not.toContain('Route me there');
+    });
+    it('put Invite forward while nobody else shares', () => {
+        const invite = (members: Member[]) => html({status: 'sharing', members}).match(/<button[^>]*aria-label="Invite friends"[^>]*>/)![0];
+        expect(invite([mem('me', 'Ann')])).toContain('bg-accent ');
+        expect(invite(two)).not.toContain('bg-accent ');
     });
 });

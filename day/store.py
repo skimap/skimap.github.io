@@ -8,7 +8,7 @@ token only as its sha256. Staff actions on reports are logged with an integer ti
 log also holds account link and merge rows (visitors' too), likewise with an integer time. The one exception is a web push endpoint, which must be kept
 as it is to be used, and is dropped with its account: an owner's, for the owner notifications (`push_subs`), and that of
 anyone who asked to be told when their day is on the map (`day_push`). A name is kept only when the person gives
-their account one (day/people.py). The ids of uploads wait
+their account one (day/people.py). What skiers say about the snow is kept without a person (day/snow.py). The ids of uploads wait
 in `day_waiting`, without a time, until the map holds them and their person was told (`on_map`: the map holds it, nobody
 was told yet). What a push to such a device was about waits next to it for at most a day. Dates are
 YYYY-MM-DD in UTC; no clock time is stored apart from the integer expiry of sessions and challenges and the integer
@@ -40,6 +40,7 @@ from .names import NAMES_PER_ACCOUNT, NAMES_PER_IP, NamesMixin
 from .pacestore import PaceMixin
 from .people import PeopleMixin
 from .removed import RemovedMixin
+from .snow import SNOW_SCHEMA, SnowMixin
 from .stops import VERSION as STOPS_VERSION, corrected, overlap, stops_of
 from .studio import StudioMixin
 from .tracks import TracksMixin, track_km
@@ -186,7 +187,8 @@ def locked(fn):
     return wrapper
 
 
-class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixin, PaceMixin, PeopleMixin):
+class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixin, PaceMixin, PeopleMixin,
+               SnowMixin):
     def __init__(self, path, secret, owners, clock=time.time, max_uploads=20000, editors=(),
                  resorts=None, prune_push=True):
         self.path = path
@@ -201,7 +203,7 @@ class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixi
         os.makedirs(self._originals, exist_ok=True)
         self._db = sqlite3.connect(os.path.join(path, "day.db"), check_same_thread=False)
         self._db.execute("pragma journal_mode=wal")
-        self._db.executescript(SCHEMA)
+        self._db.executescript(SCHEMA + SNOW_SCHEMA)
         if not any(r[1] == "note" for r in self._db.execute("pragma table_info(log)")):
             with self._db:  # a database made before log_note rows were marked
                 self._db.execute("alter table log add column note integer not null default 0")
@@ -1567,6 +1569,7 @@ class DayStore(StudioMixin, TracksMixin, RemovedMixin, DecisionsMixin, NamesMixi
             self._db.execute("delete from challenges where expires <= ?", (self._now(),))
             self._db.execute("delete from sessions where expires <= ?", (self._now(),))
             self._db.execute("delete from add_keys where used <= ?", (self._now() - ADD_KEY_TTL_S,))
+            self._forget_snow_phones()
             self._purge_old_limits()
         for uid in left:
             self._remove_original(uid)

@@ -215,6 +215,9 @@ export const NoEntryIcon = ({ size = 22 }: P) => (
     </Svg>
 );
 /** A cabin under its cable. */
+export const HomeIcon = ({ size = 22 }: P) => (
+    <Svg size={size}><path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6"/></Svg>
+);
 export const LiftIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M2 7 22 3M12 5v5" />
@@ -361,5 +364,41 @@ export const CupIcon = ({ size = 22 }: P) => (
 export const HistoryIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M4 5v4.5h4.5M4.5 9.5A8.5 8.5 0 1 1 3.5 13M12 8v4.5l3 2" />
+    </Svg>
+);
+/** A light bulb: the app has an idea. */
+export const IdeaIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M9 17c0-2-3-3.6-3-7.5a6 6 0 0 1 12 0c0 3.9-3 5.5-3 7.5zM10 21h4" />
+    </Svg>
+);
+/** A pin put on the ground. */
+export const PinIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 17c-3.5-4-5-6.2-5-8.7a5 5 0 0 1 10 0c0 2.5-1.5 4.7-5 8.7zM12 8.3h.01" />
+        <path d="M7 18.5c-1.9.4-3 .9-3 1.5 0 1.1 3.6 2 8 2s8-.9 8-2c0-.6-1.1-1.1-3-1.5" />
+    </Svg>
+);
+export const SplitIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M12 21v-5c0-5-7-4-7-12M12 16c0-5 7-4 7-12M2 7l3-3 3 3M16 7l3-3 3 3" />
+    </Svg>
+);
+export const InviteIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <circle cx="9.5" cy="8" r="3.5" />
+        <path d="M3 20v-.5a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v.5M19 7v6M16 10h6" />
+    </Svg>
+);
+/** LocateIcon struck through: the place is no longer given out. */
+export const LocateOffIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="m3 3 18 18M7.1 7.1a7 7 0 0 0 9.8 9.8M10 5.3A7 7 0 0 1 18.7 14M12 2v3M12 19v3M2 12h3M19 12h3" />
+    </Svg>
+);
+/** The meeting point's flag, crossed out. */
+export const FlagOffIcon = ({ size = 22 }: P) => (
+    <Svg size={size}>
+        <path d="M5 21V4h10l-2 4 2 4H5M16 16l5 5M21 16l-5 5" />
     </Svg>
 );

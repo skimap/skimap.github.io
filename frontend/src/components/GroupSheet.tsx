@@ -3,8 +3,11 @@ import {format, Lang, STRINGS, StringKey, useLang} from '../i18n'
 import {cleanName, type Meet, type Member} from '../live/client'
 import {metres} from '../live/eta'
 import {everyoneMin, memberEta, sortByEta} from '../live/meetLogic'
+import type {SplitNews} from '../live/splitNews'
 import type {LiveState} from '../live/session'
 import {Button} from '../ui/Button'
+import {IconEnd, IconHalf, IconTile} from '../ui/IconAction'
+import {IdeaIcon, InviteIcon, LocateIcon, LocateOffIcon, PinIcon, SplitIcon} from '../ui/icons'
 import {PrivacyLink} from '../ui/PrivacyLink'
 import {decimal} from '../ui/num'
 import {fieldClass} from '../ui/field'
@@ -14,6 +17,8 @@ import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
 import {openPasted} from './LinkSheet'
 import {ConfirmingMeetCard, etaText} from './MeetCard'
+import {SplitMeetCard} from './SplitCard'
+import {useArmed} from './useArmed'
 import {useBackClose} from './useBackClose'
 
 export const MAX_NAME = 24;
@@ -70,6 +75,11 @@ export interface GroupBodyProps {
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
     onClearMeet?: () => void;
+    /** Looks for a place that an easier and a harder way lead to. */
+    onSplit?: () => void;
+    /** The group splits up on the way to the meeting point: who took which way. */
+    split?: SplitNews | null;
+    onChooseWay?: () => void;
 }
 
 /** "Or" and then a field for a pasted invite with Join. */
@@ -102,6 +112,7 @@ function InviteForm({lang, onOpenLink}: {lang: Lang; onOpenLink: (l: PastedLink)
 /** The contents of the group sheet, below its title. Names are always text nodes, never HTML. */
 export function GroupBody(p: GroupBodyProps) {
     const t: T = k => STRINGS[p.lang][k];
+    const stop = useArmed('stop', p.onStop);
     const sharing = p.status === 'sharing' || p.status === 'offline';
     const notice: StringKey | null = p.error ?? (p.status === 'ended' ? 'live.ended' : p.status === 'full' ? 'live.full' : p.status === 'bad-name' ? 'live.badName' : null);
     if (!sharing) {
@@ -135,7 +146,7 @@ export function GroupBody(p: GroupBodyProps) {
     const others = meet ? sortByEta(rest, meet, elapsed) : rest.sort((a, b) => a.age - b.age);
     const row = (m: Member, isMe: boolean) => {
         const d = isMe || meet ? null : metresBetween(mine, m);
-        const eta = meet ? etaText(memberEta(m, meet, elapsed), p.lang) : '';
+        const eta = meet && !p.split ? etaText(memberEta(m, meet, elapsed), p.lang) : '';
         const body = (
             <>
                 <span className="flex-1 min-w-0 truncate text-body font-semibold">
@@ -159,7 +170,9 @@ export function GroupBody(p: GroupBodyProps) {
     return (
         <>
             {p.noPosition && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('live.noPosition')}</p>}
-            {meet && (
+            {meet && p.split && <SplitMeetCard lang={p.lang} meet={meet} news={p.split} onChoose={p.onChooseWay} onClear={p.onClearMeet ?? (() => {})}
+                                               by={format(t('meet.setBy'), {name: p.members.find(m => m.id === meet.by)?.name ?? '?', ago: ageText(meet.age + elapsed, t)})}/>}
+            {meet && !p.split && (
                 <ConfirmingMeetCard lang={p.lang} meet={meet} setterName={p.members.find(m => m.id === meet.by)?.name ?? '?'}
                           ago={ageText(meet.age + elapsed, t)} everyoneMin={everyoneMin(p.members, meet, elapsed)}
                           onRouteMe={p.onRouteMeetMe} onClear={p.onClearMeet ?? (() => {})}/>
@@ -169,12 +182,23 @@ export function GroupBody(p: GroupBodyProps) {
                 {others.map(m => row(m, false))}
             </ul>
             {rest.length === 0 && p.status === 'sharing' && <p role="status" data-testid="group-alone" className="m-0 mt-1 text-subhead text-ink-2">{t('live.alone')}</p>}
-            {p.onSuggestMeet && <Button variant="secondary" full className="mt-3" disabled={p.suggesting} onClick={p.onSuggestMeet}>{t(p.suggesting ? 'meet.suggesting' : 'meet.suggest')}</Button>}
-            {p.onMeetOnMap && <Button variant="secondary" full className={p.onSuggestMeet ? 'mt-2' : 'mt-3'} onClick={p.onMeetOnMap}>{t('meet.onMap')}</Button>}
-            {p.onMeetHere && <Button variant="secondary" full className="mt-2" onClick={p.onMeetHere}>{t('meet.mine')}</Button>}
-            <Button variant="secondary" full className="mt-2" onClick={p.onInvite}>{t('live.invite')}</Button>
+            {(p.onSuggestMeet || p.onMeetOnMap || p.onMeetHere || p.onSplit) && (
+                <>
+                    <h3 className="m-0 mt-3 text-footnote font-semibold uppercase text-ink-2">{t(meet ? 'meet.move' : 'meet.untitled')}</h3>
+                    <div className="flex flex-wrap gap-2 mt-2">
+                        {p.onSuggestMeet && <IconTile icon={<IdeaIcon size={24}/>} word={t(p.suggesting ? 'meet.suggesting.word' : 'meet.suggest.word')}
+                                                      says={t(p.suggesting ? 'meet.suggesting' : 'meet.suggest')} disabled={p.suggesting} onClick={p.onSuggestMeet}/>}
+                        {p.onMeetOnMap && <IconTile icon={<PinIcon size={24}/>} word={t('meet.onMap.word')} says={t('meet.onMap')} onClick={p.onMeetOnMap}/>}
+                        {p.onMeetHere && <IconTile icon={<LocateIcon size={24}/>} word={t('meet.mine.word')} says={t('meet.mine')} onClick={p.onMeetHere}/>}
+                        {p.onSplit && <IconTile icon={<SplitIcon size={24}/>} word={t('meet.split.word')} says={t('meet.split')} onClick={p.onSplit}/>}
+                    </div>
+                </>
+            )}
+            <div className="flex flex-wrap gap-2 mt-3">
+                {!stop.asking && <IconHalf icon={<InviteIcon/>} word={t('live.invite.word')} says={t('live.invite')} primary={rest.length === 0} onClick={p.onInvite}/>}
+                <IconEnd icon={<LocateOffIcon/>} word={t('live.stop.word')} says={t('live.stop')} ask={t('live.stopConfirm')} asking={stop.asking} onClick={stop.tap}/>
+            </div>
             <p className="m-0 mt-2 text-subhead text-ink-2">{t('live.pauses')}</p>
-            <Button variant="destructive" full className="mt-3" onClick={p.onStop}>{t('live.stop')}</Button>
         </>
     );
 }
@@ -236,6 +260,9 @@ export interface GroupSheetProps {
     meet?: Meet | null;
     onRouteMeetMe?: () => void;
     onClearMeet?: () => void;
+    onSplit?: () => void;
+    split?: SplitNews | null;
+    onChooseWay?: () => void;
     /** From 640 px: a popover under the Friends button, a right panel while sharing. */
     wide?: boolean;
     /** The Friends button's rect, for the popover. */
@@ -284,7 +311,8 @@ export default function GroupSheet(p: GroupSheetProps) {
                    onInvite={p.onInvite} onStop={p.onStop} onFly={p.onFly} onPasteInvite={p.onPasteInvite}
                    onOpenLink={shell === 'popover' ? openLink : undefined} onMeetHere={p.onMeetHere} onMeetOnMap={p.onMeetOnMap}
                    onSuggestMeet={p.onSuggestMeet} suggesting={p.suggesting}
-                   meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}/>
+                   meet={p.meet} onRouteMeetMe={p.onRouteMeetMe} onClearMeet={p.onClearMeet}
+                   onSplit={p.onSplit} split={p.split} onChooseWay={p.onChooseWay}/>
     );
     if (shell === 'popover') return <Popover open={p.open} anchor={p.anchor ?? null} onClose={close} title={t('live.title')}>{body}</Popover>;
     if (shell === 'panel') {

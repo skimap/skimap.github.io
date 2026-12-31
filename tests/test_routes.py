@@ -313,3 +313,18 @@ def test_a_ski_edge_with_unknown_heights_has_no_steepest_part(tmp_path):
 def test_the_steepest_part_comes_from_the_terrain_model_without_phones(tmp_path):
     e, = of_kind(make(tmp_path, runs=[run('r', [(0, 0), (0, 600)])], heights=plane(30)), SKI)
     assert e[9:] == [0, 30, 0]
+
+
+def test_an_edge_along_an_ungroomed_route_says_so(tmp_path):
+    wild = run('wild', [(600, 600), (600, 0)])
+    wild['properties']['wild'] = True
+    r = make(tmp_path, [lift('L', 'chair_lift', (0, 0), (0, 600))], [run('groomed', [(0, 600), (0, 0)]), wild])
+    assert {tuple(r['lines'][i] for i in e[8]): e[9:] for e in of_kind(r, SKI)} == {('groomed',): [], ('wild',): [1]}
+    assert all(len(e) == 9 for e in of_kind(r, LIFT))
+
+
+def test_an_ungroomed_edge_with_a_steepest_part_has_both(tmp_path):
+    wild = run('wild', [(0, 0), (0, 600)])
+    wild['properties']['wild'] = True
+    e, = of_kind(make(tmp_path, runs=[wild], heights=plane(30)), SKI)
+    assert e[9:] == [1, 30, 0]

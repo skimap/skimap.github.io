@@ -10,6 +10,7 @@ import {areaFeatures, NamedPlace} from '../map/resortNames'
 import {avoidIcon, OTHER_HIT} from '../map/routeLayer'
 import {HUT_LAYERS, hutIcon, pickHut, type Hut, type HutFeatures} from '../map/huts'
 import {veilFilters} from '../map/closed'
+import {overLift, type Lift} from '../map/lifts'
 import {drawsNames, namesDimmed, namesPaint, namesVisibility, NamesShown} from '../map/names'
 import {recordedVisibility} from '../map/recorded'
 import {flatPattern, tiltChevron, wayIcon} from '../map/segments'
@@ -25,7 +26,7 @@ import {melt} from '../map/melt'
 import {reviveSources} from '../map/reviveSources'
 import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
-import {runAt} from '../map/tapRun'
+import {liftAt, runAt} from '../map/tapRun'
 import {AREA_ZOOM} from '../resort/useResort'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
@@ -94,6 +95,10 @@ interface MapViewProps {
     onSegment: (id: string | null, at: LatLon | null) => void;
     /** A tapped European run with no tracks (its terrain-model estimate), or null. */
     onEstimate?: (e: Estimate | null, at: LatLon | null) => void;
+    /** The lift whose card is open (its id): never faint. */
+    lift?: string | null;
+    /** A tapped lift, or null for a tap beside them; absent where lifts have no card. */
+    onLift?: (l: Lift | null) => void;
     onLayer: (l: LayerId) => void;
     /** Inside another site's page: the area to open on (west, south, east, north), and the hints for a finger or a wheel,
      *  which scroll that page and not the map. Read once, when the map is made. */
@@ -102,7 +107,7 @@ interface MapViewProps {
 
 function styleFor(p: MapViewProps): StyleSpecification {
     const style = buildStyle(p.manifest, p.layer, p.lang, p.selected, p.segment, p.sunEdge, p.hidden, p.highlight, p.dim, p.names,
-        p.hiddenSegments, false, p.estimate, p.recorded, p.hutsShown, p.closed);
+        p.hiddenSegments, false, p.estimate, p.recorded, p.hutsShown, p.closed, p.lift);
     // Carry the resorts in the style itself, so a style diff never empties the source.
     (style.sources['ski-areas'] as { data: unknown }).data = areaFeatures(p.circles);
     (style.sources['resort-names'] as { data: unknown }).data = areaFeatures(p.otherAreas);
@@ -121,11 +126,11 @@ function styleFor(p: MapViewProps): StyleSpecification {
 }
 
 /** How strong the slope and lift names and the lift lines are, and the snow over the closed slopes. */
-function applyClosed(map: maplibregl.Map, p: Pick<MapViewProps, 'dim' | 'highlight' | 'segment' | 'closed' | 'estimate'>): void {
+function applyClosed(map: maplibregl.Map, p: Pick<MapViewProps, 'dim' | 'highlight' | 'segment' | 'closed' | 'estimate' | 'lift'>): void {
     if (!map.getLayer('run-names')) return;
     const faded = namesDimmed(p.dim, p.highlight, p.segment);
-    for (const [id, [prop, value]] of Object.entries(namesPaint(faded, p.closed))) map.setPaintProperty(id, prop, value);
-    for (const [id, filter] of Object.entries(veilFilters(p.closed, p.estimate))) if (map.getLayer(id)) map.setFilter(id, filter);
+    for (const [id, [prop, value]] of Object.entries(namesPaint(faded, p.closed, p.lift))) map.setPaintProperty(id, prop, value);
+    for (const [id, filter] of Object.entries(veilFilters(p.closed, p.estimate, p.lift))) if (map.getLayer(id)) map.setFilter(id, filter);
 }
 
 /** What an embedded map is made with. */
@@ -239,17 +244,22 @@ export default function MapView(props: MapViewProps) {
                 latest.current.onSegment(null, null);
                 latest.current.onDescent(null, null);
                 latest.current.onEstimate?.(null, null);
+                latest.current.onLift?.(null);
             }
             latest.current.onHut(hut);
             if (hut) return;
+            const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
             if (latest.current.layer === 'sun') {
                 if (!map.getLayer('sun-hit')) return;
-                latest.current.onSunEdge(pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']})));
+                const edge = pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']}));
+                latest.current.onSunEdge(edge);
+                latest.current.onLift?.(edge === null ? liftAt(map, e.point, at) : null);
                 return;
             }
             if (latest.current.layer !== 'piste') return;
-            const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
-            const run = runAt(map, e.point);
+            const run = runAt(map, e.point, latest.current.onLift ? at : undefined);
+            const lift = run && 'lift' in run ? run.lift : null;
+            latest.current.onLift?.(lift);
             if (run && 'segment' in run) {
                 latest.current.onSegment(run.segment, at);
                 return;
@@ -265,7 +275,8 @@ export default function MapView(props: MapViewProps) {
         map.on('mousemove', e => {
             const layers = hover.filter(id => map.getLayer(id));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
-                : map.queryRenderedFeatures(e.point, {layers}).length ? 'pointer' : '';
+                : map.queryRenderedFeatures(e.point, {layers}).length
+                    || (latest.current.onLift && drawsNames(latest.current.layer) && overLift(map, e.point)) ? 'pointer' : '';
         });
 
         // A link pasted into the same tab.
@@ -340,7 +351,7 @@ export default function MapView(props: MapViewProps) {
     useEffect(() => {
         if (mapRef.current) applyClosed(mapRef.current, props);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [props.dim, props.highlight, props.segment, props.closed, props.estimate]);
+    }, [props.dim, props.highlight, props.segment, props.closed, props.estimate, props.lift]);
 
     useEffect(() => {
         const map = mapRef.current;

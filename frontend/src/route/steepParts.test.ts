@@ -71,6 +71,10 @@ describe('a part of a slope over the limit', () => {
         expect(ok(r).steepest).toBe(48)
         expect(ok(r).steps.map(s => s.steep)).toEqual([48, 21])
     })
+    it('a point in the middle of a slope does not hide the part behind it', () => {
+        const g = net([[0, 1000], [0, 0]], [[0, 1, SKI, 200, 33, [48, 300]]])
+        for (const y of [800, 500]) expect(ok(trip(g, TOP, VALLEY, 'red', {stops: [ll(0, y)], through: true}).result).steps.map(s => s.steep)).toEqual([48])
+    })
     it('one run in several pieces has the steepest of them', () => {
         const j = {format: 2, nodes: [pt(0, 1000), pt(0, 500), pt(0, 0)], ids: [], runs: [['A', 1]], geoms: [[pt(0, 1000), pt(0, 500)], [pt(0, 500), pt(0, 0)]],
             edges: [[0, 1, SKI, 100, 30, 0, 0, 0, [], 0, 45, 100], [1, 2, SKI, 100, 30, 0, 0, 1, [], 0, 38, 0]]}

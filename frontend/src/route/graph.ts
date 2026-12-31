@@ -26,7 +26,7 @@ export const GRADE_LIMIT = {blue: 25, red: 40}
 export type LatLon = [number, number]
 type LonLat = [number, number]
 
-const LIFT = 0, SKI = 1, WALK = 2
+export const LIFT = 0, SKI = 1, WALK = 2
 /** Riding a gondola down counts this much more, in seconds, when ways are compared: it is for where no slope leads. */
 const DOWN_COST_S = 3600
 /** With a limit, a slope whose steepest 100 m are over it counts this much more for every point over, in seconds, when ways
@@ -35,8 +35,8 @@ const STEEP_COST_S = 180
 const STEEP_PART_M = 100
 /** A walk shorter than this is no step of its own: a position is not known better. */
 const SHORT_WALK_M = 25
-const NODE_SNAP_M = 300
-const EDGE_SNAP_M = 100
+export const NODE_SNAP_M = 300
+export const EDGE_SNAP_M = 100
 /** walking pace in ski boots, m/s, and the seconds that every metre climbed on foot adds */
 const WALK_MPS = 1
 const CLIMB_S = 6
@@ -45,12 +45,12 @@ const ON_FOOT = 5
 const CLIMBING = 2 * ON_FOOT
 /** Straight across the snow is for the few steps between a slope and a lift. Each metre beyond these counts this much
  *  more, in seconds: a way along the slopes wins, and only where there is none a longer one is left. */
-const ACROSS_M = 60
+export const ACROSS_M = 60
 const ACROSS_COST_S = 10
 /** Nobody walks up a slope steeper than this (%), the limit of a blue one... */
 const CLIMB_GRADE = 25
 /** ...nor up a slope for longer than this, in metres: then there is no way. */
-const LONGEST_CLIMB_M = 200
+export const LONGEST_CLIMB_M = 200
 const M_PER_DEG = 6371008.8 * Math.PI / 180
 
 export interface RouteGraph {
@@ -79,7 +79,9 @@ export interface RouteGraph {
         /** a slope: the edge of the walk up it */
         back?: number
         /** the lifts and slopes of the map that it is made of: the beginnings of their ids (status/status.ts, ID_LENGTH) */
-        lines?: readonly string[]}[]
+        lines?: readonly string[]
+        /** a ski route that no machine prepares */
+        wild?: boolean}[]
     /** format 2: the run each edge belongs to; empty in format 1 */
     runs: {label: string | null; grade: number | null}[]
     geoms: LonLat[][]
@@ -88,9 +90,11 @@ export interface RouteGraph {
     /** outgoing edge indices of node i are out[outStart[i] .. outStart[i + 1]) */
     outStart: Int32Array
     out: Int32Array
+    /** metres above the sea of each node, where the build knows it */
+    z?: (number | null)[]
 }
 
-function metres(a: LonLat, b: LonLat): number {
+export function metres(a: LonLat, b: LonLat): number {
     const k = Math.cos((a[1] + b[1]) / 2 * Math.PI / 180)
     return Math.hypot((b[0] - a[0]) * k, b[1] - a[1]) * M_PER_DEG
 }
@@ -98,7 +102,7 @@ function metres(a: LonLat, b: LonLat): number {
 interface OnFoot {time: number; cost: number; quick: number}
 /** A walk of `long` metres that climbs `climb`: its seconds, and what they count when ways are compared (RouteGraph.edges).
  *  `across`: straight over the snow, not along a slope; that is the last resort for the quickest way too. */
-function onFoot(long: number, climb = 0, across = true): OnFoot {
+export function onFoot(long: number, climb = 0, across = true): OnFoot {
     const flat = long / WALK_MPS, up = Math.max(0, climb) * CLIMB_S, far = across ? Math.max(0, long - ACROSS_M) * ACROSS_COST_S : 0
     return {time: flat + up, cost: flat * ON_FOOT + up * CLIMBING + far, quick: flat + up + far}
 }
@@ -157,6 +161,7 @@ export function parseRoutes(json: unknown): RouteGraph {
                 name: run >= 0 ? runs[run]?.label ?? null : null, geom: e[7] as number,
                 grade: (e[4] ?? null) as number | null, est: e[5] === 1, run, len: lenOf(e[7] as number), ...(its.length ? {lines: its} : {}),
                 ...(typeof e[10] === 'number' && typeof e[11] === 'number' ? {steep: {grade: e[10], from: e[11]}} : {}),
+                ...(e[9] === 1 ? {wild: true} : {}),
             }
         })
     } else {
@@ -179,9 +184,10 @@ export function parseRoutes(json: unknown): RouteGraph {
             edges.push({...e, from: e.to, to: e.from, geom, down: true})
         }
     }
-    addWalks(edges, Array.isArray(j.z) ? j.z as (number | null)[] : [])
+    const z = Array.isArray(j.z) ? j.z as (number | null)[] : []
+    addWalks(edges, z)
     const {outStart, out} = outEdges(nodes.length, edges)
-    return {nodes, ids: (j.ids as string[]) ?? [], edges, runs, geoms, cum, outStart, out}
+    return {nodes, ids: (j.ids as string[]) ?? [], edges, runs, geoms, cum, outStart, out, z}
 }
 
 const cache = new Map<string, Promise<RouteGraph>>()
@@ -343,7 +349,7 @@ export type RouteResult =
 
 /** `step`: the step that begins at the stop (the number of steps when the way ends there); `at`: seconds from departure;
  *  `pause`: seconds of break there, absent without one. */
-export interface PassedStop {step: number; at: number; pause?: number}
+export interface PassedStop {step: number; at: number; pause?: number; /** Metres along `step`, for a point in the middle of it that is no stop. */ along?: number}
 
 function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false, avoid?: ReadonlySet<number>): boolean {
     if (avoid?.has(ei)) return false
@@ -373,7 +379,7 @@ function steepCost(e: RouteGraph['edges'][number], mode: Mode, f0 = 0, f1 = 1): 
 }
 
 /** The edge's geometry between two fractions of its length. */
-function cut(g: RouteGraph, ei: number, f0: number, f1: number): [number, number][] {
+export function cut(g: RouteGraph, ei: number, f0: number, f1: number): [number, number][] {
     const e = g.edges[ei]
     if (e.geom < 0) return [g.nodes[e.from], g.nodes[e.to]]
     if (e.up !== undefined) return cut(g, e.up, 1 - f1, 1 - f0).reverse()
@@ -394,7 +400,8 @@ function cut(g: RouteGraph, ei: number, f0: number, f1: number): [number, number
     return pts
 }
 
-class Heap {
+/** The smallest first. */
+export class Heap {
     private d: number[] = []
     private v: number[] = []
     get size() { return this.d.length }

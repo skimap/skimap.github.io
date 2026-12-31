@@ -1,3 +1,4 @@
+import type {ReactNode} from 'react'
 import {useEffect, useRef, useState} from 'react'
 import type {SegmentTrack} from '../day/reportState'
 import {countKey, format, type StringKey, useLang} from '../i18n'
@@ -8,6 +9,7 @@ import type {SheetBox} from '../map/keepInView'
 import {runTitle} from '../map/runTitle'
 import {compassKey, dropText, GRADE_COLORS, gradeOf, loadSegmentStats, percentText, roughKey, SegmentStats, showVerdict, stretchOf,
     tiltText, verdictKey, WAY_SHAPES, WAY_SIZE, type WayShape} from '../map/segments'
+import {sectionPlace} from '../snow/snow'
 import {Button} from '../ui/Button'
 import {Fold} from '../ui/Fold'
 import {ChevronIcon} from '../ui/icons'
@@ -16,10 +18,13 @@ import {StatTile} from '../ui/StatTile'
 import BottomSheet from './BottomSheet'
 import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {type CardStatus, StatusNote} from './ResortStatus'
+import SnowTile from './SnowTile'
 import {TiltPicture} from './TiltPicture'
 import {useBackClose} from './useBackClose'
 
 interface SegmentSheetProps {
+    /** When to leave from there for home. */
+    home?: ReactNode;
     /** URL of segments.json */
     statsUrl: string;
     id: string | null;
@@ -44,6 +49,8 @@ interface SegmentSheetProps {
     /** What is open (status/useStatus.ts), and the official runs under the section. */
     status?: CardStatus;
     lines?: string[];
+    /** The tapped point, given only while the day server is on: what the snow is like there. */
+    snow?: { at: [number, number] | null };
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -229,7 +236,7 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox, status, lines}: SegmentSheetProps) {
+export default function SegmentSheet({home, statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox, status, lines, snow}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -295,7 +302,9 @@ export default function SegmentSheet({statsUrl, id, onClose, tracksFor, onReport
             <div className="flex flex-col gap-3" data-testid="segment-sheet">
                 {state.status === 'loading' && <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>}
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
+                {home}
                 {s && status && lines && <StatusNote lines={lines} status={status.all} now={status.now} own={status.own}/>}
+                {s && snow && id && <SnowTile key={id} place={sectionPlace(id, s, lines, snow.at)}/>}
                 {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
                 {list && <SegmentTracks tracks={list} open={daysOpen} onOpen={openDays} onReport={onReport} showing={shown.showing} hidden={hidden}
                                         onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}

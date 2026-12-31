@@ -15,6 +15,7 @@ import MySpeedGroup from './MySpeed'
 import OwnerTools from './OwnerTools'
 import PriorityList from './PriorityList'
 import ShortcutKey from './ShortcutKey'
+import SnowModel from './SnowModel'
 import {TellSwitch} from './TellDays'
 
 // What a row of Account opens: a page of the sheet on a phone, a tab of the window on a laptop.
@@ -202,6 +203,7 @@ export function SectionPage({id, a, status, token, paused, areasUrl, statusUrl}:
         case 'speed': return <Page of={status.speed} retry={status.retry}>{s => <MySpeedGroup token={token} speed={s} onSpeed={status.setSpeed}/>}</Page>;
         case 'shortcut': return <Page of={status.key} retry={status.retry}>{k => <ShortcutKey token={token} info={k} onInfo={status.setKey}/>}</Page>;
         case 'limits': return <Page of={status.limits} retry={status.retry}>{l => <LimitsView limits={l}/>}</Page>;
+        case 'snow': return <Page of={status.snow} retry={status.retry}>{info => <SnowModel info={info}/>}</Page>;
         case 'signIn': return <SignInPage a={a}/>;
         case 'site': return (
             <div data-testid="account-site" className="flex flex-col gap-5">

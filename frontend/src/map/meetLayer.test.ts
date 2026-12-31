@@ -12,6 +12,7 @@ function fakeMap() {
         getSource: (id: string) => sources[id],
         addSource: (id: string) => { calls.push(['addSource', id]); sources[id] = {setData: d => { calls.push(['setData', d]) }} },
         addImage: (id: string) => { calls.push(['addImage', id]) },
+        hasImage: (id: string) => calls.some(c => c[0] === 'addImage' && c[1] === id),
         addLayer: (l: {id: string}) => { calls.push(['addLayer', l.id]); layers.push(l.id) },
         moveLayer: (id: string, before?: string) => {
             calls.push(['moveLayer', id, before])

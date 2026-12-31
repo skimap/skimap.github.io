@@ -96,6 +96,29 @@ export async function snowAt(place: SnowPlace, now = Date.now()): Promise<SnowCa
   return take(place, r, now) ?? (!r.ok && r.status === 'offline' && kept && now - kept.at < COUNTS_MS ? kept.card : null)
 }
 
+/** The prediction for every hour that the sun view shows. `start`: the first hour, in seconds. */
+export interface SnowHours { start: number; points: (SnowPoint | null)[] }
+/** The weather behind it is an hour old at most. */
+const HOURS_FRESH_MS = 30 * 60_000
+const hourly = new Map<string, {hours: SnowHours; at: number}>()
+
+/** The snow of a slope in the hours to come; null when nobody can say. An older server answers for now only: null too. */
+export async function snowHours({at: [lat, lon], aspect}: Pick<SnowPlace, 'at' | 'aspect'>, now = Date.now()): Promise<SnowHours | null> {
+  const q = new URLSearchParams({lat: lat.toFixed(4), lon: lon.toFixed(4), run: 'sun', hours: '1'})
+  if (aspect !== null) q.set('aspect', String(Math.round(aspect)))
+  const key = String(q), kept = hourly.get(key)
+  if (kept && now - kept.at < HOURS_FRESH_MS) return kept.hours
+  const r = await dayRequest<SnowHours>(`/day/snow?${key}`, {}, undefined, TIMEOUT_MS)
+  if (!r.ok) return r.status === 'offline' && kept && now - kept.at < COUNTS_MS ? kept.hours : null
+  const {start, points} = r.data
+  if (!Number.isFinite(start) || !Array.isArray(points)) return null
+  const hours = {start, points: points.map(p => isPoint(p) ? p : null)}
+  hourly.set(key, {hours, at: now})
+  return hours
+}
+/** The prediction for a moment (ms); null outside the hours. */
+export const pointAt = (h: SnowHours | null, at: number): SnowPoint | null => h?.points[Math.floor((at / 1000 - h.start) / 3600)] ?? null
+
 let sending: Promise<Map<string, SnowCard>> | null = null
 /** Sends what waits on the phone, one after the other; the cards that came back, by run. */
 export function flushSnow(): Promise<Map<string, SnowCard>> {

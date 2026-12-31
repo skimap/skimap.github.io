@@ -577,10 +577,11 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "not_found")
 
     def _snow(self, method: str) -> None:
-        """What the snow is like on a slope (day/snow.py); a POST first keeps what a skier there says about it."""
+        """What the snow is like on a slope (day/snow.py); a POST first keeps what a skier there says about it. With
+        `hours=1` a GET answers for every hour of the sun view instead of now."""
         server, store, ip = self.server, self.server.store, self._client_ip()
         server.snow_limiter.check(ip)
-        now, answer = server.clock(), None
+        now, answer, hours = server.clock(), None, False
         if method == "POST":
             place, answer = store.check_snow(self._read_json(), ip)
         else:
@@ -590,9 +591,12 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 raise ApiError(400, "bad_place") from None
             place = read_place(numbers["lat"], numbers["lon"], query.get("run"), numbers["aspect"], numbers["slope"])
+            hours = query.get("hours") == "1"
         if not has_season(now, place["lat"]):
             raise ApiError(503, "off_season")
         weather = server.snow_weather.at(place["lat"], place["lon"]) if server.snow_weather else None
+        if weather and hours:
+            return self._json(200, store.snow_hours(place, weather, now))
         x = see(weather, now, place) if weather else None
         seen = x if not answer else see(weather, answer["at"], place) if weather else None
         if x is None or seen is None:

@@ -51,6 +51,8 @@ interface SegmentSheetProps {
     lines?: string[];
     /** The tapped point, given only while the day server is on: what the snow is like there. */
     snow?: { at: [number, number] | null };
+    /** The check of our own weather server was tapped. */
+    onOwnWeather?: () => void;
 }
 
 /** True when a row has descents and every one is hidden (reported). A row without ids is not. */
@@ -236,7 +238,7 @@ export function SegmentTracks({tracks: all, open, onOpen, onReport, showing = nu
 }
 
 /** Numbers for one tapped segment of the slope surface. */
-export default function SegmentSheet({home, statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox, status, lines, snow}: SegmentSheetProps) {
+export default function SegmentSheet({home, statsUrl, id, onClose, tracksFor, onReport, onShowTrack, kept = false, hidden = [], lastWinterFor, onRouteHere, place, onBox, status, lines, snow, onOwnWeather}: SegmentSheetProps) {
     const {t} = useLang();
     const [state, setState] = useState<State>({status: 'loading'});
     const [shown, setShown] = useState<ShowState>(NOTHING);
@@ -304,7 +306,7 @@ export default function SegmentSheet({home, statsUrl, id, onClose, tracksFor, on
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {home}
                 {s && status && lines && <StatusNote lines={lines} status={status.all} now={status.now} own={status.own}/>}
-                {s && snow && id && <SnowTile key={id} place={sectionPlace(id, s, lines, snow.at)}/>}
+                {s && snow && id && <SnowTile key={id} place={sectionPlace(id, s, lines, snow.at)} onOwnWeather={onOwnWeather}/>}
                 {s && <SegmentBody s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
                 {list && <SegmentTracks tracks={list} open={daysOpen} onOpen={openDays} onReport={onReport} showing={shown.showing} hidden={hidden}
                                         onShow={onShowTrack ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}

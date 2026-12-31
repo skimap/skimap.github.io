@@ -36,16 +36,25 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); location_ = {} })
 
 it('says what the weather makes probable', () => {
     face(card())
-    expect(said()).toBe('Probably hardEstimate from the weather')
+    expect(said()).toBe('Probably hardEstimate from the weather ')
     cleanup()
     face(card(), {}, 'hu')
-    expect(said()).toBe('Valószínűleg keményBecslés az időjárásból')
+    expect(said()).toBe('Valószínűleg keményBecslés az időjárásból ')
 })
 it('says what several skiers say, and what the weather had made us expect', () => {
     face(card({people: {point: 0, n: 3, at: NOW / 1000 - 1200}, last: {point: 0, at: NOW / 1000 - 1200}}))
     expect(said()).toBe('Icy3 skiers say so · the last 20 min ago')
     expect(screen.getByTestId('snow').textContent).toContain('From the weather we expected: hard.')
     expect(screen.queryByTestId('snow-one')).toBeNull()
+})
+it('has the check of our own weather server on what the weather says, not on what skiers say', () => {
+    const onOwnWeather = vi.fn()
+    face(card(), {onOwnWeather})
+    fireEvent.click(screen.getByTestId('snow-said').querySelector('[data-testid="own-weather"]')!)
+    expect(onOwnWeather).toHaveBeenCalledTimes(1)
+    cleanup()
+    face(card({people: {point: 0, n: 3, at: NOW / 1000}}))
+    expect(screen.getByTestId('own-weather').closest('p')!.textContent).toContain('From the weather we expected')
 })
 it('says what one skier says below, only when it is something else', () => {
     face(card({last: {point: 0, at: NOW / 1000 - 7300}}))
@@ -83,7 +92,7 @@ it('asks for the place only after a tap where the phone was never asked, and not
     wrap(<SnowTile place={place()}/>)
     await screen.findByTestId('snow')
     await new Promise(r => setTimeout(r))
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getAllByRole('button').map(b => b.dataset.testid)).toEqual(['own-weather'])
 })
 it('away from the slope it only says what it expects', async () => {
     server(card())
@@ -91,7 +100,7 @@ it('away from the slope it only says what it expects', async () => {
     wrap(<SnowTile place={place()}/>)
     await screen.findByTestId('snow')
     await new Promise(r => setTimeout(r))
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getAllByRole('button').map(b => b.dataset.testid)).toEqual(['own-weather'])
     expect(screen.getByTestId('snow').textContent).not.toContain('You can only answer')
 })
 it('sends a Yes, then a change of mind, and shows what the server makes of it', async () => {

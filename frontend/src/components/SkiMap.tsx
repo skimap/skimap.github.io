@@ -43,6 +43,7 @@ import StatusLine, {InviteChip, pickStatus, ResortChip, SpokenLine, ToastText, t
 import Tour from './Tour'
 import {markWelcomed, seenWelcome, shouldWelcome} from '../welcome'
 import {savedAreas} from '../offline/runtime'
+import {isOffline} from '../offline/status'
 import {toastMs} from '../ui/toastTime'
 import GroupChip from './GroupChip'
 import {Button} from '../ui/Button'
@@ -640,7 +641,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             const lats = all.map(p => p[0]), lons = all.map(p => p[1]);
             map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], fitOptions(map, {padding: fitPadding(w, h, wide), maxZoom: PIN_ZOOM}));
         },
-        onNone: failed => showToast(failed ? 'route.loadFailed' : 'meet.suggestNone'),
+        onNone: failed => showToast(failed ? (isOffline() ? 'route.notSaved' : 'route.loadFailed') : 'meet.suggestNone'),
     });
     const {banner, dismissBanner, graph: meetGraph} = useMeet({live, manifest, following, followTo: planned?.to ?? null, progress, pace});
     // One-shot, and tied to the sheet that "Route me there" opened: only that sheet's first settled result counts.

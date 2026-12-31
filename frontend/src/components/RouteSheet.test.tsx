@@ -5,6 +5,7 @@ import {LangProvider, STRINGS} from '../i18n'
 import type {RouteOk} from '../route/follow'
 import type {RouteResult} from '../route/graph'
 import type {Manifest} from '../map/manifest'
+import {reportNetworkFailure, reportNetworkSuccess} from '../offline/status'
 import {useBackClose} from './useBackClose'
 
 vi.mock('./useBackClose', () => ({useBackClose: vi.fn()}));
@@ -40,6 +41,16 @@ describe('RouteBody parts', () => {
 });
 
 describe('RouteBody', () => {
+    it('says to save the area when the route data is missing offline, and only then', () => {
+        const failed = {result: null, loadFailed: true};
+        expect(html(failed)).toContain(STRINGS.en['route.loadFailed']);
+        reportNetworkFailure();
+        try {
+            expect(html(failed)).toContain(STRINGS.en['route.notSaved']);
+            expect(html(failed)).not.toContain(STRINGS.en['route.loadFailed']);
+            expect(html()).not.toContain(STRINGS.en['route.notSaved']);
+        } finally { reportNetworkSuccess(); }
+    });
     it('shows the summary with minutes, lifts and arrival time', () => {
         expect(html()).toContain('18 min · 2 lifts · arrive 14:22');
     });

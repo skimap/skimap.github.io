@@ -31,6 +31,7 @@ YES_WEIGHT = 0.5  # people tend to agree with what they see, so a yes says less 
 WEEKS = 8  # in the owner's view
 RESORTS = 30
 MODELS_KEPT = 10
+HOURS_BEFORE = 24  # the sun view begins at midnight there
 LEARN_HOUR = 1  # UTC, before the nightly map build
 RUN = re.compile(r"[A-Za-z0-9_-]{1,64}")
 PHONE = re.compile(r"[A-Za-z0-9_-]{16,64}")
@@ -108,6 +109,15 @@ class SnowMixin:
         return {"point": point, "elev": round(elev), "version": model["version"],
                 "people": {"point": most, "n": said[most][0], "at": said[most][1]} if people else None,
                 "last": {"point": rows[0][0], "at": rows[0][1]} if rows else None}
+
+    def snow_hours(self, place, weather, now):
+        """The model's word for every hour that the sun view can show, from a day ago to the end of the forecast: `start` is
+        the time of the first one, and an hour that the weather says too little about is null. No skier's word is in it."""
+        model, resort = self.snow_model(), self._snow_resort(place)
+        first = max(0, int((now - weather.start) // 3600) - HOURS_BEFORE)
+        seen = [see(weather, weather.start + h * 3600 + 1800, place) for h in range(first, len(weather.hours["temperature_2m"]))]
+        return {"start": weather.start + first * 3600, "elev": round(weather.elev), "version": model["version"],
+                "points": [None if x is None else predict(model, x, resort) for x in seen]}
 
     def _snow_resort(self, place):
         return guess_resort([(place["lat"], place["lon"])], self._resorts)

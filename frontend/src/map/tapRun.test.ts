@@ -1,5 +1,5 @@
-import {expect, it} from 'vitest'
-import {runAt, type Asked} from './tapRun'
+import {describe, expect, it} from 'vitest'
+import {runUnder, runAt, type Asked} from './tapRun'
 
 const est = {id: 'e', name: null, diff: null, avg: 20, max: 30, len: 100, drop: 20}
 /** A map with things at given distances (px) to the right of the tap at 100, 100. */
@@ -49,4 +49,21 @@ it('opens the lift and not one of the recorded tracks around it, when the finger
 })
 it('knows no lifts where they have no card', () => {
     expect(runAt(map([lift('lift-names', 0), lift('lift-lines', 0)]), tap)).toBeNull()
+})
+
+describe('runUnder', () => {
+    const named = (name: string, id: string) => ({layer: 'eu-covered-hit', at: 0, properties: {...est, id, name, seg: id}})
+    it('takes the run of the same name where slopes meet, with or without its number', () => {
+        const m = map([segment(0), named('Nordkarpiste', 'n'), named('Sonnenkarpiste 1', 's')])
+        for (const name of ['8a · Sonnenkarpiste 1', 'Sonnenkarpiste 1']) expect(runUnder(m, tap, name)).toMatchObject({estimate: {seg: 's'}})
+    })
+    it('leaves the section of the other slope to that one', () => {
+        const end = {...named('Sonnenkarpiste 1', 's'), properties: {...est, id: 's', name: 'Sonnenkarpiste 1', seg: 'n'}}
+        expect(runUnder(map([named('Nordkarpiste', 'n'), end, named('Sonnenkarpiste 1', 's')]), tap, 'Sonnenkarpiste 1')).toMatchObject({estimate: {seg: 's'}})
+        expect(runUnder(map([named('Nordkarpiste', 'n'), end]), tap, 'Sonnenkarpiste 1')).toMatchObject({estimate: {id: 's', seg: 'n'}})
+    })
+    it('takes what is there for a run without a name, or when none has it', () => {
+        const m = map([segment(0), named('Nordkarpiste', 'n')])
+        for (const name of [null, '4 · Elsewhere']) expect(runUnder(m, tap, name)).toEqual({segment: 's'})
+    })
 })

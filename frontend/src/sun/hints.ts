@@ -5,7 +5,9 @@ import type {LightState} from './light'
 import type {StringKey} from '../i18n'
 
 export interface Msg { key: StringKey; params?: Record<string, string | number> }
-export interface HintInput { cells: LightState[]; aspect: number | null; tempC: number | null; snow24: number | null; slot: number; forecast: boolean }
+export interface HintInput { cells: LightState[]; aspect: number | null; tempC: number | null; snow24: number | null; slot: number; forecast: boolean;
+    /** The snow model speaks for the snow (components/SnowTile.tsx), so only the light is said here. */
+    model?: boolean }
 
 const exposed = (s: LightState) => s === 'sun' || s === 'dim';
 
@@ -54,17 +56,17 @@ export function hints(i: HintInput): Msg[] {
     const exposure = cells.filter(exposed).length * STEP;
     const fresh = snow24 !== null && snow24 >= 5;
     if (exposure === 0) {
-        if (cells.includes('flat')) return [{key: 'sun.hint.flatAll'}, {key: 'sun.hint.firm'}];
+        if (cells.includes('flat')) return i.model ? [{key: 'sun.hint.flatAll'}] : [{key: 'sun.hint.flatAll'}, {key: 'sun.hint.firm'}];
         if (cells.length > 0 && cells.every(c => c === 'shade')) {
             const out: Msg[] = [{key: 'sun.hint.shadeAll'}];
-            if (i.forecast) out.push({key: fresh ? 'sun.hint.powder' : 'sun.hint.hardCold'});
+            if (i.forecast && !i.model) out.push({key: fresh ? 'sun.hint.powder' : 'sun.hint.hardCold'});
             return out;
         }
         return [];
     }
     const spanText = spans(cells).map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ');
     const out: Msg[] = [{key: 'sun.card.spans', params: {spans: spanText}}];
-    if (!i.forecast) return out;
+    if (!i.forecast || i.model) return out;
 
     const snow: Msg[] = [];
     if (tempC !== null) {

@@ -37,6 +37,11 @@ describe('special days', () => {
     expect(hints(base(strip('shade'), {snow24: 6}))).toEqual([{key: 'sun.hint.shadeAll'}, {key: 'sun.hint.powder'}]);
     expect(hints(base(strip('shade'), {snow24: 0}))).toEqual([{key: 'sun.hint.shadeAll'}, {key: 'sun.hint.hardCold'}]);
   });
+  it('leaves the snow to the snow model', () => {
+    expect(keys(hints(base(strip('flat'), {model: true})))).toEqual(['sun.hint.flatAll']);
+    expect(keys(hints(base(strip('shade'), {model: true})))).toEqual(['sun.hint.shadeAll']);
+    expect(keys(hints(base(sunFrom(6, 40), {tempC: 5, snow24: 9, model: true})))).toEqual(['sun.card.spans']);
+  });
   it('no forecast gives the spans line only', () => {
     const r = hints(base(sunFrom(6, 20), {forecast: false, tempC: 5, snow24: 9}));
     expect(r).toHaveLength(1);

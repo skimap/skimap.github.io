@@ -516,8 +516,17 @@ describe('buildStyle, sun view', () => {
 
     it('shows the sun layers and the neutral runs, hides the piste colours and the taps for descents', () => {
         for (const id of ['sun-pieces', 'sun-casing', 'sun-hit', 'sun-selected', 'pieces-neutral']) expect(visibility(s, id)).toBe('visible');
-        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segments-hit', 'segment-way-selected']) {
+        for (const id of ['pieces-piste', 'descents-hit', 'descent-selected', 'surface-wash', 'segment-way-selected']) {
             expect(visibility(s, id)).toBe('none');
+        }
+    });
+    it('still knows the slope under a finger, for its snow', () => {
+        const eu = {...MSUN, europe: 'v/v1/europe.pmtiles'};
+        for (const recorded of [true, false]) {
+            const v = buildStyle(eu, 'sun', 'en', null, null, 4, [], [], false, undefined, [], false, null, recorded);
+            expect(visibility(v, 'eu-runs-hit')).toBe('visible');
+            expect(visibility(v, 'segments-hit')).toBe(recorded ? 'visible' : 'none');
+            expect(visibility(v, 'eu-covered-hit')).toBe('visible');
         }
     });
     it('carries an empty sun source with the weather and tree credits', () => {
@@ -581,7 +590,7 @@ describe('buildStyle, European estimates', () => {
     it('hides them in the heat and sun views', () => {
         for (const view of ['heat', 'sun'] as const) {
             const s = buildStyle({...EU, sun: 'v/v1/sun.bin'}, view, 'en');
-            for (const id of EU_LAYERS) expect(visibility(s, id)).toBe('none');
+            for (const id of ['eu-runs', 'eu-pieces']) expect(visibility(s, id)).toBe('none');
         }
     });
 

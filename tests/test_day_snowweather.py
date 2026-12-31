@@ -33,7 +33,7 @@ def test_one_question_an_hour_for_a_place():
     assert (got.elev, got.start, len(got.hours["rain"])) == (2275.0, 1768521600, 3)
     assert c.weather.at(47.2, 12.7) is got and len(c.urls) == 1
     assert c.urls[0].startswith("http://127.0.0.1:1/v1/forecast?latitude=47.2&longitude=12.7&hourly=temperature_2m,")
-    assert "elevation" not in c.urls[0] and c.urls[0].endswith("&past_days=6&forecast_days=1&timezone=GMT")
+    assert "elevation" not in c.urls[0] and c.urls[0].endswith("&past_days=6&forecast_days=4&timezone=GMT")
     c.weather.at(47.21, 12.7)
     c.now += KEEP_S
     c.weather.at(47.2, 12.7)

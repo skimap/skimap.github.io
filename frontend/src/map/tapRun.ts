@@ -10,6 +10,8 @@ type Features = {properties: Record<string, unknown> | null; geometry?: unknown}
 export type Asked = [[number, number], [number, number]]
 export interface TapMap { getLayer(id: string): unknown; queryRenderedFeatures(box: Asked, o: {layers: string[]}): Features }
 export type Tapped = {segment: string} | {descent: number} | {estimate: Estimate} | {lift: Lift}
+/** A tap on a run of the Sun view: where, and the slope there. */
+export interface SunTap { at: LatLon; run: Tapped | null }
 
 /** A finger is wider than a run: with nothing right under it, the nearest within these many px is taken. The lines that
  *  are asked (`*-hit`) are 14 to 18 px wide themselves, so a tap may be some 16 px beside the middle of a run. */
@@ -53,4 +55,19 @@ export function liftAt(map: TapMap, point: {x: number; y: number}, at: LatLon): 
         if (lift) return lift
     }
     return null
+}
+
+/** The slope of a tapped run of the Sun view. Where slopes meet, the one of the run's own name is taken, not the one that
+ *  happens to lie on top; `name` can have the number in front ("8a · Sonnenkarpiste 1"). */
+export function runUnder(map: TapMap, {x, y}: {x: number; y: number}, name: string | null): Tapped | null {
+    const layers = ['eu-runs-hit', 'eu-covered-hit'].filter(id => map.getLayer(id)), parts = name?.split(' · ') ?? []
+    if (layers.length && parts.length) for (const pad of RINGS) {
+        const all = map.queryRenderedFeatures([[x - pad, y - pad], [x + pad, y + pad]], {layers})
+        const mine = ({properties}: Features[0]) => properties?.name === name || parts.includes(String(properties?.name))
+        // A run's end can lie in the section of the slope that it meets: a stretch with a section of its own comes first.
+        const others = new Set(all.filter(f => !mine(f)).map(f => f.properties?.seg)), own = all.filter(mine)
+        const estimate = pickEstimate(own.filter(f => !others.has(f.properties?.seg))) ?? pickEstimate(own)
+        if (estimate !== null) return {estimate}
+    }
+    return runAt(map, {x, y})
 }

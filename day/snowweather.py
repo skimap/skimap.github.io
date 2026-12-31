@@ -14,10 +14,11 @@ from collections import OrderedDict, namedtuple
 URL = "http://127.0.0.1:8789"
 VARIABLES = ("temperature_2m", "relative_humidity_2m", "visibility", "cloud_cover_low", "cloud_cover_mid", "snowfall", "rain",
              "showers", "wind_speed_10m", "direct_normal_irradiance", "diffuse_radiation")
+DAYS = 4  # the sun view shows today and two more days, and today begins before midnight GMT in the east
 PAST_DAYS = 6  # an answer may be two days old, and the model looks three days back from it
 KEEP_S = 3600
 FAILED_S = 60  # after a failure nobody asks again for this long
-PLACES = 200  # kept in memory, about 70 KB each
+PLACES = 200  # kept in memory, about 100 KB each
 AT_ONCE = 3
 TIMEOUT_S = 32  # a new area takes a few seconds, the very first after a restart up to half a minute
 MAX_BYTES = 1024 * 1024
@@ -67,7 +68,7 @@ class SnowWeather:
             if known:
                 return known
             url = (f"{self.url}/v1/forecast?latitude={place[0]}&longitude={place[1]}&hourly={','.join(VARIABLES)}"
-                   f"&past_days={PAST_DAYS}&forecast_days=1&timezone=GMT")
+                   f"&past_days={PAST_DAYS}&forecast_days={DAYS}&timezone=GMT")
             with self._open(url, timeout=TIMEOUT_S) as r:
                 weather = read_weather(json.loads(r.read(MAX_BYTES)))
         except Exception as e:  # said without the place

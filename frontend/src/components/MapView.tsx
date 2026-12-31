@@ -26,7 +26,7 @@ import {melt} from '../map/melt'
 import {reviveSources} from '../map/reviveSources'
 import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
-import {liftAt, runAt} from '../map/tapRun'
+import {liftAt, runAt, runUnder, type SunTap} from '../map/tapRun'
 import {AREA_ZOOM} from '../resort/useResort'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
@@ -83,7 +83,7 @@ interface MapViewProps {
     onHut: (h: Hut | null) => void;
     /** Another way of the planner was tapped: its place in the list that is drawn. */
     onWay?: (i: number) => void;
-    onSunEdge: (e: number | null) => void;
+    onSunEdge: (e: number | null, tap?: SunTap) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
     onPick: (at: [number, number]) => void;
@@ -252,7 +252,7 @@ export default function MapView(props: MapViewProps) {
             if (latest.current.layer === 'sun') {
                 if (!map.getLayer('sun-hit')) return;
                 const edge = pickEdge(map.queryRenderedFeatures([[e.point.x - SUN_TAP_PAD, e.point.y - SUN_TAP_PAD], [e.point.x + SUN_TAP_PAD, e.point.y + SUN_TAP_PAD]], {layers: ['sun-hit']}));
-                latest.current.onSunEdge(edge);
+                latest.current.onSunEdge(edge, edge === null ? undefined : {at, run: runUnder(map, e.point, latest.current.sunBlock?.edges[edge]?.name ?? null)});
                 latest.current.onLift?.(edge === null ? liftAt(map, e.point, at) : null);
                 return;
             }
@@ -271,9 +271,11 @@ export default function MapView(props: MapViewProps) {
             const estimate = run && 'estimate' in run ? run.estimate : null;
             latest.current.onEstimate?.(estimate, estimate === null ? null : at);
         });
+        // There in the Sun view as well, where a tap needs a run of its own.
+        const SLOPE_TAPS = ['segments-hit', 'eu-runs-hit', 'eu-covered-hit'];
         const hover = [OTHER_HIT, 'huts', 'segments-hit', 'descents-hit', 'eu-runs-hit', 'eu-covered-hit', 'sun-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names'];
         map.on('mousemove', e => {
-            const layers = hover.filter(id => map.getLayer(id));
+            const layers = hover.filter(id => map.getLayer(id) && !(latest.current.layer === 'sun' && SLOPE_TAPS.includes(id)));
             map.getCanvas().style.cursor = latest.current.picking ? 'crosshair'
                 : map.queryRenderedFeatures(e.point, {layers}).length
                     || (latest.current.onLift && drawsNames(latest.current.layer) && overLift(map, e.point)) ? 'pointer' : '';

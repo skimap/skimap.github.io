@@ -41,6 +41,22 @@ describe('share links', () => {
     expect((parseShared(`${base}&via=${Array(9).fill('47.1,12.1').join(';')}`) as {stops: unknown[]}).stops).toHaveLength(5)
   })
 
+  it('round-trips the breaks at the stops, and writes none when there are none', () => {
+    const link: SharedLink = {kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'red', noLifts: false, stops: [[47.12, 12.13], [47.14, 12.15]]}
+    const url = sharedUrl(BASE, {...link, pauses: [0, 45]}, '')
+    expect(new URL(url).searchParams.get('break')).toBe('0;45')
+    expect(parseShared(search(url))).toEqual({...link, pauses: [0, 45]})
+    expect(sharedUrl(BASE, {...link, pauses: [0, 0]}, '')).toBe(sharedUrl(BASE, link, ''))
+  })
+
+  it('keeps each break with its stop when another stop is broken, and takes only the breaks one can choose', () => {
+    const base = '?from=47.1,12.1&to=47.2,12.2&mode=fastest&via=47.12,12.13;x;47.14,12.15'
+    expect(parseShared(`${base}&break=15;30;90`)).toMatchObject({stops: [[47.12, 12.13], [47.14, 12.15]], pauses: [15, 90]})
+    expect(parseShared(`${base}&break=17;0;lunch`)).not.toHaveProperty('pauses')
+    expect(parseShared(`${base}&break=60`)).toMatchObject({pauses: [60, 0]})
+    expect(parseShared('?from=47.1,12.1&to=47.2,12.2&mode=fastest&break=60')).not.toHaveProperty('pauses')
+  })
+
   it('reads an old mode=nolifts link as fastest without lifts', () => {
     expect(parseShared('?from=47.1,12.1&to=47.2,12.2&mode=nolifts'))
       .toEqual({kind: 'route', from: [47.1, 12.1], to: [47.2, 12.2], mode: 'fastest', noLifts: true})

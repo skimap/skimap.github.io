@@ -142,8 +142,15 @@ body {
 .area-dot-near > * { opacity: 0; }
 @keyframes area-dot-in { from { transform: scale(0); } to { transform: scale(1); } }
 @keyframes area-name-in { from { opacity: 0; } to { opacity: 1; } }
+/* The stop chosen on the card of an own ski day. */
+.stop-mark { pointer-events: none; }
+.stop-mark > span {
+    display: block; width: 26px; height: 26px; border-radius: 9999px; border: 5px solid #141a26;
+    box-shadow: 0 0 0 3px #fff, inset 0 0 0 2px #fff, 0 1px 6px 3px rgba(0, 0, 0, .35);
+    animation: area-dot-in 300ms cubic-bezier(.2, 1.6, .4, 1) backwards;
+}
 @media (prefers-reduced-motion: reduce) {
-    .area-dot-mark, .area-dot-name { animation: none; transition: none; }
+    .area-dot-mark, .area-dot-name, .stop-mark > span { animation: none; transition: none; }
 }
 
 /* iOS 26+ blurs whatever lies under the status bar of a Home Screen web app, unless a full-width,

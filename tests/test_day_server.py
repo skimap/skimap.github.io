@@ -720,6 +720,44 @@ def test_the_stops_of_the_own_day(env, ec_k, monkeypatch):
     assert api.call("GET", "/day/uploads/nope/stops", token=t1)[0] == 404
 
 
+def test_correcting_a_stop(env, ec_k, monkeypatch):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    up = api.call("POST", "/day/uploads", token=t1, raw=GPX, headers={"Content-Type": "application/gpx+xml"})[1]
+    path = f"/day/uploads/{up['id']}/stops"
+    hut = {"kind": "hut", "s": 1500, "at": 1000, "p": [47.2, 12.7], "name": "Alm"}
+    lift = {"kind": "lift", "s": 300, "at": 4000, "p": [47.3, 12.8]}
+    monkeypatch.setattr(store_module, "stops_of", lambda gpx: [hut, lift])
+    fix = lambda at, kind, token=t1: api.call("POST", path, {"at": at, "kind": kind}, token)[:2]
+    as_lift = {**hut, "kind": "lift", "was": "hut"}
+    assert fix(1000, "lift") == (200, {"stops": [as_lift, lift]})  # also before the day was ever opened
+    assert fix(4000, "other") == (200, {"stops": [as_lift, {**lift, "kind": "other", "was": "lift"}]})
+    assert fix(4000, "wait")[1]["stops"][1] == {**lift, "kind": "wait", "was": "lift"}
+    assert fix(4000, None) == (200, {"stops": [as_lift, lift]})
+    assert api.call("GET", path, token=t1)[1] == {"stops": [as_lift, lift]}
+    monkeypatch.setattr(store_module, "STOPS_VERSION", 99)  # a new rule keeps it
+    assert api.call("GET", path, token=t1)[1] == {"stops": [as_lift, lift]}
+    assert fix(1000, "hut") == (200, {"stops": [hut, lift]})  # the estimate's own kind takes it off
+    assert store._db.execute("select stop_fixes from uploads").fetchone()[0] in (None, "[]")
+
+    for at, kind in ((1000, "nap"), (1000, ["lift"]), (1000, 1), ("1000", "lift"), (True, "lift"), (None, "lift"), (1000.5, "lift")):
+        assert fix(at, kind)[0] == 400, (at, kind)
+    assert api.call("POST", path, {"at": 1000}, t1)[0] == 400  # no kind is not "take it off"
+    assert fix(1001, "lift")[0] == 404 and fix(10 ** 30, "lift")[0] == 404
+    t2 = signed_in(api, ec.generate_private_key(ec.SECP256R1()), b"cred-two")
+    store._owners.add(store.account_for_token(t2))  # not even an owner
+    assert fix(1000, "lift", t2)[0] == 403 and fix(1000, "lift", None)[0] == 401
+    assert api.call("POST", "/day/uploads/nope/stops", {"at": 1000, "kind": "lift"}, t1)[0] == 404
+
+
+def test_a_correction_without_the_recording(env, ec_k):
+    api, store, _ = env
+    t1 = signed_in(api, ec_k, b"cred-one")
+    up = api.call("POST", "/day/uploads", token=t1, raw=GPX, headers={"Content-Type": "application/gpx+xml"})[1]
+    os.remove(store._original_path(up["id"]))
+    assert api.call("POST", f"/day/uploads/{up['id']}/stops", {"at": 1000, "kind": "lift"}, t1)[0] == 404
+
+
 def test_no_stops_without_the_recording(env, ec_k):
     api, store, _ = env
     t1 = signed_in(api, ec_k, b"cred-one")

@@ -6,7 +6,7 @@ import pytest
 
 from day import stops
 from day.gpx import plain_gpx
-from day.stops import stops_of, timed_stops
+from day.stops import corrected, stops_of, timed_stops
 
 M = 1 / 111195  # degrees of latitude in a metre
 LIFT, TOP = (47.0, 12.0), (47.0 + 1000 * M, 12.0)
@@ -51,7 +51,7 @@ def day(*steps):
 
 
 RIDE, DOWN = (1000, 1300, 400), (0, 1000, 200)
-kinds = lambda segments: [(k, round(e - s, -1)) for k, _, s, e in timed_stops(segments)]
+kinds = lambda segments: [(k, round(e - s, -1)) for k, _, s, e, _ in timed_stops(segments)]
 
 
 def test_a_wait_for_the_lift_and_for_others():
@@ -67,7 +67,7 @@ def test_a_wait_for_the_lift_and_for_others():
 def test_a_hut_by_its_distance_and_the_length(monkeypatch, away, seconds, kind):
     monkeypatch.setattr(Made, "huts", [(north(500), LIFT[1] + away * M / .682, "Alm")])
     got = timed_stops(day(RIDE, (500, 1150, 100), (seconds,), (0, 1000, 100), RIDE))
-    assert [(k, n) for k, n, *_ in got] == [(kind, "Alm" if kind == "hut" else "")]
+    assert [(k, n) for k, n, *_ in got] == [(kind, "Alm" if away <= 150 else "")]  # the name also for a correction
 
 
 def test_a_toilet_break_beside_the_lift(monkeypatch):
@@ -97,13 +97,15 @@ def test_a_lunch_is_often_one_hole_in_the_recording(monkeypatch):
     monkeypatch.setattr(Made, "huts", [(north(500), LIFT[1], "Alm")])
     (points,) = day(RIDE, (500, 1150, 100), (3000,), (0, 1000, 100), RIDE)
     inside = [p for p in points if not points[0][3] + 540 < p[3] < points[0][3] + 3450]
-    assert stops_of(plain_gpx([inside])) == [{"kind": "hut", "s": pytest.approx(3000, abs=60), "name": "Alm"}]
+    (stop,) = stops_of(plain_gpx([inside]))
+    assert (stop["kind"], stop["name"]) == ("hut", "Alm") and stop["s"] == pytest.approx(3000, abs=60)
 
 
 def test_out_to_the_terrace_and_back_is_one_visit(monkeypatch):
     monkeypatch.setattr(Made, "huts", [(north(500), LIFT[1], "Alm")])
     got = stops_of(plain_gpx(day(RIDE, (500, 1150, 100), (1200,), (400, 1150, 90), (500, 1150, 90), (900,), (0, 1000, 100))))
-    assert got == [{"kind": "hut", "s": pytest.approx(2280, abs=60), "name": "Alm"}]
+    assert [(s["kind"], s["name"]) for s in got] == [("hut", "Alm")] and got[0]["s"] == pytest.approx(2280, abs=60)
+    assert got[0]["p"][0] == pytest.approx(north(500), abs=20 * M)  # where the longer part was
 
 
 def test_the_way_home_and_a_night_are_not_stops():
@@ -129,7 +131,35 @@ def test_the_server_has_the_newest_huts():
     assert stops.HUTS_FILE.read_bytes() == (ROOT / "tools/huts.tsv.gz").read_bytes()  # python -m tools.huts writes both
 
 
-def test_the_answer_has_no_place_and_no_clock_time():
-    for s in stops_of(plain_gpx(day((180,), RIDE, (120,), DOWN))):
-        assert set(s) <= {"kind", "s", "name"} and s["s"] < 86400
-        json.dumps(s)
+def test_each_stop_says_when_and_where():
+    (points,) = day((180,), RIDE, (120,), DOWN)
+    got = stops_of(plain_gpx([points]))
+    assert [s["kind"] for s in got] == ["lift", "wait"]
+    assert got[0]["at"] == pytest.approx(points[0][3], abs=10) and got[1]["at"] == pytest.approx(points[0][3] + 580, abs=30)
+    assert got[0]["p"] == pytest.approx(LIFT, abs=20 * M) and got[1]["p"] == pytest.approx(TOP, abs=40 * M)
+    assert all(set(s) == {"kind", "s", "at", "p"} and type(s["at"]) is int for s in json.loads(json.dumps(got)))
+
+
+HUT = {"kind": "hut", "s": 600, "at": 1000, "p": [47, 12], "name": "Alm"}
+
+
+def test_a_correction_goes_to_its_stop():
+    wait = {**HUT, "kind": "wait", "at": 3000}
+    assert corrected([HUT, wait], [[1000, 1600, "lift"]]) == [{**HUT, "kind": "lift", "was": "hut"}, wait]
+    assert corrected([HUT], []) == [HUT] and corrected([], [[1000, 1600, "lift"]]) == []
+
+
+@pytest.mark.parametrize("at,s,kind", [
+    (1050, 540, "lift"),   # the new rules see it a little shorter
+    (1000, 300, "lift"), (1300, 300, "lift"),  # or as two
+    (1000, 1100, "lift"),  # or somewhat longer
+    (1000, 1300, "hut"),   # most of it is another stop now
+    (1600, 600, "hut"),    # the next one
+])
+def test_a_correction_outlives_new_rules(at, s, kind):
+    (got,) = corrected([{**HUT, "at": at, "s": s}], [[1000, 1600, "lift"]])
+    assert got["kind"] == kind and ("was" in got) == (kind == "lift")
+
+
+def test_a_correction_the_rules_now_agree_with_is_no_correction():
+    assert corrected([HUT], [[1000, 1600, "hut"]]) == [HUT]

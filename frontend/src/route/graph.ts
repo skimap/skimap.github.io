@@ -330,12 +330,15 @@ export interface Step {
 export type RouteResult =
     | {ok: true; steps: Step[]; total: number; lifts: number; steepest: number | null; steepestEst: boolean
         /** The places in between, in their order. */
-        stops?: PassedStop[]}
+        stops?: PassedStop[]
+        /** So many seconds of `total` are breaks at the stops; absent without breaks. */
+        pause?: number}
     /** `leg`: with stops, which leg has no way (0: from the start to the first stop). */
     | {ok: false; reason: 'start-off-network' | 'end-off-network' | 'no-route'; leg?: number}
 
-/** `step`: the step that begins at the stop (the number of steps when the way ends there); `at`: seconds from departure. */
-export interface PassedStop {step: number; at: number}
+/** `step`: the step that begins at the stop (the number of steps when the way ends there); `at`: seconds from departure;
+ *  `pause`: seconds of break there, absent without one. */
+export interface PassedStop {step: number; at: number; pause?: number}
 
 function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false, avoid?: ReadonlySet<number>): boolean {
     if (avoid?.has(ei)) return false

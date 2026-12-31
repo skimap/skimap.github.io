@@ -101,7 +101,7 @@ describe('PinBody meet here', () => {
 
 it('a route link opens with its stops and avoided places', () => {
     const route = {from: [47, 12] as [number, number], to: [47.1, 12.1] as [number, number], mode: 'blue' as const, noLifts: false};
-    const more = {stops: [[47.05, 12.05] as [number, number]], avoided: [{at: [47.02, 12.02] as [number, number], kind: 'lift' as const}]};
+    const more = {stops: [[47.05, 12.05] as [number, number]], pauses: [45], avoided: [{at: [47.02, 12.02] as [number, number], kind: 'lift' as const}]};
     expect(initialFromLink({kind: 'route', ...route, ...more})).toEqual({route: {...route, ...more}});
     expect(initialFromLink({kind: 'route', ...route})).toEqual({route});
 });

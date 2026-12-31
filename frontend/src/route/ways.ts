@@ -6,11 +6,14 @@ import type {RouteOk} from './follow'
 export const MAX_STOPS = 5
 export const MAX_AVOIDED = 5
 export const MAX_WAYS = 3
+/** The breaks to choose from at a stop, in minutes. */
+export const BREAKS = [15, 30, 45, 60, 90]
 
 /** slope: every slope within 50 m; lift: that lift; run: a whole slope, chosen by its name. */
 export type AvoidKind = 'slope' | 'lift' | 'run'
 export interface Avoided {at: LatLon; kind: AvoidKind}
-export interface TripOptions extends RouteOptions {stops?: LatLon[]}
+/** `pauses`: minutes of break at each of the stops. */
+export interface TripOptions extends RouteOptions {stops?: LatLon[]; pauses?: number[]}
 /** `used`: the seconds spent on each edge, in the order of the way. */
 export interface Way {result: RouteOk; used: Map<number, number>}
 
@@ -60,10 +63,10 @@ export function closedEdges(g: RouteGraph, avoided: Avoided[]): Set<number> {
 }
 
 /** planned() through the stops, in their order. */
-export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops = [], ...opts}: TripOptions = {}): Planned {
+export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops = [], pauses = [], ...opts}: TripOptions = {}): Planned {
     if (!stops.length) return planned(g, from, to, mode, opts)
     const steps: Step[] = [], passed: PassedStop[] = [], used = new Map<number, number>()
-    let time = 0, lifts = 0, steepest: number | null = null, steepestEst = false
+    let time = 0, resting = 0, lifts = 0, steepest: number | null = null, steepestEst = false
     let here = from
     const targets = [...stops, to]
     for (let leg = 0; leg < targets.length; leg++) {
@@ -84,11 +87,16 @@ export function trip(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, {stops
         time += r.total
         lifts += r.lifts
         if (r.steepest !== null && (steepest === null || r.steepest > steepest)) { steepest = r.steepest; steepestEst = r.steepestEst }
-        if (leg < stops.length) passed.push({step: steps.length, at: time})
+        if (leg < stops.length) {
+            const pause = (pauses[leg] ?? 0) * 60
+            passed.push({step: steps.length, at: time, ...(pause ? {pause} : {})})
+            time += pause
+            resting += pause
+        }
         const last = r.steps[r.steps.length - 1]?.coords.slice(-1)[0]
         here = last ? [last[1], last[0]] : targets[leg]
     }
-    return {result: {ok: true, steps, total: time, lifts, steepest, steepestEst, stops: passed}, used}
+    return {result: {ok: true, steps, total: time, lifts, steepest, steepestEst, stops: passed, ...(resting ? {pause: resting} : {})}, used}
 }
 
 export const asWay = (p: Planned): Way | null => p.result.ok ? {result: p.result, used: p.used} : null
@@ -106,10 +114,14 @@ const LESS_WALK_S = 60
 
 /** The seconds on foot. */
 export const walked = (r: RouteOk) => r.steps.reduce((n, s) => s.kind === 'walk' ? n + s.time : n, 0)
+/** The seconds without the breaks. */
+export const moving = (r: RouteOk) => r.total - (r.pause ?? 0)
 const walksLess = (w: Way, than: Way) => walked(w.result) <= walked(than.result) - LESS_WALK_S
 /** `w` does not take too long to show beside `first`. */
-const inTime = (w: Way, {result: {total}}: Way, less: boolean) =>
-    w.result.total <= (less ? total + LONGEST_S : Math.min(total + LONGEST_S, Math.max(total * LONGER, total + LONGER_S)))
+const inTime = (w: Way, first: Way, less: boolean) => {
+    const total = moving(first.result)
+    return moving(w.result) <= (less ? total + LONGEST_S : Math.min(total + LONGEST_S, Math.max(total * LONGER, total + LONGER_S)))
+}
 const ridesDown = (r: RouteOk) => r.steps.filter(s => s.down).length
 
 /** Enough of `w` is on stretches that `kept` does not use. */

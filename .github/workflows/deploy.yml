@@ -18,8 +18,10 @@ on:
 permissions:
   contents: read
 
+# GitHub keeps only one waiting run per group. A map build that was cancelled or failed starts a run here too, which
+# skips itself: it gets a group of its own, or it would push a waiting deploy out and the site would stay old.
 concurrency:
-  group: "pages"
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && format('skipped-{0}', github.run_id) || 'pages' }}
   cancel-in-progress: false
 
 jobs:

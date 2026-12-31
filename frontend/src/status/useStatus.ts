@@ -1,9 +1,10 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {LIVE_URL} from '../live/client'
 import {loadEuAreas, type EuArea} from '../map/euAreas'
+import type {Lift} from '../map/lifts'
 import type {Resort} from '../resort/resorts'
 import {type OwnStatus, useCorrections} from './corrections'
-import {closedAt, loadStatus, REUSE_MS, type ResortStatus} from './status'
+import {closedAt, loadStatus, REUSE_MS, type ResortStatus, stateOf} from './status'
 
 export interface Status {
     /** The reports for the shown ski area: undefined while they are on their way, empty where there are none. */
@@ -74,24 +75,45 @@ export function reportingNear(areas: EuArea[], places: [number, number][]): stri
     return areas.filter(a => a.status).map(a => ({id: a.id, km: km(a)})).filter(a => a.km <= AROUND_KM).sort((a, b) => a.km - b.km).slice(0, AT_MOST).map(a => a.id)
 }
 
+/** The areas with reports around some places; null until the list of areas is here. */
+function useAreasAround(places: [number, number][], areasUrl: string | undefined, on: boolean): string[] | null {
+    const [found, setFound] = useState<{text: string; areas: string[]} | null>(null)
+    // a skier who moves asks for nothing new
+    const text = JSON.stringify(places.map(p => p.map(v => Math.round(v * 20) / 20)))
+    useEffect(() => {
+        const at = JSON.parse(text) as [number, number][]
+        if (!on || !LIVE_URL || !areasUrl || !at.length) return
+        let live = true
+        const got = (areas: string[]) => { if (live) setFound({text, areas}) }
+        loadEuAreas(areasUrl).then(all => got(reportingNear(all, at)), () => got([])) // no list: no reports
+        return () => { live = false }
+    }, [text, areasUrl, on])
+    return found?.text === text ? found.areas : null
+}
+
+const NO_AREAS: string[] = []
 const NOWHERE = new Map<string, string>()
 
 /** What today's reports call closed around some places: line -> the time of the report. The map may never have been there:
  *  a route can come from a link. The same map as long as nothing changes. */
 export function useClosedAround(places: [number, number][], areasUrl: string | undefined, status: Status | undefined): ReadonlyMap<string, string> {
-    const [areas, setAreas] = useState<string[]>([])
-    // a skier who moves asks for nothing new
-    const text = JSON.stringify(places.map(p => p.map(v => Math.round(v * 20) / 20)))
-    useEffect(() => {
-        const at = JSON.parse(text) as [number, number][]
-        if (!status || !LIVE_URL || !areasUrl || !at.length) return
-        let live = true
-        loadEuAreas(areasUrl).then(all => { if (live) setAreas(reportingNear(all, at)) }, () => { /* no list: no reports */ })
-        return () => { live = false }
-    }, [text, areasUrl, status === undefined]) // eslint-disable-line react-hooks/exhaustive-deps
+    const areas = useAreasAround(places, areasUrl, status !== undefined) ?? NO_AREAS
     const now = status?.now ?? START
     const {all} = useReports(areas, areasUrl, now)
     const next = useMemo(() => status ? closedAt([...all, ...status.all], now) : NOWHERE, [all, status?.all, now]) // eslint-disable-line react-hooks/exhaustive-deps
     return useSame(next, JSON.stringify([...next].sort()))
 }
 const START = new Date(0)
+
+/** All that is reported around a lift. The map asks only for the area it shows, and the lift can belong to the next one.
+ *  `waiting`: the answer that has it can still come. */
+export function useReportsAround(lift: Lift | null, areasUrl: string | undefined, status: Status): {all: ResortStatus[]; waiting: boolean} {
+    const known = lift !== null && stateOf([lift.id], status.all, status.now) !== null
+    const asked = lift !== null && !known && !!LIVE_URL && !!areasUrl
+    const areas = useAreasAround(asked ? [lift.at] : [], areasUrl, asked)
+    const {seen, all} = useReports(asked && areas ? areas : NO_AREAS, areasUrl, status.now)
+    return {
+        all: useMemo(() => [...new Map([...status.all, ...all].map(s => [s.ties.key, s])).values()], [status.all, all]),
+        waiting: asked && (areas === null || areas.some(a => !seen.has(a))),
+    }
+}

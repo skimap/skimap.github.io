@@ -267,17 +267,19 @@ async function touchDrag(page, x, y, dy, ms) {
     await cdp.detach();
 }
 
-/** A screen point on a descent, inside the free middle of the screen (no controls or legend). */
+/** A screen point on a descent, inside the free middle of the screen (no controls or legend), and not on a lift, which would open instead. */
 const descentPoint = page => page.evaluate(() => {
     const m = window.__map;
     const {width, height} = m.getCanvas().getBoundingClientRect();
     const inside = q => q.x > 40 && q.x < width - 40 && q.y > 90 && q.y < height * 0.55;
+    const lifts = ['lift-lines', 'lift-names'].filter(id => m.getLayer(id));
+    const onLift = q => lifts.length > 0 && m.queryRenderedFeatures([[q.x - 8, q.y - 8], [q.x + 8, q.y + 8]], {layers: lifts}).length > 0;
     for (const f of m.queryRenderedFeatures({layers: ['descents-hit']})) {
         const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
         for (const line of lines) {
             for (const xy of line) {
                 const q = m.project(xy);
-                if (inside(q)) {
+                if (inside(q) && !onLift(q)) {
                     const hits = m.queryRenderedFeatures([q.x, q.y], {layers: ['descents-hit']});
                     if (hits.length) return {x: q.x, y: q.y, d: hits[0].properties.d};
                 }
@@ -309,7 +311,9 @@ const emptyPoint = page => page.evaluate(() => {
     const {width, height} = m.getCanvas().getBoundingClientRect();
     for (let y = 125; y < height * 0.5; y += 17) {
         for (let x = 30; x < width - 70; x += 17) {
-            const box = [[x - 12, y - 12], [x + 12, y + 12]];
+            const box = [[x - 12, y - 12], [x + 12, y + 12]], wide = [[x - 19, y - 19], [x + 19, y + 19]];
+            const lifts = ['lift-lines', 'lift-names'].filter(id => m.getLayer(id));
+            if (lifts.length && m.queryRenderedFeatures(wide, {layers: lifts}).length) continue;
             if (!m.queryRenderedFeatures(box, {layers: ['descents-hit', 'ski-areas-clusters', 'ski-areas-points', 'ski-areas-names', 'resort-names']}).length) {
                 return {x, y};
             }
@@ -683,7 +687,7 @@ async function planned(sheet, timeout = 15000) {
     await sheet.locator('[inert]').first().waitFor({state: 'detached', timeout: 5000});
 }
 // the minimised bar leaves the arrival out: it would go stale
-const BAR_SUMMARY = /^(\d+ h ?)?(\d+ min)?( · \d+ lifts?)?$/;
+const BAR_SUMMARY = /^(?=\d)(\d+ h ?)?(\d+ min)?( · \d+ lifts?)?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {
@@ -5376,11 +5380,29 @@ async function namesScenario(browser) {
 /** What is open at a ski area: the card, its list, the snow on the map and its switch. The live server's answer and the
  *  build's list are made up here, around a lift and a slope that the map has. */
 async function statusScenario(browser) {
+    /** A lift of the map with a place about the middle of its line that is on the screen, clear of the windows, with no slope under a finger. */
+    const bareLift = (page, id = null) => page.evaluate(want => {
+        const map = window.__map, {clientWidth: w, clientHeight: h} = map.getContainer();
+        const slopes = ['segments-hit', 'eu-pieces', 'lift-names'].filter(l => map.getLayer(l));
+        for (const f of map.queryRenderedFeatures({layers: ['lift-lines']}).filter(f => want === null || f.properties.id === want)) {
+            for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) for (let i = 1; i < line.length; i++) for (let k = 6; k <= 14; k++) {
+                const {x, y} = map.project([0, 1].map(j => line[i - 1][j] + (line[i][j] - line[i - 1][j]) * k / 20));
+                if (x < 40 || x > w - (w < 640 ? 80 : 460) || y < 220 || y > (w < 640 ? h / 2 + 60 : h - 150)) continue;
+                if (!map.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], {layers: slopes}).length) return {id: f.properties.id, name: f.properties.name, x, y};
+            }
+        }
+        return null;
+    }, id);
     const rows = manifest.areas ? JSON.parse(fs.readFileSync(path.join(site, manifest.areas), 'utf8')) : null;
     const area = rows?.areas.find(a => /Kitzsteinhorn/.test(a.name ?? ''));
     if (!area || !manifest.europe) {
         console.log('skipped status: the site has no list of areas, or no official runs');
         return;
+    }
+    const hasRoutesHere = !!manifest.routes, liftEnds = new Map();
+    if (hasRoutesHere) {
+        const net = JSON.parse(fs.readFileSync(path.join(site, manifest.routes), 'utf8'));
+        for (const e of net.edges) if (e[2] === 0) liftEnds.set(net.runs[e[6]][0], [...liftEnds.get(net.runs[e[6]][0]) ?? [], net.nodes[e[0]]]);
     }
     const VEIL = ['closed-runs', 'closed-covered', 'closed-lifts'];
     const open = async (page, lines) => {
@@ -5406,10 +5428,11 @@ async function statusScenario(browser) {
             await idle(page);
             lines = await page.evaluate(() => {
                 const all = window.__map.querySourceFeatures('europe', {sourceLayer: 'names'}).filter(f => f.properties.id);
-                const lift = all.find(f => f.properties.kind === 'lift');
                 const run = window.__map.querySourceFeatures('europe', {sourceLayer: 'eu_covered'}).concat(window.__map.querySourceFeatures('europe', {sourceLayer: 'eu_runs'})).find(f => f.properties.id);
-                return lift && run ? {lift: lift.properties.id, run: run.properties.id, at: [12.679, 47.1945]} : null;
+                return run ? {run: run.properties.id, at: [12.679, 47.1945]} : null;
             });
+            const lift = await bareLift(page);
+            lines = lines && lift && {...lines, lift: lift.id, name: lift.name};
             check(lines, 'the map has a lift and a slope at Kaprun');
         }
         let days = 0, down = false;
@@ -5451,6 +5474,49 @@ async function statusScenario(browser) {
         check(got.every(n => n === 0), `switched off, nothing is faint (got ${got})`);
         await sw.click();
 
+        step(`status ${name}: the card of a faint lift says why, and takes "It is open"`);
+        await open(page, lines);
+        for (let i = 0; i < 40 && !(await veiled())[2]; i++) await page.waitForTimeout(250);
+        await idle(page);
+        const spot = await bareLift(page, lines.lift);
+        check(spot, 'the lift has a bare place on the screen');
+        const place = await placeAt(page, spot);
+        await tap(page, phone, spot.x, spot.y);
+        const card = page.getByRole('dialog', {name: lines.name, exact: true});
+        await card.waitFor({timeout: 5000});
+        const words = (await card.getByTestId('lift-sheet').innerText()).replace(/\s+/g, ' ');
+        check(/^Gondola Closed, as of 1[23]:\d\d It is open That is why it is faint on the map\.$/.test(words), `the card says why (${words})`);
+        const opens = card.getByRole('button', {name: 'It is open'});
+        check((await opens.boundingBox()).height >= 36, 'the button is easy to hit');
+        await rested(page);
+        await idle(page);
+        check((await veiled())[2] === 0, 'the lift shows in full while its card is open');
+        const now = await spotOf(page, place), top = (await card.boundingBox()).y;
+        check(!phone || now.y < top, `the tapped place stays above the card (${JSON.stringify(now)}, ${top})`);
+        await page.screenshot({path: path.join(out, `status-${name}-lift.png`)});
+        await opens.click();
+        await card.getByText('You marked it open for today').waitFor({timeout: 5000});
+        check(await card.getByText('That is why it is faint on the map.').count() === 0, 'it is not faint any more');
+        await card.getByRole('button', {name: 'Undo'}).click();
+        await card.getByText('That is why it is faint on the map.').waitFor({timeout: 5000});
+        await opens.click();
+        await card.getByRole('button', {name: 'Close'}).click();
+        await card.waitFor({state: 'detached', timeout: 5000});
+        await idle(page);
+        check((await veiled())[2] === 0, 'closing the card does not make it faint again');
+        const label = await page.evaluate(() => {
+            const map = window.__map, {clientWidth: w, clientHeight: h} = map.getContainer();
+            for (const on of [true, false]) for (let y = 220; y < h - 200; y += 4) for (let x = 20; x < w - (w < 640 ? 80 : 460); x += 4) {
+                const f = map.queryRenderedFeatures([x, y], {layers: ['lift-names']})[0];
+                if (f && (!on || map.queryRenderedFeatures([x, y], {layers: ['segments-hit']}).length)) return {x, y, on, name: f.properties.name};
+            }
+            return null;
+        });
+        check(label, 'the name of a lift is on the screen');
+        console.log(`  the name of a lift${label.on ? ', on a slope' : ''}: ${label.name}`);
+        await tap(page, phone, label.x, label.y);
+        await page.getByRole('dialog', {name: label.name, exact: true}).getByTestId('lift-sheet').waitFor({timeout: 5000});
+
         step(`status ${name}: a report of yesterday says so and marks nothing; without the server the last one stays`);
         for (const [what, set] of [['yesterday', () => { days = 1; }], ['no server', () => { down = true; }]]) {
             set();
@@ -5469,6 +5535,19 @@ async function statusScenario(browser) {
         await page.waitForTimeout(2000);
         got = await veiled();
         check(got.every(n => n === 0), `yesterday's report marks nothing (got ${got})`);
+        const old = await bareLift(page, lines.lift);
+        await tap(page, phone, old.x, old.y);
+        await card.waitFor({timeout: 5000});
+        const said = (await card.getByTestId('lift-sheet').innerText()).replace(/\s+/g, ' ');
+        check(/^Gondola Yesterday at 1[23]:\d\d: closed$/.test(said), `the card gives the day, and does not call it faint (${said})`);
+        if (hasRoutesHere) {
+            await card.getByRole('button', {name: 'Route here'}).click();
+            await page.getByRole('button', {name: lines.name}).first().waitFor({timeout: 30000});
+            const goal = await page.waitForFunction(() => window.__map.getSource('pins')?._data?.geojson?.features ?? window.__map.getSource('pins')?._data?.features, null, {timeout: 5000}).then(h => h.jsonValue());
+            const [x, y] = goal.at(-1).geometry.coordinates;
+            const ends = liftEnds.get(lines.name) ?? [];
+            check(ends.some(([lon, lat]) => Math.hypot(lon - x, lat - y) < 1e-4), `the way leads to the bottom station (${[x, y]}, ${JSON.stringify(ends)})`);
+        }
         check(errors.length === 0, `no page errors (${errors.join('; ')})`);
         await context.close();
         console.log(`OK status ${name} ${size.width}x${size.height}`);

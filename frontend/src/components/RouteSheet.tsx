@@ -19,6 +19,7 @@ import {sunOn} from '../sun/routeSun'
 import {useWays, type RouteSun, type Trouble, type WaysFor} from '../route/useWays'
 import {addAvoided, addStop, dropDone, removeStop, reverseStops, setPause, swapStops, usePlaces, type Places} from '../route/usePlaces'
 import {avoidedName, closedEdges, closedLines, moving, type Avoided, type AvoidKind} from '../route/ways'
+import {liftFoot, type AimedLift} from '../route/liftFoot'
 import {liftsCloseFlag, nearestName, type LatLon, type Mode, type PassedStop, type RouteResult, type Step} from '../route/graph'
 import type {Departure} from '../route/plan'
 import type {SharedLink} from '../route/share'
@@ -541,10 +542,10 @@ export function leaveRouteWindow(picking: Which | null, onPicking: (w: Which | n
     onClose();
 }
 
-/** What a new route starts with. */
-export interface RouteInitial {from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; pauses?: number[]; avoided?: Avoided[]}
-/** A stop or a place to avoid from another card; a new object each time. `kind`: what was tapped, when the card knows. */
-export interface AddPlace {what: 'stop' | 'avoid'; at: LatLon; kind?: AvoidKind; name?: string | null}
+/** What a new route starts with. `lift`: `to` is a place on this lift, and the way leads to its bottom station. */
+export interface RouteInitial {lift?: AimedLift; from?: LatLon; to?: LatLon; mode?: Mode; noLifts?: boolean; sunny?: boolean; stops?: LatLon[]; pauses?: number[]; avoided?: Avoided[]}
+/** A stop or a place to avoid from another card; a new object each time. `kind`: what was tapped, when the card knows. `lift`: a stop there is at its bottom station. */
+export interface AddPlace {what: 'stop' | 'avoid'; at: LatLon; kind?: AvoidKind; name?: string | null; lift?: AimedLift}
 /** The route as the rest of the app sees it. `stops`: what its stops are called. */
 export interface PlannedRoute {route: RouteOk; to: LatLon; depart: Date; stops: string[]}
 
@@ -625,6 +626,8 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useBackClose(open && !covered && !wide, leave);
     const [from, setFrom] = useState<FromPoint>(() => initial?.from ? {kind: 'map', at: initial.from} : {kind: 'location', at: null});
     const [to, setTo] = useState<LatLon | null>(initial?.to ?? null);
+    /** The lift that `to` is on, until the network has told where it begins. */
+    const [aim, setAim] = useState<AimedLift | null>(initial?.lift ?? null);
     const [mode, setMode] = useState<Mode>(initial?.mode ?? 'fastest');
     const [noLifts, setNoLifts] = useState(initial?.noLifts ?? false);
     const [sunny, setSunnyState] = useState(() => initial?.sunny ?? readSunny());
@@ -660,7 +663,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const {status: sunStatus, field} = useRouteSun({manifest, enabled: open && hasSun && (sunny || to !== null), at: from.at});
     // Moving is no change of plan: the way that was chosen stays chosen.
     const intent = JSON.stringify([following || from.kind === 'location' ? 'me' : from.at, to, mode, noLifts, sunny, stops, avoided, [...known ?? []], off]);
-    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to, mode, noLifts, sunny, field, sunStatus, stops: ahead, pauses: pausesAhead, avoid, shut, leave: leaveAt, close, following, until, again, intent});
+    const {computed, choose: chooseWay} = useWays({graph, open, from: from.at, to: aim ? null : to, mode, noLifts, sunny, field, sunStatus, stops: ahead, pauses: pausesAhead, avoid, shut, leave: leaveAt, close, following, until, again, intent});
 
     // "My location" asks for a position. Only the newest request counts, and a late failure leaves a
     // start the person tapped meanwhile alone.
@@ -723,6 +726,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         const hut = hutAt(huts, at);
         return hut ? hut.name ?? t(HUT_LABEL[hut.kind]) : (graph && nearestName(graph, at)) ?? t('route.pointOnMap');
     }, [names, graph, huts, t]);
+
+    useEffect(() => {
+        if (!aim || !graph || !to) return;
+        const foot = liftFoot(graph, aim, to) ?? to;
+        setNames(n => ({...n, [placeKey(foot)]: aim.name}));
+        setTo(foot);
+        setAim(null);
+    }, [aim, graph, to]);
 
     const stopNames = useRef<string[]>([]);
     stopNames.current = ahead.map(nameOf);
@@ -858,7 +869,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         // Nothing to avoid under the tap: the next tap can be a better one.
         if (which === 'stop' ? !put(addStop(places, at)) : which === 'avoid' && !put(addAvoided(places, graph!, at, kind))) return;
         if (name) setNames(n => ({...n, [placeKey(at)]: name}));
-        if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else if (which === 'to') setTo(at);
+        if (which === 'from') { setFrom({kind: 'map', at}); setNoLocation(false); } else if (which === 'to') { setTo(at); setAim(null); }
         setListOpen(false);
         onPicking(null);
     };
@@ -874,8 +885,9 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     useEffect(() => {
         if (!add || seen.current.add === add) return;
         seen.current.add = add;
-        chooseRef.current(add.what, add.at, add.name, add.kind);
-    }, [add]);
+        const foot = add.what === 'stop' && add.lift && graph ? liftFoot(graph, add.lift, add.at) : null;
+        chooseRef.current(add.what, foot ?? add.at, add.name, add.kind);
+    }, [add]); // eslint-disable-line react-hooks/exhaustive-deps
     const mark = useRef<HTMLDivElement>(null);
     const [cardBottom, setCardBottom] = useState(0);
     const picker = picking ? <PlacePicker key={picking} graph={graph} huts={huts} avoid={picking === 'avoid'} onPick={(at, name, kind) => choose(picking, at, name, kind)}
@@ -887,6 +899,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         setNoLocation(false);
         setFrom(sw.from);
         setTo(sw.to);
+        setAim(null);
         setPlaces(reverseStops);
     };
 

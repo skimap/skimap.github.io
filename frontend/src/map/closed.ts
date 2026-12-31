@@ -17,15 +17,19 @@ const LIFTS_FROM = 13
 const isClosed = (closed: string[]): ExpressionSpecification =>
     ['in', ['slice', ['to-string', ['get', 'id']], 0, ID_LENGTH], ['literal', closed]]
 
-/** `full` where nothing is closed there, less for a closed lift or slope. */
-export const faint = (full: number, closed: string[]): number | ExpressionSpecification =>
-    closed.length ? ['case', isClosed(closed), full * FAINT, full] : full
+/** `full` where nothing is closed there, less for a closed lift or slope. The `picked` one shows as it is. */
+export function faint(full: number, closed: string[], picked: string | null = null): number | ExpressionSpecification {
+    const mine: [ExpressionSpecification, number][] = picked === null ? [] : [[['==', ['get', 'id'], picked], 1]]
+    const cases = [...mine, ...(closed.length ? [[isClosed(closed), full * FAINT] as const] : [])].flat()
+    return cases.length ? ['case', ...cases, full] as unknown as ExpressionSpecification : full
+}
 
-/** The lines to lay snow over, by layer: the closed slopes, a picked one left out so that it shows, and the lifts. */
-export function veilFilters(closed: string[], picked: string | null): Record<'closed-runs' | 'closed-covered' | 'closed-lifts', FilterSpecification> {
+/** The lines to lay snow over, by layer: the closed slopes and lifts. The picked slope and `lift` are left out, so that they show. */
+export function veilFilters(closed: string[], picked: string | null, lift: string | null = null): Record<'closed-runs' | 'closed-covered' | 'closed-lifts', FilterSpecification> {
     const only = (...more: ExpressionSpecification[]) => (closed.length ? ['all', isClosed(closed), ...more] : ['boolean', false]) as FilterSpecification
-    const slopes = picked === null ? only() : only(['!=', ['get', 'id'], picked])
-    return {'closed-runs': slopes, 'closed-covered': slopes, 'closed-lifts': only(['==', ['get', 'kind'], 'lift'])}
+    const but = (id: string | null): ExpressionSpecification[] => id === null ? [] : [['!=', ['get', 'id'], id]]
+    const slopes = only(...but(picked))
+    return {'closed-runs': slopes, 'closed-covered': slopes, 'closed-lifts': only(['==', ['get', 'kind'], 'lift'], ...but(lift))}
 }
 
 /** About 40 m on the ground. */
@@ -33,8 +37,8 @@ const SLOPE_WIDTH: ExpressionSpecification = ['interpolate', ['exponential', 2],
 
 /** The snow: `slopes` go above the colours of the slopes, `lift` above the recorded rides, `liftWidth` wide, and under the
  *  slopes. */
-export function veilLayers(closed: string[], picked: string | null, shown: boolean, liftWidth: ExpressionSpecification) {
-    const filters = veilFilters(closed, picked)
+export function veilLayers(closed: string[], picked: string | null, shown: boolean, liftWidth: ExpressionSpecification, pickedLift: string | null = null) {
+    const filters = veilFilters(closed, picked, pickedLift)
     const veil = (id: keyof typeof filters, layer: string, minzoom: number, width: ExpressionSpecification): LineLayerSpecification => ({
         id, type: 'line', source: 'europe', 'source-layer': layer, minzoom, filter: filters[id],
         layout: {visibility: shown ? 'visible' : 'none', 'line-join': 'round'},

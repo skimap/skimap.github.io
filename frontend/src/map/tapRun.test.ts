@@ -31,3 +31,22 @@ it('finds nothing on an empty hillside', () => {
 it('works on a map without sections or official runs', () => {
     expect(runAt(map([descent(0)], ['segments-hit', 'eu-runs-hit', 'eu-covered-hit']), tap)).toEqual({descent: 7})
 })
+
+const HERE: [number, number] = [47, 12]
+const lift = (layer: 'lift-lines' | 'lift-names', at: number) => ({layer, at, properties: {id: 'l', name: 'Bahn'}, geometry: {type: 'LineString', coordinates: [[12, 47], [12, 47.01]]}})
+it('opens a lift by its name before anything, and by its line only where no slope is', () => {
+    expect(runAt(map([segment(0), lift('lift-names', 0)]), tap, HERE)).toMatchObject({lift: {id: 'l'}})
+    expect(runAt(map([segment(0), lift('lift-lines', 0)]), tap, HERE)).toEqual({segment: 's'})
+    // where an official run crosses it, and where one runs beside it
+    const run = (at: number) => [estimate(0), {layer: 'eu-pieces', at, properties: {}}]
+    expect(runAt(map([...run(3), lift('lift-lines', 0)]), tap, HERE)).toMatchObject({estimate: {id: 'e'}})
+    expect(runAt(map([...run(8), lift('lift-lines', 0)]), tap, HERE)).toMatchObject({lift: {id: 'l'}})
+    expect(runAt(map([estimate(4), lift('lift-lines', 12)]), tap, HERE)).toMatchObject({estimate: {id: 'e'}})
+})
+it('opens the lift and not one of the recorded tracks around it, when the finger is on it', () => {
+    expect(runAt(map([descent(0), lift('lift-lines', 5)]), tap, HERE)).toMatchObject({lift: {id: 'l'}})
+    expect(runAt(map([descent(0), lift('lift-lines', 9)]), tap, HERE)).toEqual({descent: 7})
+})
+it('knows no lifts where they have no card', () => {
+    expect(runAt(map([lift('lift-names', 0), lift('lift-lines', 0)]), tap)).toBeNull()
+})

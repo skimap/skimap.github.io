@@ -52,7 +52,7 @@ describe('estimateTitle', () => {
 
 describe('tap order', () => {
     it('is the one of runAt (map/tapRun.test.ts), which the map asks at every tap', () => {
-        expect(readProjectFile('src/components/MapView.tsx')).toContain('runAt(map, e.point)');
+        expect(readProjectFile('src/components/MapView.tsx')).toContain('runAt(map, e.point, ');
     });
     it('opens the estimate sheet from SkiMap', () => {
         const src = readProjectFile('src/components/SkiMap.tsx');

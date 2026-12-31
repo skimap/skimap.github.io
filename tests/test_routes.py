@@ -66,7 +66,7 @@ def test_format_2_shape(tmp_path):
     r = make(tmp_path, [lift('A', 'gondola', (-1000, 0), (0, 660))],
              [run('r', [(50.123, 600.456), (50.3, 0.7)], ref='1')])
     assert r['format'] == 2 and 'ids' not in r
-    assert all(len(e) == (8 if e[2] == WALK else 9) and 0 <= e[0] < len(r['nodes']) and 0 <= e[1] < len(r['nodes']) for e in r['edges'])
+    assert all(len(e) in {WALK: (8,), LIFT: (9,), SKI: (9, 12)}[e[2]] and 0 <= e[0] < len(r['nodes']) and 0 <= e[1] < len(r['nodes']) for e in r['edges'])
     assert all(isinstance(e[3], int) for e in r['edges'])
     assert all(len(str(c).split('.')[-1]) <= 5 for g in r['geoms'] for p in g for c in p)
     assert all(len(str(c).split('.')[-1]) <= 5 for p in r['nodes'] for c in p)
@@ -296,3 +296,20 @@ def test_an_edge_names_the_lines_of_the_map_it_is_made_of(tmp_path):
 def test_a_stretch_of_two_slopes_names_both(tmp_path):
     r = make(tmp_path, [], [run('long', [(0, 900), (0, 0)]), run('short', [(300, 700), (5, 500), (5, 200), (300, 0)])])
     assert ['long', 'short'] in [sorted(r['lines'][i] for i in e[8]) for e in of_kind(r, SKI)]
+
+
+def test_a_ski_edge_ends_with_its_steepest_100_m_and_where_they_begin(tmp_path):
+    prof = [20.0] * 40 + [48.0] * 10 + [20.0] * 11
+    r = make(tmp_path, runs=[run('r', [(0, 600), (0, 0)])], profiles={'r': prof})
+    e, = of_kind(r, SKI)
+    assert e[4] == 20.0 and e[9:] == [0, 48, 400]
+
+
+def test_a_ski_edge_with_unknown_heights_has_no_steepest_part(tmp_path):
+    e, = of_kind(make(tmp_path, runs=[run('r', [(0, 600), (0, 0)])]), SKI)
+    assert len(e) == 9
+
+
+def test_the_steepest_part_comes_from_the_terrain_model_without_phones(tmp_path):
+    e, = of_kind(make(tmp_path, runs=[run('r', [(0, 0), (0, 600)])], heights=plane(30)), SKI)
+    assert e[9:] == [0, 30, 0]

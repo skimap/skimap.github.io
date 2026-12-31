@@ -29,6 +29,10 @@ type LonLat = [number, number]
 const LIFT = 0, SKI = 1, WALK = 2
 /** Riding a gondola down counts this much more, in seconds, when ways are compared: it is for where no slope leads. */
 const DOWN_COST_S = 3600
+/** With a limit, a slope whose steepest 100 m are over it counts this much more for every point over, in seconds, when ways
+ *  are compared: they are gone around where another way exists, and stay in the way where none does. */
+const STEEP_COST_S = 180
+const STEEP_PART_M = 100
 /** A walk shorter than this is no step of its own: a position is not known better. */
 const SHORT_WALK_M = 25
 const NODE_SNAP_M = 300
@@ -65,6 +69,8 @@ export interface RouteGraph {
         len: number
         /** a lift ridden down (a gondola, cable car or funicular) */
         down?: boolean
+        /** a slope: the grade of its steepest 100 m, which `grade` may hide, and the metres from its start to them */
+        steep?: {grade: number; from: number}
         /** walks: the seconds this counts when ways are compared: where skiing comes first, and for the quickest way */
         cost?: number
         quick?: number
@@ -110,7 +116,7 @@ function addWalks(edges: RouteGraph['edges'], z: (number | null)[]): void {
         if (e.kind !== SKI || e.geom < 0 || e.grade === null || e.grade > CLIMB_GRADE || bothWays.has(`${e.to}-${e.from}`)) continue
         e.back = edges.length
         edges.push({...e, from: e.to, to: e.from, kind: WALK, ...onFoot(e.len, rise(e.to, e.from) ?? e.len * e.grade / 100, false),
-            name: null, run: -1, back: undefined, up: i})
+            name: null, run: -1, back: undefined, steep: undefined, up: i})
     }
 }
 
@@ -150,6 +156,7 @@ export function parseRoutes(json: unknown): RouteGraph {
                 max: (e[4] ?? null) as number | null, avg: null, n: 0,
                 name: run >= 0 ? runs[run]?.label ?? null : null, geom: e[7] as number,
                 grade: (e[4] ?? null) as number | null, est: e[5] === 1, run, len: lenOf(e[7] as number), ...(its.length ? {lines: its} : {}),
+                ...(typeof e[10] === 'number' && typeof e[11] === 'number' ? {steep: {grade: e[10], from: e[11]}} : {}),
             }
         })
     } else {
@@ -309,6 +316,8 @@ export interface Step {
     time: number
     /** typical grade % (ski only) */
     grade: number | null
+    /** the grade % of its steepest 100 m, where that is known (ski only) */
+    steep?: number
     /** [lon, lat] */
     coords: [number, number][]
     /** seconds from departure */
@@ -343,6 +352,24 @@ function allowed(g: RouteGraph, ei: number, mode: Mode, noLifts = false, avoid?:
     if (e.up !== undefined && avoid?.has(e.up)) return false
     if (e.kind !== SKI || mode === 'fastest') return true
     return e.grade !== null && e.grade <= GRADE_LIMIT[mode]
+}
+
+/** The grade of the steepest 100 m of an edge when at least half of them are between two fractions of its length. */
+function steepBetween(e: RouteGraph['edges'][number], f0: number, f1: number): number | undefined {
+    if (!e.steep) return undefined
+    const {grade, from} = e.steep
+    return Math.min(f1 * e.len, from + STEEP_PART_M) - Math.max(f0 * e.len, from) >= STEEP_PART_M / 2 ? grade : undefined
+}
+
+/** A step, or a part of a slope, whose steepest 100 m are over the limit of `mode`. */
+export function tooSteep({steep}: {steep?: number}, mode: Mode): boolean {
+    return mode !== 'fastest' && steep !== undefined && steep > GRADE_LIMIT[mode]
+}
+
+/** What the part over the limit counts, in seconds. */
+function steepCost(e: RouteGraph['edges'][number], mode: Mode, f0 = 0, f1 = 1): number {
+    const steep = mode === 'fastest' ? undefined : steepBetween(e, f0, f1)
+    return mode === 'fastest' || steep === undefined ? 0 : Math.max(0, steep - GRADE_LIMIT[mode]) * STEEP_COST_S
 }
 
 /** The edge's geometry between two fractions of its length. */
@@ -505,10 +532,10 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
     const clock = new Float64Array(n)
     /** Walks that are no edge: to the first node and from the last. */
     const onSnow = (long: number) => { const w = onFoot(long); return {time: w.time, cost: mode === 'fastest' && !opts.lessWalking ? w.quick : w.cost} }
-    /** What a share of an edge counts. */
-    const cost = (ei: number, share: number, startOffset: number) => {
-        const e = g.edges[ei]
-        return (opts.weight ? Math.max(1, opts.weight(ei)) : 1)
+    /** What an edge counts between two fractions of its length. */
+    const cost = (ei: number, f0: number, f1: number, startOffset: number) => {
+        const e = g.edges[ei], share = f1 - f0
+        return steepCost(e, mode, f0, f1) + (opts.weight ? Math.max(1, opts.weight(ei)) : 1)
             * (e.cost !== undefined ? (mode === 'fastest' && !opts.lessWalking?.(ei) ? e.quick! : e.cost) * share
                 : opts.factor && e.kind === SKI ? e.time * share * Math.max(1, opts.factor(ei, later + startOffset))
                     : e.down ? e.time * share + DOWN_COST_S : e.time * share)
@@ -524,7 +551,7 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
         const old = m.get(s.node)
         if (!old || s.cost < old.cost) m.set(s.node, s)
     }
-    const part = (edge: number, f0: number, f1: number) => ({cost: cost(edge, f1 - f0, 0), time: g.edges[edge].time * (f1 - f0), piece: {edge, f0, f1}})
+    const part = (edge: number, f0: number, f1: number) => ({cost: cost(edge, f0, f1, 0), time: g.edges[edge].time * (f1 - f0), piece: {edge, f0, f1}})
     for (const a of as) if ('edge' in a) {
         const e = g.edges[a.edge]
         offer(sources, {node: e.to, ...part(a.edge, a.frac, 1)})
@@ -552,7 +579,7 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
         const back = g.edges[a.edge].back
         const piece = a.frac <= b.frac ? {edge: a.edge, f0: a.frac, f1: b.frac}
             : back !== undefined && open(back) ? {edge: back, f0: 1 - a.frac, f1: 1 - b.frac} : null
-        const c = piece ? cost(piece.edge, piece.f1 - piece.f0, 0) : Infinity
+        const c = piece ? cost(piece.edge, piece.f0, piece.f1, 0) : Infinity
         if (c < directCost) { direct = piece; directCost = c }
     }
 
@@ -565,14 +592,14 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
             if (d >= viaCost) break
             const t = targets.get(u)
             if (t) {
-                const last = t.piece ? cost(t.piece.edge, t.piece.f1 - t.piece.f0, clock[u]) : t.cost
+                const last = t.piece ? cost(t.piece.edge, t.piece.f0, t.piece.f1, clock[u]) : t.cost
                 if (d + last < viaCost) { viaCost = d + last; target = u }
             }
             for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
                 const ei = g.out[k]
                 if (!open(ei)) continue
                 const e = g.edges[ei]
-                const nd = d + cost(ei, 1, clock[u])
+                const nd = d + cost(ei, 0, 1, clock[u])
                 if (nd < dist[e.to]) { const at = clock[u] + e.time; dist[e.to] = nd; clock[e.to] = at; prev[e.to] = ei; heap.push(nd, e.to) }
             }
         }
@@ -625,10 +652,11 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
         if (kind === 'lift') lifts++
         const coords = cut(g, p.edge, p.f0, p.f1)
         if (kind === 'walk' && walkOn(coords, time)) continue
-        const last = steps[steps.length - 1]
+        const last = steps[steps.length - 1], steep = kind === 'ski' ? steepBetween(e, p.f0, p.f1) : undefined
         if (kind === 'ski' && e.run >= 0 && last && last.kind === 'ski' && last.run === e.run) {
             last.time += time
             last.est = last.est || e.est
+            if (steep !== undefined) last.steep = Math.max(steep, last.steep ?? 0)
             for (const c of coords.slice(1)) last.coords.push(c)
             if (e.grade !== null) parts.get(last)!.push([e.grade, e.len * (p.f1 - p.f0) || 1e-6])
             t += time
@@ -636,7 +664,7 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
         }
         const step: Step = {kind, name: kind === 'walk' ? null : e.name, time,
             grade: kind === 'ski' ? e.grade : null, coords, startOffset: t, est: kind === 'ski' && e.est,
-            run: e.run, runGrade: e.run >= 0 ? g.runs[e.run]?.grade ?? null : null, ...(e.down ? {down: true} : {})}
+            run: e.run, runGrade: e.run >= 0 ? g.runs[e.run]?.grade ?? null : null, ...(e.down ? {down: true} : {}), ...(steep !== undefined ? {steep} : {})}
         steps.push(step)
         if (kind === 'ski') parts.set(step, e.grade !== null ? [[e.grade, e.len * (p.f1 - p.f0) || 1e-6]] : [])
         t += time
@@ -645,7 +673,8 @@ function look(g: RouteGraph, from: LatLon, to: LatLon, mode: Mode, opts: RouteOp
     let steepest: number | null = null, steepestEst = false
     for (const [step, ps] of parts) {
         if (ps.length > 0) step.grade = percentile80(ps)
-        if (step.grade !== null && (steepest === null || step.grade > steepest)) { steepest = step.grade; steepestEst = step.est }
+        const most = Math.max(step.grade ?? -1, step.steep ?? -1)
+        if (most >= 0 && (steepest === null || most > steepest)) { steepest = most; steepestEst = step.est }
     }
     const used = new Map<number, number>()
     for (const p of pieces) used.set(p.edge, (used.get(p.edge) ?? 0) + g.edges[p.edge].time * (p.f1 - p.f0))
@@ -665,7 +694,7 @@ export function timesFrom(g: RouteGraph, from: LatLon, mode: Mode, noLifts = fal
     const counts = mode === 'fastest' ? 'quick' as const : 'cost' as const
     const walkTo = (node: number, long: number) => { const w = onFoot(long); reach(node, w[counts], w.time) }
     for (const a of as) {
-        if (a && 'edge' in a) { const t = g.edges[a.edge].time * (1 - a.frac); reach(g.edges[a.edge].to, t, t) }
+        if (a && 'edge' in a) { const e = g.edges[a.edge], t = e.time * (1 - a.frac); reach(e.to, t + steepCost(e, mode, a.frac), t) }
         if (a && 'node' in a) walkTo(a.node, a.dist)
     }
     for (const n of near) if (n) walkTo(n.node, n.dist)
@@ -674,7 +703,7 @@ export function timesFrom(g: RouteGraph, from: LatLon, mode: Mode, noLifts = fal
         if (d > dist[u]) continue
         for (let k = g.outStart[u]; k < g.outStart[u + 1]; k++) {
             const e = g.edges[g.out[k]]
-            if (e.up === undefined && allowed(g, g.out[k], mode, noLifts)) reach(e.to, d + (e[counts] ?? e.time + (e.down ? DOWN_COST_S : 0)), clock[u] + e.time)
+            if (e.up === undefined && allowed(g, g.out[k], mode, noLifts)) reach(e.to, d + (e[counts] ?? e.time + (e.down ? DOWN_COST_S : 0)) + steepCost(e, mode), clock[u] + e.time)
         }
     }
     return clock

@@ -21,6 +21,7 @@ TYPICAL_SHARE = 0.8      # typical grade: the value this share of samples stays 
 BIN_PCT = 5.0
 MIN_PER_BIN = 20
 FALLBACK_MS = 6.0
+STEEP_SAMPLES = 10       # the steepest part of an edge is this many samples long: 100 m
 SPEED_BINS = 40          # bins of the published speed table: 0 to 200 %
 
 
@@ -96,6 +97,28 @@ def grade_edge(edge: NetEdge, profiles: dict[str, list[float | None]], difficult
     if not values:
         return None, est
     return round(_percentile(values, TYPICAL_SHARE), 1), est
+
+
+def steepest_part(edge: NetEdge, profiles: dict[str, list[float | None]],
+                  heights: Heights | None) -> tuple[int, int] | None:
+    """(grade %, metres from the start) of the steepest 100 m of a ski edge: height lost along the line, measured where
+    phones were, else from the terrain model. None when no 100 m of it are known from end to end."""
+    if not edge.spans:
+        return None
+    pts, length, measured = _along(edge, profiles)
+    n = min(int(length / SAMPLE_M + 1e-3), len(pts) - 1)  # whole samples: the last one may be shorter
+    if n < STEEP_SAMPLES:
+        return None
+    grade = np.array([math.nan if m is None else m for m in measured[:n]], float)
+    unknown = np.isnan(grade)
+    if heights is not None and unknown.any():
+        z = np.asarray(heights(pts[:n + 1, 0], pts[:n + 1, 1]), float)
+        grade[unknown] = ((z[:-1] - z[1:]) / SAMPLE_M * 100)[unknown]
+    mean = np.convolve(grade, np.ones(STEEP_SAMPLES), 'valid') / STEEP_SAMPLES
+    if np.isnan(mean).all():
+        return None
+    k = int(np.nanargmax(np.round(mean, 6)))
+    return max(0, round(float(mean[k]))), round(k * SAMPLE_M)
 
 
 def speed_model(descents: list[dict]) -> Callable[[float | None], float]:

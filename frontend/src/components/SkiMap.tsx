@@ -131,6 +131,7 @@ import type {PastedLink} from '../route/links'
 import {lastWinter} from '../map/freshness'
 import {loadSegmentStats, lowEdge} from '../map/segments'
 import type {SunTap} from '../map/tapRun'
+import {useSnowAhead} from '../snow/useSnowAhead'
 import {useSunSnow} from '../snow/useSunSnow'
 import {edgeAspect} from '../sun/strip'
 import {NODE_SNAP_M, type LatLon, type Mode} from '../route/graph'
@@ -569,6 +570,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         return hasRoutes(manifest) && at ? () => routeTo(at) : undefined;
     };
     const snowOn = (id: 'segment' | 'estimate') => dayEnabled() ? {at: taps[id] ?? null} : undefined;
+    useSnowAhead(map, dayEnabled() && resort !== null);
     // Answers about the snow that were given without signal.
     useEffect(() => {
         if (!dayEnabled()) return;

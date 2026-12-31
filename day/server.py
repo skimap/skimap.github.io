@@ -397,6 +397,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(204)
         if parts == ["snow"] and method in ("GET", "POST"):
             return self._snow(method)
+        if parts == ["snow", "ahead"] and method == "GET":
+            return self._snow_ahead()
         if parts == ["admin", "snow"] and method == "GET":
             self._owner()
             return self._json(200, store.snow_view())
@@ -576,6 +578,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._stream(store.export_stream())
         raise ApiError(404, "not_found")
 
+    def _query(self) -> dict[str, str]:
+        return {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+
+    def _snow_ahead(self) -> None:
+        """A phone's map rests on a ski area around there: its weather is loaded before a slope is tapped. Nothing is kept
+        of who asked."""
+        server, query = self.server, self._query()
+        server.ahead_limiter.check(self._client_ip())
+        try:
+            place = read_place(float(query["lat"]), float(query["lon"]), "ahead", None, None)
+        except (KeyError, ValueError):
+            raise ApiError(400, "bad_place") from None
+        if server.snow_weather and has_season(server.clock(), place["lat"]):
+            server.snow_weather.ahead(place["lat"], place["lon"])
+        self._send(204)
+
     def _snow(self, method: str) -> None:
         """What the snow is like on a slope (day/snow.py); a POST first keeps what a skier there says about it. With
         `hours=1` a GET answers for every hour of the sun view instead of now."""
@@ -585,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST":
             place, answer = store.check_snow(self._read_json(), ip)
         else:
-            query = {k: v[0] for k, v in parse_qs(urlsplit(self.path).query).items()}
+            query = self._query()
             try:
                 numbers = {k: float(query[k]) if k in query else None for k in ("lat", "lon", "aspect", "slope")}
             except ValueError:
@@ -898,6 +916,7 @@ def make_server(port: int, origins, store: DayStore, google_client_id, google_ke
     server.clock = clock
     server.snow_weather = snow_weather  # None: no snow predictions
     server.snow_limiter = RateLimiter(SNOW_HITS, AUTH_WINDOW)
+    server.ahead_limiter = RateLimiter(SNOW_HITS, AUTH_WINDOW)  # its own: it must not use up the cards
     server.push_lock = threading.Lock()
     server.last_push = {}  # kind: when
     server.auth_limiter = RateLimiter(AUTH_HITS, AUTH_WINDOW)
@@ -921,6 +940,7 @@ def _sweep_forever(server) -> None:
             server.api_limiter.sweep()
             server.oops_limiter.sweep()
             server.snow_limiter.sweep()
+            server.ahead_limiter.sweep()
             server.oops_total.sweep()
         except Exception as e:
             print("sweep", type(e).__name__, file=sys.stderr, flush=True)

@@ -22,6 +22,7 @@ LATE_S = 3 * 3600  # until then an older one is shown at once, and a new one fet
 FAILED_S = 60  # after a failure nobody asks again for this long
 PLACES = 200  # kept in memory, about 100 KB each
 AT_ONCE = 3
+AHEAD = 2  # of these, for areas that were only looked at
 TIMEOUT_S = 32  # a new area takes a few seconds, the very first after a restart up to half a minute
 MAX_BYTES = 1024 * 1024
 
@@ -90,9 +91,16 @@ class SnowWeather:
             return late
         return None if self._rests() else self._fetch(place)
 
-    def _renew(self, place):
+    def ahead(self, lat, lon):
+        """Loads the area around, to about 10 km, in the background: a slope tapped there then needs almost nothing more.
+        Left out while others are loading."""
+        place = (round(lat, 1), round(lon, 1))
+        if not self._known(place):
+            self._renew(place, AHEAD)
+
+    def _renew(self, place, room=PLACES):
         with self._lock:
-            if place in self._renewing or self._rests():
+            if place in self._renewing or len(self._renewing) >= room or self._rests():
                 return
             self._renewing.add(place)
 

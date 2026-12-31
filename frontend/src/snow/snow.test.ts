@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {beforeEach, expect, it, vi} from 'vitest'
-import {flushSnow, keepAnswer, metres, myAnswer, pointAt, sectionPlace, snowAt, snowHours, type SnowPlace} from './snow'
+import {flushSnow, keepAnswer, metres, myAnswer, pointAt, sectionPlace, snowAhead, snowAt, snowHours, type SnowPlace} from './snow'
 
 vi.hoisted(() => vi.stubEnv('VITE_DAY_URL', 'https://day.example'))
 let run = 0
@@ -12,7 +12,7 @@ const server = (answer: () => {status: number; data?: unknown} | 'offline') => v
   asked.push({url, body: init.body ? JSON.parse(init.body as string) as Record<string, unknown> : undefined})
   const a = answer()
   if (a === 'offline') throw new TypeError('no signal')
-  return new Response(JSON.stringify(a.data ?? {}), {status: a.status})
+  return new Response(a.status === 204 ? null : JSON.stringify(a.data ?? {}), {status: a.status})
 }))
 beforeEach(() => { localStorage.clear(); asked = []; run++ })
 
@@ -98,4 +98,20 @@ it('knows the slope of a section', () => {
   expect(sectionPlace('sec', {...s, avg: null, kind: 'link'}, [], null)).toEqual({at: [47.2, 12.7], run: 'sec', aspect: null, slope: null})
   expect(sectionPlace('sec', {...s, up: 12}, undefined, null).aspect).toBeNull()
   expect(metres([47.2, 12.7], [47.209, 12.7])).toBeCloseTo(1000, -1)
+})
+
+it('tells the server which area the map is on, roughly and once in half an hour', async () => {
+  server(() => ({status: 204}))
+  await snowAhead([46.5551, 11.8799], 0)
+  await snowAhead([46.6, 11.93], 20 * 60_000)
+  expect(asked.map(a => a.url)).toEqual(['https://day.example/day/snow/ahead?lat=46.6&lon=11.9'])
+  await snowAhead([46.6, 11.93], 31 * 60_000)
+  await snowAhead([46.7, 11.93], 31 * 60_000)
+  expect(asked).toHaveLength(3)
+})
+it('tells it again when there was no signal', async () => {
+  server(() => 'offline')
+  await snowAhead([45, 7], 0)
+  await snowAhead([45, 7], 1000)
+  expect(asked).toHaveLength(2)
 })

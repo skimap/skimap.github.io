@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from day.snowweather import FAILED_S, KEEP_S, LATE_S, PLACES, VARIABLES, SnowWeather, read_weather
+from day.snowweather import AHEAD, AT_ONCE, FAILED_S, KEEP_S, LATE_S, PLACES, VARIABLES, SnowWeather, read_weather
 
 
 def answer(hours=3, **more):
@@ -115,6 +115,36 @@ def test_values_of_different_hours_are_not_put_together(capsys):
 
     c.weather._open = open_
     assert c.weather.at(47.2, 12.7) is None
+
+
+def test_an_area_is_loaded_ahead_once_an_hour():
+    c = Copy()
+    c.weather.ahead(47.2349, 12.6712)
+    c.weather.ahead(47.1801, 12.7499)
+    assert c.questions() == 0 and len(c.waiting) == 1  # nobody waits for it
+    c.background()
+    assert c.questions() == 1 and "latitude=47.2&longitude=12.7&" in c.urls[0]
+    c.weather.ahead(47.2, 12.7)
+    assert not c.waiting
+    c.now += KEEP_S
+    c.weather.ahead(47.2, 12.7)
+    assert len(c.waiting) == 1
+
+
+def test_loading_ahead_leaves_room_for_the_slopes_that_were_tapped():
+    c = Copy()
+    for i in range(9):
+        c.weather.ahead(40 + i, 10)
+    assert len(c.waiting) == AHEAD < AT_ONCE
+    assert c.weather.at(47.2, 12.7) is not None
+
+
+def test_nothing_is_loaded_ahead_while_the_weather_server_is_down(capsys):
+    c = Copy()
+    c.body = None
+    assert c.weather.at(47.2, 12.7) is None
+    c.weather.ahead(46, 10)
+    assert not c.waiting
 
 
 def test_the_memory_is_bounded():

@@ -98,7 +98,7 @@ export async function snowAt(place: SnowPlace, now = Date.now()): Promise<SnowCa
 
 /** The prediction for every hour that the sun view shows. `start`: the first hour, in seconds. */
 export interface SnowHours { start: number; points: (SnowPoint | null)[] }
-/** The weather behind it is an hour old at most. */
+/** The weather behind it is three hours old at most (LATE_S in day/snowweather.py). */
 const HOURS_FRESH_MS = 30 * 60_000
 const hourly = new Map<string, {hours: SnowHours; at: number}>()
 
@@ -117,6 +117,16 @@ export async function snowHours({at: [lat, lon], aspect, slope}: Omit<SnowPlace,
   hourly.set(key, {hours, at: now})
   return hours
 }
+const ahead = new Map<string, number>()
+/** Tells the server which area the map is on, to about 10 km, so that it has the weather there before a slope is tapped. */
+export async function snowAhead([lat, lon]: [number, number], now = Date.now()): Promise<void> {
+  const q = `lat=${lat.toFixed(1)}&lon=${lon.toFixed(1)}`
+  if (now - (ahead.get(q) ?? -Infinity) < HOURS_FRESH_MS) return
+  ahead.set(q, now)
+  const r = await dayRequest<void>(`/day/snow/ahead?${q}`)
+  if (!r.ok && r.status === 'offline') ahead.delete(q)
+}
+
 /** The prediction for a moment (ms); null outside the hours. */
 export const pointAt = (h: SnowHours | null, at: number): SnowPoint | null => h?.points[Math.floor((at / 1000 - h.start) / 3600)] ?? null
 

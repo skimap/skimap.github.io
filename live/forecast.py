@@ -1,6 +1,7 @@
 """The weather forecast of a ski area, asked once an hour for everyone. Standard library only.
 
-A phone asks this server; the server asks the weather service when nobody asked for that area in the last hour.
+A phone asks this server; the server asks the weather service when nobody asked for that area in the last hour. Our own
+copy's last forecast is shown meanwhile, so that only the first visitor of an area waits.
 The service is our own copy of Open-Meteo where WEATHER_URL names one (docs/setup-weather.md). When that fails, the
 last forecast stands in, and only then is Open-Meteo's free address asked, within its limits; what it gave is replaced
 as soon as our own copy answers again. WEATHER_FREE=off never asks the free one, which is for
@@ -16,11 +17,13 @@ import time
 import urllib.parse
 import urllib.request
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Mapping
 
 from live.errors import LiveError
 
 AREA_TTL = 3600          # one ask an hour per area
+LATE_MAX = 3 * 3600      # until then one of our own copy is shown at once, and a new one fetched for the next look
 STALE_MAX = 6 * 3600     # an older one stands in this long while the service cannot be asked
 PAUSE = 300              # after a failed ask the free service is left alone
 OWN_PAUSE = 60           # and our own copy
@@ -60,19 +63,23 @@ def _place(query: Mapping[str, str]) -> tuple[str, str, int]:
     return f"{lat:.4f}", f"{lon:.4f}", round(elev)
 
 
-def _url(place: tuple[str, str, int], base: str = FREE) -> str:
-    q = {"latitude": place[0], "longitude": place[1], "elevation": place[2], "hourly": ",".join(COLUMNS[1:]),
+def in_background(job: Callable[[], None]) -> None:
+    threading.Thread(target=job, daemon=True).start()
+
+
+def _url(place: tuple[str, str, int], base: str = FREE, columns: tuple[str, ...] = COLUMNS[1:]) -> str:
+    q = {"latitude": place[0], "longitude": place[1], "elevation": place[2], "hourly": ",".join(columns),
          "timezone": "auto", "past_days": 1, "forecast_days": DAYS}
     return base + "/v1/forecast?" + urllib.parse.urlencode(q, safe=",")
 
 
-def _hourly(raw: bytes) -> dict[str, list]:
+def _hourly(raw: bytes, columns: tuple[str, ...] = COLUMNS) -> dict[str, list]:
     """The columns the app reads; ValueError when the answer is not a forecast."""
     answer = json.loads(raw)
     hourly = answer.get("hourly") if isinstance(answer, dict) else None
     if not isinstance(hourly, dict):
         raise ValueError("no hourly values")
-    out = {k: hourly.get(k) for k in COLUMNS}
+    out = {k: hourly.get(k) for k in columns}
     if not all(isinstance(v, list) for v in out.values()) or len({len(v) for v in out.values()}) != 1 or not out["time"]:
         raise ValueError("uneven columns")
     return out
@@ -80,9 +87,10 @@ def _hourly(raw: bytes) -> dict[str, list]:
 
 class Forecasts:
     def __init__(self, fetch: Callable[[str, float], bytes] = ask, clock: Callable[[], float] = time.monotonic,
-                 own: str = "", free: bool = True):
+                 own: str = "", free: bool = True, later: Callable[[Callable[[], None]], None] = in_background):
         self.fetch = fetch
         self.clock = clock
+        self.later = later
         self.own = own.rstrip("/")
         self.free = free
         self.lock = threading.Lock()
@@ -103,6 +111,12 @@ class Forecasts:
                 if kept and now - kept[0] < (OWN_PAUSE if self.own and kept[2] == "free" else AREA_TTL):
                     return self._view(kept, now)
                 other = self.asking.get(place)
+                if self.own and kept and kept[2] == "own" and now - kept[0] <= LATE_MAX:
+                    renew = other is None and now >= self.own_paused_until
+                    if renew:
+                        done = self.asking[place] = threading.Event()
+                    view = self._view(kept, now)
+                    break
                 if other is None:
                     stands_in = kept is not None and now - kept[0] <= STALE_MAX
                     own = bool(self.own) and now >= self.own_paused_until
@@ -110,14 +124,26 @@ class Forecasts:
                     free = not (self.own and stands_in) and self._may_ask_free(now)
                     if not (own or free) or not self._may_ask(ip, now):
                         return self._older(kept, now)
+                    view = None
                     done = self.asking[place] = threading.Event()
                     break
             if not other.wait(OWN_TIMEOUT + 2 * TIMEOUT if self.own else 2 * TIMEOUT):
                 raise LiveError(503, "no_forecast")
+        if view:
+            if renew:
+                self.later(lambda: self._renew(place, done, OWN_TIMEOUT, False))
+            return view
+        kept, now = self._renew(place, done, (TIMEOUT if stands_in else OWN_TIMEOUT) if own else None, free)
+        return self._older(kept, now)
+
+    def _renew(self, place: tuple[str, str, int], done: threading.Event, own: float | None,
+               free: bool) -> tuple[tuple[float, dict, str] | None, float]:
+        """Ask our own copy, for `own` seconds at most (None: not at all), then the free service if it may be; keep the
+        answer and wake those who wait for it. Gives what is kept now, and the time."""
         fresh, source = None, "own"
         try:
-            if own:
-                fresh = self._ask_own(place, TIMEOUT if stands_in else OWN_TIMEOUT)
+            if own is not None:
+                fresh = self._ask_own(place, own)
             if fresh is None and free:
                 fresh, source = self._ask_free(place), "free"
         finally:
@@ -125,12 +151,13 @@ class Forecasts:
                 now = self.clock()
                 if fresh is not None:
                     self.areas.pop(place, None)  # so that the dict stays in the order of asking
-                    kept = self.areas[place] = (now, fresh, source)
+                    self.areas[place] = (now, fresh, source)
                     while len(self.areas) > MAX_AREAS:
                         del self.areas[next(iter(self.areas))]
+                kept = self.areas.get(place)
                 del self.asking[place]
                 done.set()
-        return self._view(kept, now) if fresh is not None else self._older(kept, now)
+        return kept, now
 
     def _fetch(self, url: str, timeout: float) -> dict | None:
         try:
@@ -138,9 +165,19 @@ class Forecasts:
         except FAILED:
             return None
 
+    def _by_value(self, place: tuple[str, str, int], timeout: float) -> dict:
+        """Our own copy's answer, from one question for each value, all at once: in a new region it fetches some 100
+        small pieces from far away, and within one question it does so one after the other."""
+        one = lambda name: _hourly(self.fetch(_url(place, self.own, (name,)), timeout), ("time", name))
+        with ThreadPoolExecutor(len(COLUMNS) - 1) as pool:
+            parts = list(pool.map(one, COLUMNS[1:]))
+        if any(p["time"] != parts[0]["time"] for p in parts):
+            raise ValueError("other hours")
+        return {k: v for p in parts for k, v in p.items()}
+
     def _ask_own(self, place: tuple[str, str, int], timeout: float) -> dict | None:
         try:
-            fresh = _hourly(self.fetch(_url(place, self.own), timeout))
+            fresh = self._by_value(place, timeout)
         except FAILED as e:
             if isinstance(e, TimeoutError) and timeout < OWN_TIMEOUT:
                 return None  # only slow: it is not down, and other areas can still ask it

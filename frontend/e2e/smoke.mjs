@@ -4037,6 +4037,8 @@ async function snowScenario(browser) {
         const hour = new Intl.DateTimeFormat('en-US', {timeZone: sunResort.tz, hour: 'numeric', hourCycle: 'h23'});
         return {start, points: Array.from({length: 96}, (_, i) => Number(hour.format(new Date((start + i * 3600) * 1000))) < 12 ? 1 : 3)};
     };
+    const ahead = [];
+    await context.route(url => url.pathname === '/day/snow/ahead', route => { ahead.push(new URL(route.request().url()).search); return route.fulfill({status: 204, headers: cors}); });
     await context.route(url => url.pathname === '/day/snow', route => {
         const req = route.request();
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
@@ -4053,6 +4055,10 @@ async function snowScenario(browser) {
         await page.goto('about:blank');
         await page.goto(`${DAY_SITE}/#16/${lat.toFixed(5)}/${lon.toFixed(5)}`);
         await mapReady(page);
+        const cards = asked.length;
+        for (let i = 0; i < 50 && !ahead.length; i++) await page.waitForTimeout(100);
+        check(ahead.length === 1 && ahead[0] === `?lat=${lat.toFixed(1)}&lon=${lon.toFixed(1)}` && asked.length === cards, `the area on the map is named once, roughly, before the tap: ${ahead.join(' ')}`);
+        ahead.length = 0;
         const spot = await segmentSpot(page, segTarget);
         await tap(page, true, spot.x, spot.y);
         await page.getByTestId('snow').waitFor({timeout: 10000});

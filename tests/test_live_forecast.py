@@ -7,7 +7,7 @@ import urllib.parse
 import pytest
 
 from live import weather_check
-from live.forecast import AREA_TTL, COLUMNS, IP_PER_HOUR, OWN_PAUSE, OWN_TIMEOUT, PAUSE, PER_DAY, PER_HOUR, PER_MINUTE, STALE_MAX, TIMEOUT, WARM, Forecasts
+from live.forecast import AREA_TTL, COLUMNS, IP_PER_HOUR, LATE_MAX, OWN_PAUSE, OWN_TIMEOUT, PAUSE, PER_DAY, PER_HOUR, PER_MINUTE, STALE_MAX, TIMEOUT, WARM, Forecasts
 from live.server import LiveError, Store, make_server
 from tests.test_live_server import ORIGIN, Clock, call
 
@@ -187,14 +187,21 @@ OWN = "http://127.0.0.1:8789"
 
 
 class Both:
-    """Our own copy and the free service, each answering or failing as told."""
+    """Our own copy and the free service, each answering or failing as told. Our own copy is asked for each value by
+    itself, side by side; that counts as one ask."""
 
     def __init__(self):
-        self.own, self.free, self.asked = answer(), answer(), []
+        self.own, self.free, self.asked, self.waiting, self.urls = answer(), answer(), [], [], []
+
+    def background(self):
+        while self.waiting:
+            self.waiting.pop(0)()
 
     def __call__(self, url, timeout):
         name = "own" if url.startswith(OWN + "/v1/forecast?") else "free"
-        self.asked.append((name, timeout))
+        self.urls.append(url)
+        if name == "free" or "hourly=temperature_2m&" in url:
+            self.asked.append((name, timeout))
         reply = getattr(self, name)
         if isinstance(reply, Exception):
             raise reply
@@ -212,13 +219,48 @@ def both():
 
 @pytest.fixture
 def mine(both, clock):
-    return Forecasts(both, clock=clock, own=OWN + "/")
+    return Forecasts(both, clock=clock, own=OWN + "/", later=both.waiting.append)
 
 
 def test_our_own_copy_is_asked_first_and_the_phone_is_told(mine, both):
     got = mine.get(KAPRUN, "ip")
     assert got["own"] is True and got["source"] == "own"
     assert both.asked == [("own", OWN_TIMEOUT)]
+
+
+def test_our_own_copy_is_asked_for_the_values_side_by_side(both, clock):
+    together = threading.Barrier(len(COLUMNS) - 1, timeout=5)
+
+    def fetch(url, timeout):
+        together.wait()  # breaks unless all of them are on their way at once
+        return both(url, timeout)
+
+    got = Forecasts(fetch, clock=clock, own=OWN).get(KAPRUN, "ip")
+    assert got["source"] == "own" and set(got["hourly"]) == set(COLUMNS)
+
+
+def test_values_of_different_hours_are_not_put_together(mine, both, clock):
+    def fetch(url, timeout):  # midnight passed between two of the questions
+        return answer(time=["2026-01-16T00:00"] * 168) if "hourly=rain&" in url else both(url, timeout)
+
+    mine.fetch, mine.free = fetch, False
+    assert code(mine.get, KAPRUN, "ip") == (503, "no_forecast")
+
+
+def test_after_an_hour_the_last_one_is_shown_while_a_new_one_is_fetched(mine, both, clock):
+    mine.get(KAPRUN, "ip")
+    clock.t += AREA_TTL
+    assert [mine.get(KAPRUN, "ip")["age"] for _ in range(3)] == [AREA_TTL] * 3
+    assert both.names() == ["own"] and len(both.waiting) == 1  # nobody waited, and one of them asks
+    both.background()
+    assert both.names() == ["own"]
+    assert mine.get(KAPRUN, "ip")["age"] == 0 and both.names() == []
+
+
+def test_one_that_is_too_old_is_not_shown_at_once(mine, both, clock):
+    mine.get(KAPRUN, "ip")
+    clock.t += LATE_MAX + 1
+    assert mine.get(KAPRUN, "ip")["age"] == 0
 
 
 def test_without_our_own_copy_the_answer_is_as_before(shared):
@@ -228,11 +270,11 @@ def test_without_our_own_copy_the_answer_is_as_before(shared):
 def test_the_last_forecast_comes_before_the_free_service(mine, both, clock):
     mine.get(KAPRUN, "ip")
     both.own = OSError("down")
-    clock.t += AREA_TTL
-    assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL
+    clock.t += LATE_MAX + 1
+    assert mine.get(KAPRUN, "ip")["age"] == LATE_MAX + 1
     assert both.asked[1:] == [("own", TIMEOUT)]  # nobody waits long when there is something to show
     both.names()
-    assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL and both.names() == []  # it rests
+    assert mine.get(KAPRUN, "ip")["age"] == LATE_MAX + 1 and both.names() == []  # it rests
     clock.t += STALE_MAX
     assert mine.get(KAPRUN, "ip")["age"] == 0 and both.names() == ["own", "free"]
 
@@ -274,9 +316,9 @@ def test_what_the_free_service_gave_is_replaced_as_soon_as_our_copy_is_back(mine
 
 def test_a_slow_refresh_does_not_send_other_areas_to_the_free_service(mine, both, clock):
     mine.get(KAPRUN, "ip")
-    clock.t += AREA_TTL
+    clock.t += LATE_MAX + 1
     both.own = TimeoutError()
-    assert mine.get(KAPRUN, "ip")["age"] == AREA_TTL and mine.health() == "weather ok"
+    assert mine.get(KAPRUN, "ip")["age"] == LATE_MAX + 1 and mine.health() == "weather ok"
     both.own = answer()
     both.names()
     assert mine.get({**KAPRUN, "lat": "46"}, "ip")["source"] == "own" and both.names() == ["own"]

@@ -185,6 +185,22 @@ class Sky:
         self.asked.append((lat, lon))
         return weather(elev=2275) if self.up else None
 
+    def ahead(self, lat, lon):
+        self.asked.append((lat, lon, "ahead"))
+
+
+def test_the_area_on_the_map_is_loaded_ahead(env):  # noqa: F811
+    api, _, server = env
+    path = "/day/snow/ahead?lat=47.2&lon=12.7"
+    assert api.call("GET", path)[0] == 204  # a server without a weather copy
+    sky = server.snow_weather = Sky()
+    sky.asked, server.clock = [], Clock()
+    assert api.call("GET", path)[0] == 204 and sky.asked == [(47.2, 12.7, "ahead")]
+    for bad in ("/day/snow/ahead", "/day/snow/ahead?lat=x&lon=1", "/day/snow/ahead?lat=nan&lon=1", "/day/snow/ahead?lat=91&lon=1"):
+        assert api.call("GET", bad)[:2] == (400, {"error": "bad_place"})
+    server.clock = lambda: NOON + 180 * 86400  # no snow in summer
+    assert api.call("GET", path)[0] == 204 and len(sky.asked) == 1
+
 
 def test_over_http(env, ec_k):  # noqa: F811
     api, store, server = env

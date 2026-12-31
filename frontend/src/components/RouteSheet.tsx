@@ -33,6 +33,7 @@ import {BackIcon, LocateIcon, SwapIcon} from '../ui/icons'
 import SidePanel from '../ui/SidePanel'
 import BottomSheet from './BottomSheet'
 import MapCross, {placeUnder} from './MapCross'
+import {useOffline} from './OfflineChip'
 import PlacePicker from './PlacePicker'
 import ReportedClosed, {type RouteReports} from './ReportedClosed'
 import RouteStops, {AddMore, StopButtons, StopMark, stopTimes, type AvoidRow, type StopRow} from './RouteStops'
@@ -355,6 +356,7 @@ function RouteTimes(p: Pick<RouteBodyProps, 'lang' | 'close' | 'onClose' | 'leav
 /** How long the way takes and when it arrives, or why there is no route. */
 function RouteAnswer(p: StepsProps) {
     const t = (k: StringKey) => STRINGS[p.lang][k];
+    const offline = useOffline();
     const r = p.result;
     const steep = r?.ok ? steepestPart(r.steps, p.mode) : undefined;
     const noRoute = p.mode === 'blue' ? 'route.noneBlue' : p.mode === 'red' ? 'route.noneRed' : 'route.none';
@@ -364,7 +366,7 @@ function RouteAnswer(p: StepsProps) {
     return (
         <>
             {p.loading && !r && <p className="m-0 mt-3 text-subhead text-ink-2" role="status">…</p>}
-            {p.loadFailed && <p role="alert" className="m-0 mt-3 text-subhead text-danger">{t('route.loadFailed')}</p>}
+            {p.loadFailed && <p role="alert" className="m-0 mt-3 text-subhead text-danger">{t(offline ? 'route.notSaved' : 'route.loadFailed')}</p>}
             {failure && p.trouble && (
                 <div className="mt-3 flex flex-col gap-2">
                     <p role="alert" className="m-0 text-body">{p.trouble.kind === 'avoided' ? t('route.noneAvoid')

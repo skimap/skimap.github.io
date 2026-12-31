@@ -12,6 +12,7 @@ import {tileUrl, type Manifest} from '../map/manifest'
 import {positionFeed} from '../map/position'
 import {setSplitLines, type SplitLines} from '../map/splitLayer'
 import {markPlace, showWayMarks} from '../map/wayMarks'
+import {isOffline} from '../offline/status'
 import type {LatLon, RouteGraph} from '../route/graph'
 import {reportedOn} from '../route/reported'
 import {useRouteGraph} from '../route/useRouteGraph'
@@ -86,7 +87,7 @@ export function useSplit(a: {
     }, [search, net, shut])
     const toast = useRef(onToast)
     toast.current = onToast
-    useEffect(() => { if (search && failed) { toast.current('route.loadFailed'); setSearch(null) } }, [search, failed])
+    useEffect(() => { if (search && failed) { toast.current(isOffline() ? 'route.notSaved' : 'route.loadFailed'); setSearch(null) } }, [search, failed])
 
     const ask = useCallback((): boolean => {
         const from = here()

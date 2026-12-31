@@ -615,8 +615,6 @@ async function offlineWithoutTracks(page, name, phone, area) {
         const pair = row && routePair(`routes/eu/${row[5]}.json`, area.point);
         check(pair, `${area.name} has a route file with a pair to plan`);
         await view(page, 14, lat, lon);
-        // the open legend would lie over the start
-        if (!phone) await page.getByRole('button', {name: 'Hide legend', exact: true}).click();
         const sheet = await planRoute(page, phone, pair);
         await planned(sheet);
         await page.screenshot({path: path.join(out, `${name}-offline-no-tracks-route.png`)});
@@ -678,14 +676,14 @@ function routePair(file = manifest.routes, centre = KAPRUN) {
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
-const ROUTE_SUMMARY = /\d+ min · (\d+ lifts? · )?arrive \d\d:\d\d/;
+const ROUTE_SUMMARY = /\d+ (min|h) · (\d+ lifts? · )?arrive \d\d:\d\d/;
 /** The route is there and its sheet is at rest: on its way to another size it holds its small and its full content. */
 async function planned(sheet, timeout = 15000) {
     await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout});
     await sheet.locator('[inert]').first().waitFor({state: 'detached', timeout: 5000});
 }
 // the minimised bar leaves the arrival out: it would go stale
-const BAR_SUMMARY = /^\d+ min( · \d+ lifts?)?$/;
+const BAR_SUMMARY = /^(\d+ h ?)?(\d+ min)?( · \d+ lifts?)?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {
@@ -716,6 +714,9 @@ async function clearRouteBar(page) {
 
 /** Opens the route sheet, taps From and To on the map, and returns the summary text. */
 async function planRoute(page, phone, pair) {
+    // a laptop's open key would lie over the points
+    const hideKey = page.getByRole('button', {name: 'Hide legend', exact: true});
+    if (await hideKey.count()) await hideKey.click();
     await openRoute(page);
     const sheet = page.getByRole('dialog', {name: 'Plan a route'});
     await sheet.waitFor();
@@ -725,6 +726,8 @@ async function planRoute(page, phone, pair) {
         await page.getByText(`${which}: Tap the map`).waitFor();
         const [a, b] = await screenPair(page, pair.from, pair.to);
         const at = which === 'From' ? a : b;
+        check(await page.evaluate(({x, y}) => !!document.elementFromPoint(x, y)?.closest('.maplibregl-canvas-container'), at),
+            `nothing lies over the map where ${which} is tapped`);
         await tap(page, phone, at.x, at.y);
         await sheet.waitFor();
         check(await page.getByTestId('descent-sheet').count() === 0 && await page.getByTestId('segment-sheet').count() === 0,
@@ -3385,8 +3388,25 @@ async function waysScenario(browser, name, size, phone) {
     }
     await list.getByRole('button', {name: /^Remove/}).last().click();
     check(await list.getByRole('listitem').count() === 1, 'the avoided place is off the list');
+
+    step(`ways ${name}: a break at the stop`);
+    await list.getByRole('button', {name: /^Break at/}).click();
+    const lengths = list.getByRole('group').getByRole('button');
+    check(await lengths.count() === 6, 'there are five breaks and none to choose from');
+    await page.waitForFunction(() => !document.querySelector('[data-folding]'));
+    for (const b of await lengths.all()) {
+        const box = await b.boundingBox();
+        check(box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= size.width, `a break is a large target on the screen (${JSON.stringify(box)})`);
+    }
+    await page.screenshot({path: path.join(out, `ways-${name}-break-choose.png`)});
+    await lengths.filter({hasText: '45 min'}).click();
+    const [there, on] = await list.getByText(/^\d\d:\d\d–\d\d:\d\d$/).innerText().then(x => x.split('–').map(t => t.split(':').reduce((h, m) => h * 60 + Number(m), 0)));
+    check((on - there + 1440) % 1440 === 45, 'the list says from when to when');
+    await page.screenshot({path: path.join(out, `ways-${name}-break-list.png`)});
     if (phone) await page.goBack();
     await sheet.waitFor({timeout: 5000});
+    await sheet.getByText('45 min of it break').first().waitFor({timeout: 5000});
+    await page.screenshot({path: path.join(out, `ways-${name}-break.png`)});
 
     if (segTarget) {
         step(`ways ${name}: from a slope card`);
@@ -3404,10 +3424,12 @@ async function waysScenario(browser, name, size, phone) {
 
     step(`ways ${name}: a link carries them`);
     await page.goto('about:blank');
-    await page.goto(`${SITE}/${query}&via=${WAYS.stop}&avoid=${WAYS.avoid},s`);
+    // A break on the phone, none on the laptop: both are followed below.
+    await page.goto(`${SITE}/${query}&via=${WAYS.stop}&avoid=${WAYS.avoid},s${phone ? '&break=45' : ''}`);
     await planned(sheet, 30000);
     await idle(page);
     check(await far(WAYS.stop) < 30 && await far(WAYS.avoid) > 20, 'the way of the link goes through the stop and keeps off the slope');
+    if (phone) await sheet.getByText('45 min of it break').first().waitFor({timeout: 5000});
 
     step(`ways ${name}: following through the stop`);
     const labels = async () => (await holds('pins')).map(p => p.label).filter(l => /^\d$/.test(l ?? ''));
@@ -3427,6 +3449,20 @@ async function waysScenario(browser, name, size, phone) {
     await page.waitForFunction(async () => !(await window.__map.getSource('pins').getData()).features.some(f => f.properties.label === '1'), null, {timeout: 5000})
         .catch(() => check(false, 'a new way after the stop does not go back to it'));
     check(await far(WAYS.avoid) > 20, 'and still keeps off the avoided slope');
+    if (phone) {
+        const text = async () => (await bar.innerText()).replace(/\s+/g, ' ');
+        check(/^Break 4\d min until \d\d:\d\d · then:/.test(await text()), `90 m beside the slope the break goes on (${await text()})`);
+        await page.screenshot({path: path.join(out, `ways-${name}-break-follow.png`)});
+        await bar.getByRole('button').first().click();
+        await button('Stops: 1').click();
+        await list.getByText(/^break until \d\d:\d\d$/).waitFor({timeout: 5000});
+        await page.goBack();
+        await list.waitFor({state: 'detached', timeout: 5000});
+        await putRouteAway(page);
+        await bar.waitFor({timeout: 5000});
+        for (let i = 0; i < 8; i++) { await go([off[0] + 0.004, off[1]]); await page.clock.runFor(3000); }
+        check(!/^Break/.test(await text()), `going on early ends the break (${await text()})`);
+    }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log(`OK ways ${name}`);
@@ -3782,6 +3818,9 @@ const gpxFile = (name, text) => ({name, mimeType: 'application/gpx+xml', buffer:
 /** The day server, answered from the browser. Records what was asked in `log` ({method, path, headers, body}). */
 async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}, build = {state: 'done', started: '2026-12-11T14:40:00Z', finished: '2026-12-11T14:47:00Z'}} = {}) {
     const uploads = []; // what GET /day/uploads lists
+    const from = Date.UTC(2025, 1, 13, 8, 5) / 1000; // the ends of the track below, and its middle
+    const stops = [{kind: 'lift', s: 420, at: from, p: [47.2, 12.68]}, {kind: 'wait', s: 130, at: from + 1500, p: [47.22, 12.7]},
+        {kind: 'hut', s: 3360, at: from + 6000, p: [47.21, 12.69], name: 'Alpincenter'}, {kind: 'lift', s: 200, at: from + 12000, p: [47.2, 12.68]}];
     const names = [], named = []; // the suggested and the approved names of ski areas
     const seen = new Set(); // upload bodies already taken: the same day again is a duplicate
     let priority = ['0074cb1c4f19403be0ee5f830da0015c522e7509', 'x2']; // Högfjället (in the site's areas.json) and an id nothing knows // the owner's "Get these first" list
@@ -3805,7 +3844,14 @@ async function fakeDay(context, {hidden = [], segments, log = [], slow = {ms: 0}
         if (p === '/day/uploads') return json(200, {uploads});
         // An own day's card, and the owner's Show on a reports row, fetch the upload's cleaned parts.
         if (p === '/day/uploads/u1') return json(200, {id: 'u1', added: '2026-12-10', season: '2026-27', parts: [{points: [[47.22, 12.7, 2400, 0], [47.21, 12.69, 2100, 90], [47.2, 12.68, 1950, 200]]}]});
-        if (p === '/day/uploads/u1/stops') return json(200, {stops: [{kind: 'lift', s: 420}, {kind: 'wait', s: 130}, {kind: 'hut', s: 3360, name: 'Alpincenter'}, {kind: 'lift', s: 200}]});
+        if (p === '/day/uploads/u1/stops') {
+            if (req.method() === 'POST') {
+                const {at, kind} = JSON.parse(req.postData() ?? '{}'), stop = stops.find(s => s.at === at), was = stop.was ?? stop.kind;
+                delete stop.was;
+                Object.assign(stop, kind === null || kind === was ? {kind: was} : {kind, was});
+            }
+            return json(200, {stops});
+        }
         if (p === '/day/me') return json(200, {id: 'SmokeOwnerId0123456789', owner: true, passkeys: 2, google: true, name: 'Anna'});
         if (p === '/day/passkeys') return json(200, {passkeys: [{id: 'k1', added: '2026-12-24'}, {id: 'k2', added: '2026-12-27'}]});
         if (p === '/day/speed') return json(200, {on: true, days: 1, needed: 2, waiting: false, factors: null, kmh: null});
@@ -4188,15 +4234,35 @@ async function dayFlow(browser, scheme) {
         const box = await card.boundingBox();
         const ends = [await spotOf(page, [47.22, 12.7]), await spotOf(page, [47.2, 12.68])];
         check(ends.every(e => e.y > 60 && e.y < box.y && e.x > 0 && e.x < box.x + box.width), `the whole track is seen above the card (${JSON.stringify(ends)}, card at ${box.y})`);
-        const stops = page.getByTestId('day-stops'), line = stops.getByRole('button');
+        const stops = page.getByTestId('day-stops'), line = stops.getByRole('button').first();
         await line.getByText('Lift queues 10 min · huts 56 min · waiting for others 2 min').waitFor({timeout: 5000});
         check((await line.boundingBox()).height >= 44, 'the line of stops is a whole touch target');
         await shot('shown-day');
         await line.click();
         await stops.getByText('Alpincenter').waitFor({timeout: 5000});
         await page.waitForTimeout(500);
-        check((await stops.innerText()).replace(/\s+/g, ' ').includes('The longest 7 min'), 'it opens to each hut and the longest wait');
+        const listed = (await stops.getByRole('listitem').allInnerTexts()).map(s => s.replace(/\s+/g, ' ').trim());
+        check(listed.join(' | ') === '9:05 Lift wait 7 min | 9:30 Waiting for others 2 min | 10:45 Alpincenter 56 min | 12:25 Lift wait 3 min', `it opens to each stop with its time (${listed.join(' | ')})`);
         await shot('shown-day-stops');
+        const mark = page.getByTestId('stop-mark'), hut = stops.getByRole('button', {name: /^10:45/});
+        check(await mark.count() === 0, 'no stop is marked before one is chosen');
+        await hut.click();
+        await mark.waitFor({timeout: 5000});
+        await page.waitForTimeout(700);
+        const at = await mark.boundingBox(), cardNow = await card.boundingBox(), spot = await spotOf(page, [47.21, 12.69]);
+        check(at.y > 60 && (at.y + at.height < cardNow.y || at.x + at.width < cardNow.x) && Math.hypot(at.x + at.width / 2 - spot.x, at.y + at.height / 2 - spot.y) < 3, `the chosen stop is marked on the map, clear of the card (${JSON.stringify(at)}, card at ${cardNow.y})`);
+        const kinds = stops.getByRole('group').getByRole('button');
+        const small = (await Promise.all((await kinds.all()).map(k => k.boundingBox()))).filter(b => b.height < 44 || b.x < cardNow.x || b.x + b.width > cardNow.x + cardNow.width);
+        check(await kinds.count() === 5 && small.length === 0, 'five choices, each a whole touch target inside the card');
+        await hut.evaluate(e => e.scrollIntoView({block: 'start'}));
+        await shot('shown-day-stop');
+        await kinds.getByText('Lift wait', {exact: true}).click();
+        await line.getByText('Lift queues 1 h 6 min · waiting for others 2 min').waitFor({timeout: 5000});
+        await hut.getByText('Corrected').waitFor({timeout: 5000});
+        await shot('shown-day-corrected');
+        await stops.getByRole('button', {name: 'Back to the estimate', exact: true}).click();
+        await line.getByText('Lift queues 10 min · huts 56 min · waiting for others 2 min').waitFor({timeout: 5000});
+        check(await stops.getByText('Corrected').count() === 0, 'a correction can be taken back');
         await line.click();
         const sent = log.length;
         const [file] = await Promise.all([page.waitForEvent('download', {timeout: 15000}), card.getByRole('button', {name: 'Share picture', exact: true}).click()]);

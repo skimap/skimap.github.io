@@ -657,13 +657,17 @@ describe('smallNote', () => {
     it('warns about a lift that will have closed', () => {
         expect(smallNote({departs: 'now', depart: now, closed: [1]}, now, t)).toBe(STRINGS.en['route.small.closed']);
     });
+    it('says how much of the time is a break, before a warning', () => {
+        expect(smallNote({departs: 'now', depart: now, closed: [], pause: 5400}, now, t)).toBe('1 h 30 min of it break');
+        expect(smallNote({departs: 'now', depart: now, closed: [1], pause: 900}, now, t)).toBe(`15 min of it break · ${STRINGS.en['route.small.closed']}`);
+    });
     it('is silent for a way that starts now', () => {
         expect(smallNote({departs: 'now', depart: now, closed: []}, now, t)).toBeNull();
     });
 });
 
 describe('stops and places to avoid', () => {
-    const stops = [{name: 'Gipfelbahn', time: '14:10', done: false}, {name: 'Alm', time: '14:20', done: false}], avoided = [{name: 'Piste 5', kind: 'run' as const}];
+    const stops = [{name: 'Gipfelbahn', time: '14:10', leaves: null, pause: 0, done: false}, {name: 'Alm', time: '14:20', leaves: '15:05', pause: 45, done: false}], avoided = [{name: 'Piste 5', kind: 'run' as const}];
     const none = {ok: false as const, reason: 'no-route' as const};
     it('lists them on a laptop, with the ones at the ends not to be moved further', () => {
         const h = html({stops, avoided});
@@ -678,6 +682,29 @@ describe('stops and places to avoid', () => {
         expect(list.match(/data-testid="route-stop"/g)).toHaveLength(2);
         expect(list.indexOf('Gipfelbahn')).toBeGreaterThan(list.indexOf('Run 1'));
         expect(list).toContain('14:05');
+    });
+    it('says in the list how long the break at a stop is, and from when to when one is there', () => {
+        const h = html({stops, avoided});
+        expect(h).toContain('14:20–15:05');
+        expect(h).toMatch(/aria-label="Break at Alm: 45 min break"[^]*?45 min break</);
+        expect(h).toMatch(/aria-label="Break at Gipfelbahn"[^]*?>Break</);
+        const behind = html({stops: [{...stops[0], time: null, leaves: '15:05', done: true}, {...stops[1], time: null, leaves: null, done: true}], avoided});
+        expect(behind).toContain('break until 15:05');
+        expect(behind).toContain('you have been there');
+        expect(behind).not.toContain('Break at');
+    });
+    it('counts the breaks in the whole time and says how much they are, but not in the boxes to choose from', () => {
+        const step = {kind: 'ski' as const, name: '1', time: 720, grade: 20, coords: [[12, 47], [12, 47.01]] as [number, number][], startOffset: 0, est: false, run: 0, runGrade: null};
+        const way = {ok: true as const, steps: [step, {...step, startOffset: 3420}], total: 69 * 60, pause: 2700, lifts: 1, steepest: 20, steepestEst: false, stops: [{step: 1, at: 720, pause: 2700}]};
+        const info = {way, sun: null, closed: false};
+        const h = html({stops: [stops[1]], avoided: [], depart: new Date(2026, 11, 8, 12, 1), result: way, ways: [info, info], way: 0});
+        expect(h).toContain('1 h 9 min · 1 lift · arrive 13:10');
+        expect(h).toContain('45 min of it break');
+        expect(h.slice(h.indexOf('<ol'))).toContain('12:13–12:58');
+        const boxes = h.slice(h.indexOf('data-testid="ways"'), h.indexOf('data-testid="route-break"'));
+        expect(boxes).toContain('>24 min<');
+        expect(boxes).toContain('aria-label="24 min · 1 lift');
+        expect(routeBarSummary({...way, lifts: 0, total: 3600}, k => STRINGS.hu[k])).toBe('1 óra');
     });
     it('says which stop is the trouble, and offers to remove it', () => {
         expect(html({result: none, trouble: {kind: 'stop', stop: 1, off: false}})).toContain('Stop 2: no way there, or on from there');

@@ -1,10 +1,12 @@
 """The weather behind the snow prediction: our own copy, asked seldom and never for long."""
 import io
 import json
+import threading
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from day.snowweather import FAILED_S, KEEP_S, PLACES, VARIABLES, SnowWeather, read_weather
+from day.snowweather import FAILED_S, KEEP_S, LATE_S, PLACES, VARIABLES, SnowWeather, read_weather
 
 
 def answer(hours=3, **more):
@@ -16,28 +18,80 @@ class Copy:
     """Stands in for our weather copy."""
 
     def __init__(self):
-        self.urls, self.now, self.body = [], 1000.0, answer()
-        self.weather = SnowWeather("http://127.0.0.1:1/", self.open, lambda: self.now)
+        self.urls, self.now, self.body, self.waiting = [], 1000.0, answer(), []
+        self.weather = SnowWeather("http://127.0.0.1:1/", self.open, lambda: self.now, self.waiting.append)
 
     def open(self, url, timeout):
         assert timeout <= 35  # the app waits 40
         self.urls.append(url)
         if self.body is None:
             raise OSError
-        return io.BytesIO(json.dumps(self.body).encode())
+        body = self.body
+        if isinstance(body, dict) and body.get("hourly"):  # only what was asked for, as the real one
+            asked = parse_qs(urlsplit(url).query)["hourly"][0].split(",")
+            body = {**body, "hourly": {k: v for k, v in body["hourly"].items() if k in ("time", *asked)}}
+        return io.BytesIO(json.dumps(body).encode())
+
+    def questions(self):
+        """How often the weather of a place was asked for: each time once for every value, the temperature first."""
+        return sum("hourly=temperature_2m&" in url for url in self.urls)
+
+    def background(self):
+        while self.waiting:
+            self.waiting.pop(0)()
 
 
 def test_one_question_an_hour_for_a_place():
     c = Copy()
     got = c.weather.at(47.20012, 12.69988)
     assert (got.elev, got.start, len(got.hours["rain"])) == (2275.0, 1768521600, 3)
-    assert c.weather.at(47.2, 12.7) is got and len(c.urls) == 1
-    assert c.urls[0].startswith("http://127.0.0.1:1/v1/forecast?latitude=47.2&longitude=12.7&hourly=temperature_2m,")
-    assert "elevation" not in c.urls[0] and c.urls[0].endswith("&past_days=6&forecast_days=4&timezone=GMT")
+    assert set(got.hours) == set(VARIABLES)
+    assert c.weather.at(47.2, 12.7) is got and c.questions() == 1
+    assert "http://127.0.0.1:1/v1/forecast?latitude=47.2&longitude=12.7&hourly=rain&past_days=6&forecast_days=4&timezone=GMT" in c.urls
+    assert not any("elevation" in url for url in c.urls)
     c.weather.at(47.21, 12.7)
+    assert c.questions() == 2
+
+
+def test_the_values_are_asked_for_side_by_side():
+    c, together = Copy(), threading.Barrier(len(VARIABLES), timeout=5)
+    alone = c.open
+
+    def open_(url, timeout):
+        together.wait()  # breaks unless all of them are on their way at once
+        return alone(url, timeout)
+
+    c.weather._open = open_
+    assert c.weather.at(47.2, 12.7) is not None
+
+
+def test_after_an_hour_the_last_one_is_shown_while_a_new_one_is_fetched():
+    c = Copy()
+    first = c.weather.at(47.2, 12.7)
     c.now += KEEP_S
-    c.weather.at(47.2, 12.7)
-    assert len(c.urls) == 3
+    assert c.weather.at(47.2, 12.7) is first and c.weather.at(47.2, 12.7) is first
+    assert len(c.waiting) == 1 and c.questions() == 1  # nobody waited, and one of them asks
+    c.background()
+    second = c.weather.at(47.2, 12.7)
+    assert second is not first and c.questions() == 2 and not c.waiting
+
+
+def test_one_that_is_too_old_is_not_shown():
+    c = Copy()
+    first = c.weather.at(47.2, 12.7)
+    c.now += LATE_S
+    assert c.weather.at(47.2, 12.7) is not first and c.questions() == 2
+
+
+def test_the_last_one_stands_in_while_the_weather_server_is_down(capsys):
+    c = Copy()
+    first = c.weather.at(47.2, 12.7)
+    c.body, c.now = None, c.now + KEEP_S
+    assert c.weather.at(47.2, 12.7) is first
+    c.background()
+    assert c.weather.at(47.2, 12.7) is first and not c.waiting  # it rests a minute
+    c.now += FAILED_S
+    assert c.weather.at(47.2, 12.7) is first and len(c.waiting) == 1
 
 
 @pytest.mark.parametrize("bad", [None, {}, {"error": True}, answer(elevation=None), answer(hourly={"time": []}), []])
@@ -45,10 +99,22 @@ def test_a_failure_is_no_weather_and_rests_a_minute(bad, capsys):
     c = Copy()
     c.body, good = bad, c.body
     assert c.weather.at(47.2, 12.7) is None and c.weather.at(47.2, 12.7) is None
-    assert len(c.urls) == 1
+    assert c.questions() == 1
     assert "47.2" not in capsys.readouterr().err
     c.body, c.now = good, c.now + FAILED_S
     assert c.weather.at(47.2, 12.7) is not None
+
+
+def test_values_of_different_hours_are_not_put_together(capsys):
+    c = Copy()
+
+    def open_(url, timeout):  # midnight passed between two of the questions
+        day = 17 if "=rain&" in url else 16
+        name = parse_qs(urlsplit(url).query)["hourly"][0]
+        return io.BytesIO(json.dumps({"elevation": 2275.0, "hourly": {"time": [f"2026-01-{day}T00:00"], name: [1.0]}}).encode())
+
+    c.weather._open = open_
+    assert c.weather.at(47.2, 12.7) is None
 
 
 def test_the_memory_is_bounded():

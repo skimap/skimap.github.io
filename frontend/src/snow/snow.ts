@@ -98,7 +98,7 @@ export async function snowAt(place: SnowPlace, now = Date.now()): Promise<SnowCa
 
 /** The prediction for every hour that the sun view shows. `start`: the first hour, in seconds. */
 export interface SnowHours { start: number; points: (SnowPoint | null)[] }
-/** The weather behind it is an hour old at most. */
+/** The weather behind it is three hours old at most (LATE_S in day/snowweather.py). */
 const HOURS_FRESH_MS = 30 * 60_000
 const hourly = new Map<string, {hours: SnowHours; at: number}>()
 

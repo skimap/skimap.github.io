@@ -29,9 +29,9 @@ def down(lon=LON, lat=LAT):
     return track(lon, lat, [1500 - 5 * i for i in range(31)])  # 150 m of drop over 667 m
 
 
-def run(rid, area_ids, coords, uses=('downhill',), status='operating'):
+def run(rid, area_ids, coords, uses=('downhill',), status='operating', sources=()):
     return {'type': 'Feature',
-            'properties': {'id': rid, 'name': rid, 'uses': list(uses), 'status': status,
+            'properties': {'id': rid, 'name': rid, 'uses': list(uses), 'status': status, 'sources': list(sources),
                            'skiAreas': [{'properties': {'id': a, 'name': a.upper()}} for a in area_ids]},
             'geometry': {'type': 'LineString', 'coordinates': coords}}
 
@@ -161,19 +161,21 @@ RUNS = [
     run('umbrella-own', ['u'], line(LON + 0.005, LAT)),
     run('home', ['u', 'h'], line(10.0, 47.0)),
     run('nowhere', [], line(20.0, 40.0)),
+    # a circuit's ride on x-lift, which OpenSkiMap gives as a run: neither kept nor counted
+    run('circuit-lift', ['u', 'x'], line(*FAR_END), sources=[{'type': 'openstreetmap', 'id': 'relation/1'}]),
 ]
 
 
-def lift(lid, area_ids, coords):
+def lift(lid, area_ids, coords, **props):
     f = run(lid, area_ids, coords)
     f['properties'] = {'id': lid, 'name': lid, 'liftType': 'chair_lift', 'status': 'operating',
-                       'skiAreas': f['properties']['skiAreas']}
+                       'skiAreas': f['properties']['skiAreas'], **props}
     return f
 
 
 LIFTS = [
     lift('x-lift', ['x'], line(*FAR_END)),
-    lift('x-pass', ['u', 'x'], line(*FAR_END)),
+    lift('x-pass', ['u', 'x'], [[*p, 1500.0] for p in line(*FAR_END)], oneway=False),  # level, runs both ways
     lift('u-lift', ['u'], line(LON, LAT)),
     lift('no-runs', ['x', 'q'], line(LON, LAT)),         # q has no run at all, so it does not count
     lift('only-no-runs', ['q', 'r'], line(*FAR_END)),    # no area of it has a run: none is tracked
@@ -196,7 +198,8 @@ def world(tmp_path, monkeypatch):
     def call(mod, *args):
         out = tmp_path / f'{mod.__name__}.out'
         url = (tmp_path / f'{mod.__name__}.src').as_uri()
-        monkeypatch.setattr('sys.argv', ['x', '--url', url, '--out', str(out), *args])
+        lifts = ['--lifts-url', (tmp_path / f'{fetch_lifts.__name__}.src').as_uri()] if mod is fetch_runs else []
+        monkeypatch.setattr('sys.argv', ['x', '--url', url, '--out', str(out), *lifts, *args])
         mod.main()
         return {f['properties']['id']: f['properties'] for f in json.loads(out.read_text())['features']}, out
 
@@ -216,6 +219,7 @@ def test_fetchers_keep_the_tracked_area(world, tmp_path):
     assert listed['runs'] == {'h': 1, 'n': 1, 'u': 4, 'x': 2}
     lifts, _ = world(fetch_lifts)
     assert set(lifts) == {'x-lift', 'x-pass', 'no-runs', 'loose', 'home'}
+    assert {i for i, p in lifts.items() if 'back' in p} == {'x-pass'}
 
 
 @pytest.mark.parametrize('gpx_arg', ['none', 'empty', 'missing'])
@@ -249,6 +253,6 @@ def test_fetch_runs_lists_the_smallest_area_of_every_kept_run(tmp_path, monkeypa
     out, areas = tmp_path / 'runs.geojson', tmp_path / 'tracked.json'
     monkeypatch.delenv('SKIMAP_OSM_DIR', raising=False)
     monkeypatch.setattr('sys.argv', ['fetch_runs.py', '--gpx', str(gpx(tmp_path, down())), '--out', str(out),
-                                     '--url', feed.as_uri(), '--areas', str(areas), '--km', '3'])
+                                     '--url', feed.as_uri(), '--lifts-url', feed.as_uri(), '--areas', str(areas), '--km', '3'])
     fetch_runs.main()
     assert json.loads(areas.read_text(encoding='utf-8'))['own'] == {'a': 'x'}

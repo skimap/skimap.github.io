@@ -215,6 +215,9 @@ export const NoEntryIcon = ({ size = 22 }: P) => (
     </Svg>
 );
 /** A cabin under its cable. */
+export const HomeIcon = ({ size = 22 }: P) => (
+    <Svg size={size}><path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6"/></Svg>
+);
 export const LiftIcon = ({ size = 22 }: P) => (
     <Svg size={size}>
         <path d="M2 7 22 3M12 5v5" />

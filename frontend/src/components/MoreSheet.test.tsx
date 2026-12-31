@@ -4,9 +4,9 @@ import MoreSheet, {moreRows, offlineRowValue} from './MoreSheet'
 import {STRINGS} from '../i18n'
 
 describe('moreRows', () => {
-    it('is only link, offline, update, language, the tour, contact and about, whatever the site has', () => {
+    it('is only the way home where there are routes, link, offline, update, language, the tour, contact and about', () => {
         const rows = ['link', 'offline', 'update', 'language', 'tour', 'contact', 'about'];
-        expect(moreRows({routes: true, live: true, day: true, owner: true})).toEqual(rows);
+        expect(moreRows({routes: true, live: true, day: true, owner: true})).toEqual(['home', ...rows]);
         expect(moreRows({routes: false, live: false})).toEqual(rows);
     });
 });
@@ -14,7 +14,7 @@ describe('moreRows', () => {
 describe('MoreSheet', () => {
     it('renders a row per id under the More title', () => {
         const h = renderToStaticMarkup(<MoreSheet open onClose={() => {}} rows={moreRows({routes: true, live: true})} onRow={() => {}}/>);
-        for (const id of ['link', 'offline', 'update', 'language', 'tour', 'contact', 'about']) expect(h).toContain(`data-testid="more-${id}"`);
+        for (const id of ['home', 'link', 'offline', 'update', 'language', 'tour', 'contact', 'about']) expect(h).toContain(`data-testid="more-${id}"`);
         expect(h).toContain('Menü');
     });
     it('has no route, day, group, account or reports rows any more', () => {

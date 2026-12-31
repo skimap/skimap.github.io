@@ -32,7 +32,8 @@ function lonScale(lat: number): number {
     return M_PER_DEG * Math.cos(lat * Math.PI / 180)
 }
 
-function dist(a: LatLon, b: LatLon): number {
+/** Metres between two places. */
+export function dist(a: LatLon, b: LatLon): number {
     const k = lonScale((a[0] + b[0]) / 2)
     return Math.hypot((a[0] - b[0]) * M_PER_DEG, (a[1] - b[1]) * k)
 }
@@ -109,6 +110,20 @@ export function stopsPassed(r: RouteOk, f: Follow): number {
     return (r.stops ?? []).filter(s => s.step <= f.step || (f.lastFix !== null && s.step === f.step + 1 && toEnd <= ARRIVE_M)).length
 }
 
+/** Where a stop of the route is on it. */
+function stopPlace(r: RouteOk, step: number): LatLon | null {
+    const at = r.steps[step]?.coords[0] ?? r.steps[r.steps.length - 1]?.coords.slice(-1)[0]
+    return at ? [at[1], at[0]] : null
+}
+
+/** Seconds of break at the stops from the `from`th to the `to`th (not included) that are at most `near` metres from `at`. */
+export function pauseAt(r: RouteOk, from: number, to: number, at: LatLon, near: number): number {
+    return (r.stops ?? []).slice(from, to).reduce((n, s) => {
+        const place = stopPlace(r, s.step)
+        return place && dist(place, at) > near ? n : n + (s.pause ?? 0)
+    }, 0)
+}
+
 function isWaiting(f: Follow, now: number): boolean {
     return f.lastFix === null || now - f.lastFix >= NO_FIX_S * 1000
 }
@@ -125,7 +140,10 @@ export interface BarInfo {
     /** The stop between this step and the next one (index in the route's stops), else null. */
     stop: number | null
     distLeft: number
+    /** With the breaks still to come. */
     timeLeft: number
+    /** The break that has begun: the seconds left, and when it ends (ms). */
+    rest: {left: number; until: number} | null
     waiting: boolean
     arrived: boolean
 }
@@ -133,8 +151,8 @@ export interface BarInfo {
 /** The bar's step on a route with no steps: a zero walk, which the bar reads as "Arrive". */
 const THERE: Step = {kind: 'walk', name: null, time: 0, grade: null, coords: [], startOffset: 0, est: false, run: -1, runGrade: null}
 
-/** `today`: how much longer slopes take than planned, as today's skiing shows. */
-export function barInfo(r: RouteOk, f: Follow, now: number, today = 1): BarInfo {
+/** `today`: how much longer slopes take than planned, as today's skiing shows. `until`: the end of the break that has begun. */
+export function barInfo(r: RouteOk, f: Follow, now: number, today = 1, until: number | null = null): BarInfo {
     const i = Math.min(f.step, r.steps.length - 1)
     const step = r.steps[i] ?? THERE
     const len = stepLength(step)
@@ -146,7 +164,9 @@ export function barInfo(r: RouteOk, f: Follow, now: number, today = 1): BarInfo 
         distLeft += stepLength(r.steps[j])
         timeLeft += time(r.steps[j])
     }
+    const passed = stopsPassed(r, f), rest = until !== null && until > now ? {left: (until - now) / 1000, until} : null
+    timeLeft += (r.stops ?? []).slice(passed).reduce((n, s) => n + (s.pause ?? 0), rest?.left ?? 0)
     if (f.arrived) distLeft = timeLeft = 0
-    const at = (r.stops ?? []).findIndex(s => s.step === i + 1), stop = at >= 0 && at >= stopsPassed(r, f) ? at : null
-    return {step, next: r.steps[i + 1] ?? null, stop, distLeft, timeLeft, waiting: isWaiting(f, now), arrived: f.arrived}
+    const at = (r.stops ?? []).findIndex(s => s.step === i + 1), stop = at >= 0 && at >= passed ? at : null
+    return {step, next: r.steps[i + 1] ?? null, stop, distLeft, timeLeft, rest, waiting: isWaiting(f, now), arrived: f.arrived}
 }

@@ -676,14 +676,14 @@ function routePair(file = manifest.routes, centre = KAPRUN) {
     found.sort((a, b) => Math.abs(a.d - 600) - Math.abs(b.d - 600));
     return found[0] ? {from: [found[0].from[1], found[0].from[0]], to: [found[0].to[1], found[0].to[0]]} : null; // [lat, lon]
 }
-const ROUTE_SUMMARY = /\d+ min · (\d+ lifts? · )?arrive \d\d:\d\d/;
+const ROUTE_SUMMARY = /\d+ (min|h) · (\d+ lifts? · )?arrive \d\d:\d\d/;
 /** The route is there and its sheet is at rest: on its way to another size it holds its small and its full content. */
 async function planned(sheet, timeout = 15000) {
     await sheet.getByText(ROUTE_SUMMARY).first().waitFor({timeout});
     await sheet.locator('[inert]').first().waitFor({state: 'detached', timeout: 5000});
 }
 // the minimised bar leaves the arrival out: it would go stale
-const BAR_SUMMARY = /^\d+ min( · \d+ lifts?)?$/;
+const BAR_SUMMARY = /^(\d+ h ?)?(\d+ min)?( · \d+ lifts?)?$/;
 
 /** Screen points of two [lat, lon] spots with both in view, clear of the top bar and the bottom bar. */
 async function screenPair(page, a, b) {
@@ -3387,8 +3387,25 @@ async function waysScenario(browser, name, size, phone) {
     }
     await list.getByRole('button', {name: /^Remove/}).last().click();
     check(await list.getByRole('listitem').count() === 1, 'the avoided place is off the list');
+
+    step(`ways ${name}: a break at the stop`);
+    await list.getByRole('button', {name: /^Break at/}).click();
+    const lengths = list.getByRole('group').getByRole('button');
+    check(await lengths.count() === 6, 'there are five breaks and none to choose from');
+    await page.waitForFunction(() => !document.querySelector('[data-folding]'));
+    for (const b of await lengths.all()) {
+        const box = await b.boundingBox();
+        check(box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= size.width, `a break is a large target on the screen (${JSON.stringify(box)})`);
+    }
+    await page.screenshot({path: path.join(out, `ways-${name}-break-choose.png`)});
+    await lengths.filter({hasText: '45 min'}).click();
+    const [there, on] = await list.getByText(/^\d\d:\d\d–\d\d:\d\d$/).innerText().then(x => x.split('–').map(t => t.split(':').reduce((h, m) => h * 60 + Number(m), 0)));
+    check((on - there + 1440) % 1440 === 45, 'the list says from when to when');
+    await page.screenshot({path: path.join(out, `ways-${name}-break-list.png`)});
     if (phone) await page.goBack();
     await sheet.waitFor({timeout: 5000});
+    await sheet.getByText('45 min of it break').first().waitFor({timeout: 5000});
+    await page.screenshot({path: path.join(out, `ways-${name}-break.png`)});
 
     if (segTarget) {
         step(`ways ${name}: from a slope card`);
@@ -3406,10 +3423,12 @@ async function waysScenario(browser, name, size, phone) {
 
     step(`ways ${name}: a link carries them`);
     await page.goto('about:blank');
-    await page.goto(`${SITE}/${query}&via=${WAYS.stop}&avoid=${WAYS.avoid},s`);
+    // A break on the phone, none on the laptop: both are followed below.
+    await page.goto(`${SITE}/${query}&via=${WAYS.stop}&avoid=${WAYS.avoid},s${phone ? '&break=45' : ''}`);
     await planned(sheet, 30000);
     await idle(page);
     check(await far(WAYS.stop) < 30 && await far(WAYS.avoid) > 20, 'the way of the link goes through the stop and keeps off the slope');
+    if (phone) await sheet.getByText('45 min of it break').first().waitFor({timeout: 5000});
 
     step(`ways ${name}: following through the stop`);
     const labels = async () => (await holds('pins')).map(p => p.label).filter(l => /^\d$/.test(l ?? ''));
@@ -3429,6 +3448,20 @@ async function waysScenario(browser, name, size, phone) {
     await page.waitForFunction(async () => !(await window.__map.getSource('pins').getData()).features.some(f => f.properties.label === '1'), null, {timeout: 5000})
         .catch(() => check(false, 'a new way after the stop does not go back to it'));
     check(await far(WAYS.avoid) > 20, 'and still keeps off the avoided slope');
+    if (phone) {
+        const text = async () => (await bar.innerText()).replace(/\s+/g, ' ');
+        check(/^Break 4\d min until \d\d:\d\d · then:/.test(await text()), `90 m beside the slope the break goes on (${await text()})`);
+        await page.screenshot({path: path.join(out, `ways-${name}-break-follow.png`)});
+        await bar.getByRole('button').first().click();
+        await button('Stops: 1').click();
+        await list.getByText(/^break until \d\d:\d\d$/).waitFor({timeout: 5000});
+        await page.goBack();
+        await list.waitFor({state: 'detached', timeout: 5000});
+        await putRouteAway(page);
+        await bar.waitFor({timeout: 5000});
+        for (let i = 0; i < 8; i++) { await go([off[0] + 0.004, off[1]]); await page.clock.runFor(3000); }
+        check(!/^Break/.test(await text()), `going on early ends the break (${await text()})`);
+    }
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
     console.log(`OK ways ${name}`);

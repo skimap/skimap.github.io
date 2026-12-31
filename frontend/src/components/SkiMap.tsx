@@ -370,7 +370,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const plannedRef = useRef(planned);
     plannedRef.current = planned;
     const closeRoute = useCallback(() => setSheets(s => leaveRoute(s, plannedRef.current !== null)), []);
-    const [fix, setFix] = useState<{at: LatLon; passed: number} | null>(null);
+    const [fix, setFix] = useState<{at: LatLon; passed: number; until: number | null} | null>(null);
     const [barHeight, setBarHeight] = useState(0);
     const lastFix = useRef<Fix | null>(null);
     useEffect(() => positionFeed.subscribe(f => { lastFix.current = f; }), []);
@@ -945,7 +945,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}
                                            bar={planned && !following ? {face: <RouteBarFace route={planned.route}/>, height: ROUTE_BAR_PX, bottom: BOTTOM_BAR + 8 + (sunPanelShown ? panelHeight : 0)} : undefined} status={reports}/>}
             {following && <FollowLayer route={planned?.route ?? null} to={planned?.to ?? null} showBar={followBarShown} lastFix={lastFix.current}
-                                       stopNames={planned?.stops} onReroute={(at, passed) => setFix({at, passed})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
+                                       stopNames={planned?.stops} onReroute={(at, passed, until) => setFix({at, passed, until})} onOpen={openFromBar} onStop={stopFollow} onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}
                                        onProgress={p => { progress.current = p; }} pace={pace}/>}
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={() => { setSheets(clearRoute); setRouteStart(clearedRouteStart(String(Date.now()))); }} onHeight={setBarHeight}

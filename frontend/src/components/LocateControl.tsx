@@ -143,10 +143,11 @@ export default function LocateControl({map, want, bottomPadding}: {
     // Padding is set only here, so the camera follow and fitBounds elsewhere see one source of truth.
     useEffect(() => {
         if (!map) return;
-        map.setPadding({top: 0, left: 0, right: 0, bottom: bottomPadding});
+        // Marked as the control's own move: it takes any other for the skier's pan, and stops following.
+        map.setPadding({top: 0, left: 0, right: 0, bottom: bottomPadding}, {geolocateSource: true});
         return () => {
             // the map may already be removed when the app unmounts
-            try { map.setPadding({top: 0, left: 0, right: 0, bottom: 0}); } catch { /* removed map */ }
+            try { map.setPadding({top: 0, left: 0, right: 0, bottom: 0}, {geolocateSource: true}); } catch { /* removed map */ }
         };
     }, [map, bottomPadding]);
 

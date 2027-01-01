@@ -20,7 +20,7 @@ Nobody publishes whether a hut is open at this moment, so the card never says th
 
 - **A wrong mark is worse than none.** A lift or slope is marked on the map only when it is tied to exactly one place there. LiftRadar gives the length and the two end heights that it measured on the same OpenSkiMap data, so these three numbers find the place, not the name. The others are only in the resort's list.
 - **Every statement carries its time.** Today's report: "15 of 23 lifts open, as of 13:40". Yesterday's: "Yesterday at 13:40, 15 of 23 lifts were open". Older ones carry the date, and after a week nothing is shown.
-- Where the resort's own report is from an earlier day than LiftRadar's reading, the resort's time counts. Not for the Open Data Hub (South Tyrol, Dolomites): its time is that of the last change, so LiftRadar's reading counts.
+- Where the resort's own report is from an earlier day than LiftRadar's reading, the resort's time counts. Not for the Open Data Hub (South Tyrol, Dolomites): its time is that of the last change, so LiftRadar's reading counts. The same for intermaps (on 1 January 2027, 43 of its 107 open resorts had last edited their list on an earlier day, nearly all with their lifts running), as long as a lift is open and the edit is at most 14 days old.
 - Only today's report marks the map, and only one made after 09:00 at the resort: earlier, a closed lift may only not have started yet. A resort that is closed altogether is not marked: in summer the whole map would be faint.
 - Closed and "being prepared" are both faint. What is unknown looks as before.
 - The switch "Closed lifts and slopes faint" is in the layers sheet, on at first, and kept.

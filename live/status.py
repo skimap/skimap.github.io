@@ -16,7 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Mapping
 
 from live.errors import LiveError
@@ -31,6 +31,7 @@ TIMEOUT = 8
 MAX_ANSWER = 8_000_000
 MAX_KEPT = 400         # resorts at once: a few kilobytes each
 MAX_CREDITS = 6
+LIST_STANDS = timedelta(days=14)
 KEY = re.compile(r"[a-z]{2}/[a-z0-9-]{1,80}")
 STATES = {"open": "o", "closed": "c", "preparation": "p"}  # anything else is unknown, "u"
 INDEX = "index.json"
@@ -95,6 +96,18 @@ def _keeps_change_times(source: object) -> bool:
     return bool(re.match(r"https?://([\w-]+\.)*opendatahub\.com(/|$)", _text(source, 500)))
 
 
+def _still_stands(doc: dict) -> bool:
+    """Intermaps, where many resorts keep their list, gives the time of the resort's last edit. It edits nothing while nothing
+    changes, so the last edit is still what it says. Not when no lift is open or the edit is old: nobody may look after it."""
+    if not re.match(r"https?://([\w-]+\.)*intermaps\.com(/|$)", _text(doc.get("source"), 500)):
+        return False
+    try:
+        age = datetime.fromisoformat(_text(doc.get("fetched_at"), 40)) - datetime.fromisoformat(_text(doc.get("updated_at"), 40))
+    except (ValueError, TypeError, OverflowError):
+        return False
+    return age <= LIST_STANDS and any(state == "o" for *_, state in _things(doc.get("lifts"), "type"))
+
+
 def _things(rows: object, kind: str) -> list[list[str]]:
     """[name, type or difficulty, state] of each lift or slope"""
     out = []
@@ -112,7 +125,7 @@ def _details(raw: bytes) -> bytes:
     if not isinstance(doc, dict) or "lifts" not in doc:
         raise ValueError("no lifts")
     at = _text(doc.get("fetched_at"), 40)
-    if not _keeps_change_times(doc.get("source")):
+    if not _keeps_change_times(doc.get("source")) and not _still_stands(doc):
         at = reported_at(at, _text(doc.get("updated_at"), 40))
     lifts, slopes = _things(doc["lifts"], "type"), _things(doc.get("slopes"), "difficulty")
     return json.dumps({"at": at, "l": lifts, "r": slopes}, ensure_ascii=False, separators=(",", ":")).encode()

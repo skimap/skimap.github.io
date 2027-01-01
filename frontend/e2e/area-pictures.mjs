@@ -1,4 +1,4 @@
-// Makes the picture of each ski area in TODO (tools/area_pictures.py) from the live map, for the page that a shared link
+// Makes the two pictures, Hungarian and English (DIR/en), of each ski area in TODO (tools/area_pictures.py) from the live map, for the page that a shared link
 // shows in a chat. It only reads the live site:
 //   node e2e/area-pictures.mjs TODO DIR [--site http://localhost:4173]
 // CHROME names the browser to use instead of Playwright's own.
@@ -12,7 +12,7 @@ const [todo, dir] = process.argv.slice(2)
 const at = process.argv.indexOf('--site')
 const site = at > 0 ? process.argv[at + 1] : 'https://siterkep.hu'
 const areas = JSON.parse(fs.readFileSync(todo, 'utf8'))
-fs.mkdirSync(dir, {recursive: true})
+fs.mkdirSync(path.join(dir, 'en'), {recursive: true})
 
 // 1200 x 630 in the end, with letters that can be read in the small picture of a chat
 const SIZE = {width: 800, height: 420}, TEXT_W = 290
@@ -54,25 +54,33 @@ async function boxOf(area) {
   return (await res.json()).box
 }
 
+/** The words beside the map. */
+const write = (page, name, text) => page.evaluate(({name, text}) => {
+  document.getElementById('area-runs').textContent = text
+  const el = document.getElementById('area-name')
+  el.textContent = name.replace(/([/-])(?=\S)/g, '$1\u200b')
+  for (let px = 44; px >= 22; px -= 2) {
+    el.style.fontSize = `${px}px`
+    if (el.scrollWidth <= el.clientWidth && el.offsetHeight <= 230) break
+  }
+}, {name, text})
+
 async function picture(page, area) {
   const box = await boxOf(area)
   await hideMarks(page)
-  await page.evaluate(({area, box, textW}) => {
-    document.getElementById('area-runs').textContent = `${area.card ? 'Estimated' : 'Measured'} steepness of ${area.runs}\u00a0run${area.runs === 1 ? '' : 's'}`
-    const name = document.getElementById('area-name')
-    name.textContent = area.name.replace(/([/-])(?=\S)/g, '$1\u200b')
-    for (let px = 44; px >= 22; px -= 2) {
-      name.style.fontSize = `${px}px`
-      if (name.scrollWidth <= name.clientWidth && name.offsetHeight <= 230) break
-    }
+  await page.evaluate(({box, textW}) => {
     const [w, s, e, n] = box
     window.__map.fitBounds([[w, s], [e, n]], {padding: {left: textW + 20, right: 15, top: 15, bottom: 15}, maxZoom: 15, duration: 0})
-  }, {area, box, textW: TEXT_W})
+  }, {box, textW: TEXT_W})
   await page.waitForTimeout(300)
   await drawn(page)
   await hideMarks(page) // again: at the first picture the app may still have been adding layers
   await page.waitForTimeout(1500) // names fade in
-  await page.screenshot({path: path.join(dir, `${area.address}.jpg`), type: 'jpeg', quality: 82})
+  const {runs, card} = area, en = `${card ? 'Estimated' : 'Measured'} steepness of ${runs}\u00a0run${runs === 1 ? '' : 's'}`
+  for (const [folder, name, text] of [['', area.name, `${runs} pálya ${card ? 'becsült' : 'mért'} meredeksége`], ['en', area.name_en ?? area.name, en]]) {
+    await write(page, name, text)
+    await page.screenshot({path: path.join(dir, folder, `${area.address}.jpg`), type: 'jpeg', quality: 82})
+  }
 }
 
 const browser = await chromium.launch({

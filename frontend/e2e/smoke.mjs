@@ -3208,7 +3208,7 @@ async function resortScenario(browser) {
     check(await chip.count() === 0, 'the closed line stays away');
 
     step('resort: the short address of its own opens the same page');
-    for (const own of ['/t/kaprun', '/t/Kaprun/?fbclid=x']) {
+    for (const own of ['/t/kaprun', '/t/Kaprun/?fbclid=x', '/t/kaprun/en']) {
         await page.goto('about:blank');
         await page.goto(SITE + own);
         await sheet.waitFor({timeout: 20000});
@@ -6259,9 +6259,13 @@ async function hutsScenario(browser) {
     }
 }
 
-/** The link to a ski area, opened where the browser still holds an app from before those addresses: that app answers
- *  with a page that cannot start, and the new service worker has to take over by itself. */
-async function oldLinkScenario(browser) {
+/** The first script of an app that knows /t/<name>, but not the English links. */
+const NO_ENGLISH = `<script>(function (at) { if (at) history.replaceState(null, '', at[1] + '?terep=' + at[2]) })(/^(.*\\/)t\\/([a-z0-9-]+)\\/?$/i.exec(location.pathname))</script>`;
+
+/** A link to a ski area, opened where the browser still holds an app from before that kind of address: that app answers
+ *  with a page that cannot start, and the new service worker has to take over by itself. `script`: what its page had in
+ *  place of the first script. */
+async function oldLinkScenario(browser, link, script) {
     const PORT = 4177, root = fs.mkdtempSync(path.join(os.tmpdir(), 'skimap-old-'));
     const put = (file, from, to) => {
         const before = fs.readFileSync(path.join(root, file), 'utf8'), after = before.replace(from, to);
@@ -6269,7 +6273,7 @@ async function oldLinkScenario(browser) {
         fs.writeFileSync(path.join(root, file), after);
     };
     fs.cpSync(dist, root, {recursive: true});
-    put('index.html', /<!-- An area's own address[^]*?<\/script>/, '');
+    put('index.html', /<!-- An area's own address[^]*?<\/script>/, () => script);
     put('sw.js', /,\s*"link-sw\.js"/, '');
     put('sw.js', /(url:"index\.html",revision:")[0-9a-f]+/, '$1old'); // its page is not the new one's
     const server = await serve(root, PORT, true);
@@ -6286,15 +6290,21 @@ async function oldLinkScenario(browser) {
         step('old link: the link opens without another visit first');
         fs.cpSync(dist, root, {recursive: true});
         const page = await context.newPage();
-        await page.goto(`http://localhost:${PORT}/t/hochkar`);
+        await page.goto(`http://localhost:${PORT}${link}`);
         await page.waitForURL(url => url.pathname === '/', {timeout: 20000});
         await page.waitForFunction(() => window.__map, null, {timeout: 20000});
-        console.log('OK old link');
+        console.log(`OK old link ${link}`);
     } finally {
         await context.close();
         server.close();
         fs.rmSync(root, {recursive: true});
     }
+}
+
+async function oldLinks(browser) {
+    await oldLinkScenario(browser, '/t/hochkar', '');
+    await oldLinkScenario(browser, '/t/hochkar/en', NO_ENGLISH);
+    await oldLinkScenario(browser, '/en/', NO_ENGLISH);
 }
 
 const browser = await chromium.launch();
@@ -6332,7 +6342,7 @@ try {
     else if (ONLY === 'recorded') { await recordedScenario(browser); }
     else if (ONLY === 'resortnames') { await resortNamesScenario(browser); }
     else if (ONLY === 'start') { await startScenario(browser); }
-    else if (ONLY === 'oldlink') { await oldLinkScenario(browser); }
+    else if (ONLY === 'oldlink') { await oldLinks(browser); }
     else if (ONLY === 'status') { await statusScenario(browser); }
     else if (ONLY === 'home') { await homeScenario(browser); }
     else if (ONLY === 'huts') { await hutsScenario(browser); }
@@ -6365,7 +6375,7 @@ try {
     await statusScenario(browser);
     await homeScenario(browser);
     await hutsScenario(browser);
-    await oldLinkScenario(browser);
+    await oldLinks(browser);
     await resortNamesScenario(browser);
     await topAreaScenario(browser);
     await liveChipsScenario(browser);

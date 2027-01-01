@@ -14,11 +14,11 @@ function jpegSize(bytes: Uint8Array): [number, number] {
 
 describe('index.html, as a shared link shows it', () => {
   const html = readProjectFile('index.html')
-  const title = 'siterkep.hu: how steep is it really?'
-  const description = "How steep ski slopes really are, measured from recorded ski days. You can add yours."
+  const title = 'siterkep.hu: milyen meredek valójában?'
+  const description = 'Sípályák valódi meredeksége, síelők felvett síelős napjaiból. A tiéd is felkerülhet.'
 
-  it('is in English, as the app is for everybody without a Hungarian phone', () => {
-    expect(html).toContain('<html lang="en">')
+  it('is in Hungarian', () => {
+    expect(html).toContain('<html lang="hu">')
   })
   it.each([
     ['name="description"', description],
@@ -29,7 +29,7 @@ describe('index.html, as a shared link shows it', () => {
     ['property="og:image"', 'https://siterkep.hu/share.jpg'],
     ['property="og:image:width"', '1200'],
     ['property="og:image:height"', '630'],
-    ['property="og:locale"', 'en_US'],
+    ['property="og:locale"', 'hu_HU'],
     ['name="twitter:card"', 'summary_large_image'],
   ])('%s says %s', (attr, content) => {
     expect(html).toContain(`<meta ${attr} content="${content}" />`)
@@ -37,8 +37,8 @@ describe('index.html, as a shared link shows it', () => {
   it('describes the picture in words', () => {
     expect(html).toMatch(/<meta property="og:image:alt" content="[^"]{20,}" \/>/)
   })
-  it('has the picture, in the size it names and light enough to load at once', () => {
-    const picture = readProjectBytes('public/share.jpg')
+  it.each(['share.jpg', 'share-en.jpg'])('has the picture %s, in the size it names and light enough to load at once', file => {
+    const picture = readProjectBytes(`public/${file}`)
     expect(jpegSize(picture)).toEqual([1200, 630])
     expect(picture.byteLength).toBeLessThanOrEqual(300_000)
   })

@@ -137,8 +137,8 @@ export function summary(runs: ResortRun[]): {within: number; steeper: number; fe
 /** The address of an area's page (tools/area_pages.py makes it), which chats show with the area's own picture. */
 export const resortUrl = (base: string, r: Pick<Resort, 'slug' | 'short'>): string => `${base}t/${r.short ?? r.slug}`
 
-/** The area that the path /t/<name> asks for; the first script of index.html makes it a `?terep=` for the app. */
-export const parseResortPath = (path: string): string | null => /^\/t\/([a-z0-9-]{1,80})\/?$/i.exec(path)?.[1].toLowerCase() ?? null
+/** The area that the path /t/<name> asks for, or /t/<name>/en, which a chat shows in English; the first script of index.html makes it a `?terep=` for the app. */
+export const parseResortPath = (path: string): string | null => /^\/t\/([a-z0-9-]{1,80})(?:\/en)?\/?$/i.exec(path)?.[1].toLowerCase() ?? null
 
 /** The area an address asks for; null when it asks for none. */
 export function parseResortLink(search: string): string | null {

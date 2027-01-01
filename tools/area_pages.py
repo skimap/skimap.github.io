@@ -2,7 +2,10 @@
 search engine finds it. Chat apps run no scripts, so each page is a copy of the app's index.html with the area's own
 title, text and picture; the script at its top turns the address into /?terep=<slug>, which the app opens.
 
-    python3 tools/area_pages.py https://tiles.siterkep.hu DIST     # adds t/, sitemap.xml and robots.txt to the built site
+    python3 tools/area_pages.py https://tiles.siterkep.hu DIST     # adds t/, en/, sitemap.xml and robots.txt to the built site
+
+A preview is in Hungarian. With /en at the end of the link (/en, /t/<slug>/en) it is in English: the site is only files, so
+a flag such as ?en could not change what a chat reads. The app itself opens in the phone's language from both.
 
 The deploy runs it (.github/workflows/deploy.yml), and it needs only the standard library. The pictures are made after a
 map build (tools/area_pictures.py); an area without one keeps the general picture. A link to an area that has no page
@@ -24,7 +27,17 @@ except ImportError:  # run as a file
     from check_tiles_live import _fetch
 
 SITE = 'https://siterkep.hu'
-PICTURES = 't/pictures.json'   # in the bucket: {address: what the picture was made from}
+PICTURES = 't/pictures.json'   # in the bucket: {address, for the English one en/address: what the picture was made from}
+ABOUT = 'How steep ski slopes really are, measured from recorded ski days. You can add yours.'
+ENGLISH = {  # the site's own preview; the Hungarian one is in index.html
+    'description': ABOUT,
+    'og:title': 'siterkep.hu: how steep is it really?',
+    'og:description': ABOUT,
+    'og:url': f'{SITE}/en/',
+    'og:image': f'{SITE}/share-en.jpg',
+    'og:image:alt': 'Map of the ski slopes of the Kitzsteinhorn, coloured by their real steepness',
+    'og:locale': 'en_US',
+}
 
 
 def short_name(name: str) -> str:
@@ -32,12 +45,13 @@ def short_name(name: str) -> str:
     return name.split(',')[0].strip()
 
 
-def shown_name(area: dict) -> str:
-    """What it is called; one without a name (tools/unnamed.py) after the town beside it, as in the English app
-    (place.near)."""
+def shown_name(area: dict, lang: str = 'hu') -> str:
+    """What it is called; one without a name (tools/unnamed.py) after the town beside it, as in the app (place.near)."""
     if area.get('name'):
         return short_name(area['name'])
-    return f'Ski area near {area["near"]}' if area.get('near') else 'Unnamed ski area'
+    if lang == 'en':
+        return f'Ski area near {area["near"]}' if area.get('near') else 'Unnamed ski area'
+    return f'Síterep {area["near"]} közelében' if area.get('near') else 'Névtelen síterep'
 
 
 def recorded(area: dict) -> bool:
@@ -57,15 +71,19 @@ def known_runs(resort: dict) -> int:
     return resort['marked'] - len(resort['missing']) if 'missing' in resort else len(resort['runs'])
 
 
-def texts(resort: dict) -> tuple[str, str]:
-    """The title and the description, in English: a link does not say who will read it."""
-    n = known_runs(resort)
-    runs = f'{n} run{"" if n == 1 else "s"}'
+def texts(resort: dict, lang: str = 'hu') -> tuple[str, str]:
+    """The title and the description."""
+    if lang == 'en':
+        n = known_runs(resort)
+        runs = '1 run' if n == 1 else f'{n} runs'
+        if not recorded(resort):
+            return f'{shown_name(resort, lang)}: how steep are the runs?', f'Estimated steepness of {runs} on a map, from terrain heights.'
+        return f'{short_name(resort["name"])}: how steep is it really?', f'Measured steepness of {runs} on a map, from recorded ski days.'
     if not recorded(resort):
-        return (f'{shown_name(resort)}: how steep are the runs?',
-                f'Estimated steepness of {runs} on a map, from terrain heights.')
-    return (f'{short_name(resort["name"])}: how steep is it really?',
-            f'Measured steepness of {runs} on a map, from recorded ski days.')
+        return (f'{shown_name(resort)}: milyen meredekek a pályák?',
+                f'{known_runs(resort)} pálya becsült meredeksége térképen, a terep magassági adataiból.')
+    return (f'{short_name(resort["name"])}: milyen meredek valójában?',
+            f'{known_runs(resort)} pálya mért meredeksége térképen, síelők felvett síelős napjaiból.')
 
 
 def _set(page: str, pattern: str, value: str) -> str:
@@ -87,35 +105,56 @@ def where(resort: dict) -> str:
     return json.dumps(kept, ensure_ascii=False, separators=(',', ':'))
 
 
-def area_page(index: str, resort: dict, picture: str | None) -> str:
-    """The page of one area, from the site's index.html."""
-    title, description = texts(resort)
-    url = f'{SITE}/t/{addresses(resort)[0]}/'
+def _rooted(page: str) -> str:
+    """The page for a folder further down, for whatever reads it without running its first script."""
+    return re.sub(r'((?:href|src)=")\./', r'\1/', page)
+
+
+def english(index: str) -> str:
+    """The site's index.html with the preview in English."""
+    page = _set(index, r'(<html lang=")[^"]*(")', 'en')
+    for name, value in ENGLISH.items():
+        page = _meta(page, name, value)
+    return page
+
+
+def area_page(index: str, resort: dict, picture: str | None, lang: str = 'hu') -> str:
+    """The page of one area, from the site's index.html; for 'en' from english(index)."""
+    title, description = texts(resort, lang)
+    url = f'{SITE}/t/{addresses(resort)[0]}/{"en/" if lang == "en" else ""}'
     page = _set(index, r'(<title>)[^<]*(</title>)', title)
     for name, value in (('description', description), ('og:title', title), ('og:description', description), ('og:url', url)):
         page = _meta(page, name, value)
     if picture:
         page = _meta(page, 'og:image', picture)
-        page = _meta(page, 'og:image:alt', f'{shown_name(resort)}: map of the runs, coloured by their {"real" if recorded(resort) else "estimated"} steepness')
-    # two folders down, for whatever reads the page without running its first script
-    page = re.sub(r'((?:href|src)=")\./', r'\1/', page)
-    return page.replace('</title>', f'</title>\n    <link rel="canonical" href="{html.escape(url)}" />'
+        alt = f'map of the runs, coloured by their {"real" if recorded(resort) else "estimated"} steepness' if lang == 'en' else \
+            f'a pályák térképe, a {"valódi" if recorded(resort) else "becsült"} meredekségük szerint színezve'
+        page = _meta(page, 'og:image:alt', f'{shown_name(resort, lang)}: {alt}')
+    return _rooted(page).replace('</title>', f'</title>\n    <link rel="canonical" href="{html.escape(url)}" />'
                                     f'\n    <meta name="skimap:area" content="{html.escape(where(resort))}" />', 1)
+
+
+def write_english(dist: Path) -> None:
+    """The site's own page with an English preview, /en/. It needs no list from the live map."""
+    (dist / 'en').mkdir(exist_ok=True)
+    (dist / 'en' / 'index.html').write_text(_rooted(english((dist / 'index.html').read_text(encoding='utf-8'))), encoding='utf-8')
 
 
 def write_pages(dist: Path, resorts: list[dict], pictures: dict, tiles: str) -> int:
     """Every area's page under dist/t, and the list of them for search engines."""
     index = (dist / 'index.html').read_text(encoding='utf-8')
+    in_english = english(index)
     urls, pages = [f'{SITE}/'], 0
     for r in resorts:
         if not all(re.fullmatch(r'[a-z0-9-]{1,80}', a) for a in addresses(r)):
             continue
         first = addresses(r)[0]
-        page = area_page(index, r, f'{tiles.rstrip("/")}/t/{first}.jpg' if first in pictures else None)
-        for address in addresses(r):
-            at = dist / 't' / address / 'index.html'
-            at.parent.mkdir(parents=True, exist_ok=True)
-            at.write_text(page, encoding='utf-8')
+        for lang, start, name, folder in (('hu', index, first, ''), ('en', in_english, f'en/{first}', 'en')):
+            page = area_page(start, r, f'{tiles.rstrip("/")}/t/{name}.jpg' if name in pictures else None, lang)
+            for address in addresses(r):
+                at = dist / 't' / address / folder / 'index.html'
+                at.parent.mkdir(parents=True, exist_ok=True)
+                at.write_text(page, encoding='utf-8')
         if not r.get('unnamed'):  # nobody searches for a name that we made up
             urls.append(f'{SITE}/t/{first}/')
         pages += 1
@@ -153,6 +192,7 @@ def live_pictures(tiles: str, fetch=_fetch) -> dict:
 if __name__ == '__main__':
     if len(sys.argv) != 3:
         sys.exit(__doc__)
+    write_english(Path(sys.argv[2]))
     listed = live_resorts(sys.argv[1])
     listed += live_places(sys.argv[1], listed)
     print(f'{write_pages(Path(sys.argv[2]), listed, live_pictures(sys.argv[1]), sys.argv[1])} ski area pages')

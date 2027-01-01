@@ -93,6 +93,8 @@ describe('the address', () => {
         expect(resortUrl('https://siterkep.hu/', {slug: 'skicircus-saalbach', short: 'saalbach'})).toBe('https://siterkep.hu/t/saalbach');
         expect(parseResortPath('/t/val-gardena')).toBe('val-gardena');
         expect(parseResortPath('/t/Saalbach/')).toBe('saalbach');
+        for (const s of ['/t/saalbach/en', '/t/saalbach/en/']) expect(parseResortPath(s)).toBe('saalbach');
+        expect(parseResortPath('/t/en')).toBe('en');
         expect(parseResortLink('?terep=val-gardena')).toBe('val-gardena');
     });
     it('refuses what is no name of an area', () => {

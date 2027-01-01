@@ -2,7 +2,7 @@
 
     python3 tools/area_pictures.py todo https://tiles.siterkep.hu TODO [I/N]   # what the live map shows differently now
     node frontend/e2e/area-pictures.mjs TODO DIR                               # makes them from the live map
-    python3 -m tools.area_pictures upload TODO DIR                             # into the bucket: t/<address>.jpg
+    python3 -m tools.area_pictures upload TODO DIR                             # into the bucket: t/<address>.jpg, t/en/<address>.jpg
     python3 -m tools.area_pictures list                                        # names them in t/pictures.json
 
 .github/workflows/pictures.yml runs them after a map build is live, so the map never waits for them. When there are many,
@@ -48,7 +48,7 @@ def _row(area: dict, tiles: str) -> dict:
     if recorded(area):
         shows = {'name': short_name(area['name']), 'box': area['box']}
     else:  # its box is in its card
-        shows = {'name': shown_name(area), 'card': f'{tiles.rstrip("/")}/cards/eu/{area["card"]}.json'}
+        shows = {'name': shown_name(area), 'name_en': shown_name(area, 'en'), 'card': f'{tiles.rstrip("/")}/cards/eu/{area["card"]}.json'}
     return {'address': addresses(area)[0], 'runs': known_runs(area), **shows, 'from': made_from(area)}
 
 
@@ -70,17 +70,19 @@ def jobs(n: int) -> list[str]:
 
 
 def upload(client, bucket: str, rows: list[dict], folder: Path, job: str) -> int:
-    """Uploads the pictures that were made, then the list of them."""
+    """Uploads the pictures that were made, then the list of them. An area counts when it has both, the Hungarian and the
+    English one."""
     from tools.upload_r2 import _upload, write_manifest
     done = {}
     for row in rows:
-        picture = folder / f'{row["address"]}.jpg'
-        if picture.is_file():
-            _upload(client, bucket, picture, f't/{picture.name}', CACHE, quiet=True)
-            done[row['address']] = row['from']
+        names = [row['address'], f'en/{row["address"]}']
+        if all((folder / f'{n}.jpg').is_file() for n in names):
+            for n in names:
+                _upload(client, bucket, folder / f'{n}.jpg', f't/{n}.jpg', CACHE, quiet=True)
+                done[n] = row['from']
     if done:
         write_manifest(client, bucket, f'{MADE}{job}.json', done)
-    return len(done)
+    return len(done) // 2
 
 
 def put_into_list(client, bucket: str) -> int:
@@ -93,7 +95,7 @@ def put_into_list(client, bucket: str) -> int:
     if done:
         write_manifest(client, bucket, PICTURES, {**(_get_json(client, bucket, PICTURES) or {}), **done})
         _delete_keys(client, bucket, keys)
-    return len(done)
+    return sum(not k.startswith('en/') for k in done)
 
 
 def main(argv: list[str]) -> None:

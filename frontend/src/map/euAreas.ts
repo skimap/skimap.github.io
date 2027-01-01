@@ -65,6 +65,9 @@ function rowsOf(rows: unknown[]): EuArea[] {
     return out;
 }
 
+/** One row; null when it cannot be read. */
+export const areaOf = (row: unknown): EuArea | null => rowsOf([row])[0] ?? null;
+
 /** The areas of one url, fetched once; a failed fetch is not remembered, so the next call retries. */
 export function loadEuAreas(url: string, fetchFn: typeof fetch = fetch): Promise<EuArea[]> {
     const known = loads.get(url);

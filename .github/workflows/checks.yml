@@ -57,14 +57,16 @@ jobs:
           # what the servers run on (Ubuntu 24.04); the map build tests the same on its own 3.11
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-ci.txt
+          cache-dependency-path: |
+            requirements-ci.txt
+            requirements-tests.txt
 
       - name: Install dependencies
-        run: pip install --require-hashes -r requirements-ci.txt
+        run: pip install --require-hashes -r requirements-ci.txt -r requirements-tests.txt
 
       - name: Tests
         # A few need tippecanoe and the renderer: the map build has those and runs every test.
-        run: pytest -q -rs
+        run: pytest -q -rs -n auto
 
   renderer:
     name: Renderer

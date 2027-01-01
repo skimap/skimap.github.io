@@ -1,4 +1,6 @@
+import html
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -34,6 +36,23 @@ def test_a_link_counts_the_runs_as_the_app_does():
     assert texts(area)[1].startswith('3 pálya ') and todo([area], {})[0]['runs'] == 3
     assert known_runs({**GARDENA, 'marked': 21}) == 2  # a lift pass: what is missing is not said
     assert made_from(area) != made_from({**area, 'marked': 5})  # the number is on the picture
+
+
+def page_area(page):
+    return [json.loads(html.unescape(x)) for x in re.findall(r'<meta name="skimap:area" content="([^"]*)" />', page)]
+
+
+def test_a_page_says_where_its_area_is():
+    # frontend/src/resort/pageArea.ts reads it: the map starts there, without waiting for the list of areas
+    assert page_area(area_page(INDEX, GARDENA, None)) == [{'box': [11.7, 46.5, 11.8, 46.6]}]
+    assert page_area(INDEX) == []
+
+
+def test_a_page_of_estimates_holds_its_row_of_the_list():
+    # so that its card opens without the whole list, which is 370 KB
+    row = {**VOGEL, 'name': 'Vogel "Žičnice"', 'towns': [[0.5, 'Ukanc']], 'country': 'SI', 'elev': 1152, 'status': 'e1e6'}
+    assert page_area(area_page(INDEX, row, None)) == [{k: v for k, v in row.items() if k not in ('towns', 'runs')}]
+    assert page_area(area_page(INDEX, LIPKA, None))[0]['near'] == 'Lipka'
 
 
 def test_without_a_picture_the_general_one_stays():

@@ -109,6 +109,7 @@ import type {MyArea} from '../day/myAreas'
 import {useCircles} from '../resort/circles'
 import {useMissingPicture} from '../resort/useMissingPicture'
 import {estimateOf, placeName} from '../resort/places'
+import {pageArea} from '../resort/pageArea'
 import {parseResortLink, resortUrl, type ResortRun} from '../resort/resorts'
 import {fitOptions} from '../map/bearing'
 import {AREA_ZOOM, fitPadding, useResort} from '../resort/useResort'
@@ -227,8 +228,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         // A "your day is on the map" notification opens "./?day=<id>" or "./?days=1"; a post opens "./?add=1".
         const day = readDayLink(window.location.search);
         const resort = parseResortLink(window.location.search);
+        const there = resort && !parseHash(window.location.hash) ? pageArea(resort) : null;
         clearShared();
-        return {...link, invite, review, badInvite, day, resort, welcome};
+        return {...link, invite, review, badInvite, day, resort, there, welcome};
     });
     const [pin, setPin] = useState<PinState | null>(() => opening.pin ? {...opening.pin, mine: false} : null);
     const [routeStart, setRouteStart] = useState<RouteStart>(() => opening.route ? routeFromLink(opening.route) : {key: 'default'});
@@ -481,9 +483,9 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const resortAsked = useRef(opening.resort);
     useEffect(() => {
         if (!map || !resortAsked.current) return;
-        openResort(resortAsked.current);
+        openResort(resortAsked.current, opening.there);
         resortAsked.current = null;
-    }, [map, openResort]);
+    }, [map, openResort, opening]);
     const missingPicture = useMissingPicture({map, resort, lang, toast: showToast, before: useCallback(() => { if (activeLayer !== 'piste') setLayer('piste'); }, [activeLayer, setLayer])});
     const showRun = (run: ResortRun) => {
         if (activeLayer !== 'piste') setLayer('piste');
@@ -921,7 +923,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <SpokenLine text={toast ? format(t(toast.key), toast.vars ?? {}) : ''}/>
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
-            <MapView manifest={manifest} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
+            <MapView manifest={manifest} start={opening.there ? {box: opening.there.box, wide} : undefined} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
                      segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={tapSun} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>

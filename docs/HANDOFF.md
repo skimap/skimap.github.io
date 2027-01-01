@@ -23,7 +23,7 @@ Start here. Trust `git log` and the code over any text.
 - **The servers first, then the site.** A new server works with the old app. `day/deploy/update.sh` takes a branch with `SKIMAP_REF`.
 - A deploy runs `checks.yml` first, and stops when `LIVE_URL`, `DAY_URL` or `GOOGLE_CLIENT_ID` is empty.
 - Every text of the app is in `frontend/src/i18n.tsx`, in Hungarian **and** English.
-- Python packages for GitHub are pinned with hashes: change `requirements-ci.in`, then make `requirements-ci.txt` again with the command in its first lines.
+- Python packages for GitHub are pinned with hashes: change `requirements-ci.in`, then make `requirements-ci.txt` again with the command in its first lines. What only the tests need goes into `requirements-tests.in`: another package in the first file makes the map build recompute everything.
 - The repository is public. No recordings of the owner, no names, no secrets in it.
 - `ski_renderer/target` is not in git: build the renderer yourself (`cargo build --release --manifest-path ski_renderer/Cargo.toml`).
 - The live site blocks every host that its Content-Security-Policy does not name. A new one goes into Cloudflare first ([setup-r2.md](setup-r2.md), "Headers").
@@ -35,7 +35,8 @@ Start here. Trust `git log` and the code over any text.
 cd frontend && npm run lint && npx tsc --noEmit && npm test && npm run build
 ```
 ```bash
-python3 -m pytest -q
+pip install -r requirements-tests.txt  # once
+python3 -m pytest -q -n auto
 ```
 ```bash
 cargo test --release --manifest-path ski_renderer/Cargo.toml

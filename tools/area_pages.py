@@ -77,6 +77,13 @@ def _meta(page: str, name: str, value: str) -> str:
     return _set(page, rf'(<meta (?:name|property)="{re.escape(name)}" content=")[^"]*(")', value)
 
 
+def where(resort: dict) -> str:
+    """Where the app starts the map (frontend/src/resort/pageArea.ts): the area's box. Of an area nobody has recorded its
+    row of areas.json, without what only the search needs: with that the app opens its card without the whole list."""
+    kept = {'box': resort['box']} if recorded(resort) else {k: v for k, v in resort.items() if k not in ('towns', 'runs')}
+    return json.dumps(kept, ensure_ascii=False, separators=(',', ':'))
+
+
 def area_page(index: str, resort: dict, picture: str | None) -> str:
     """The page of one area, from the site's index.html."""
     title, description = texts(resort)
@@ -89,7 +96,8 @@ def area_page(index: str, resort: dict, picture: str | None) -> str:
         page = _meta(page, 'og:image:alt', f'{shown_name(resort)}: a pályák térképe, a {"valódi" if recorded(resort) else "becsült"} meredekségük szerint színezve')
     # two folders down, for whatever reads the page without running its first script
     page = re.sub(r'((?:href|src)=")\./', r'\1/', page)
-    return page.replace('</title>', f'</title>\n    <link rel="canonical" href="{html.escape(url)}" />', 1)
+    return page.replace('</title>', f'</title>\n    <link rel="canonical" href="{html.escape(url)}" />'
+                                    f'\n    <meta name="skimap:area" content="{html.escape(where(resort))}" />', 1)
 
 
 def write_pages(dist: Path, resorts: list[dict], pictures: dict, tiles: str) -> int:

@@ -72,12 +72,13 @@ describe('BottomSheet', () => {
 });
 
 describe('BottomSheet lift', () => {
-    it('subtracts the lift from the maximum height and keeps the safe area only when not lifted', () => {
-        const h = renderToStaticMarkup(<BottomSheet open lift={200} onClose={noop} title="Route">x</BottomSheet>);
-        expect(h).toContain('max-h-[calc(68vh-var(--sheet-lift))]');
-        expect(h).toContain('max-h-[calc(68dvh-var(--sheet-lift))]');
+    it('subtracts the lift from the maximum height and pads for the safe area only when not lifted', () => {
+        const h = renderToStaticMarkup(<BottomSheet open lift="200px" onClose={noop} title="Route">x</BottomSheet>);
+        expect(h).toContain('--sheet-lift:200px');
+        expect(h).toContain('max-h-[calc(68vh+env(safe-area-inset-bottom)-var(--sheet-lift))]');
+        expect(h).toContain('max-h-[calc(68dvh+env(safe-area-inset-bottom)-var(--sheet-lift))]');
         expect(h).toContain('pb-4');
-        expect(h).not.toContain('safe-area-inset-bottom');
+        expect(h).not.toContain('pb-[calc(16px+env(safe-area-inset-bottom))]');
         const plain = renderToStaticMarkup(<BottomSheet open onClose={noop} title="Route">x</BottomSheet>);
         expect(plain).toContain('pb-[calc(16px+env(safe-area-inset-bottom))]');
     });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { attributionBottom, barBottom, legendForm, legendStartsOpen, legendLift, locatePadding, openingPadding, attributionRight } from './barLayout'
+import { attributionBottom, barBottom, legendForm, legendStartsOpen, legendLift, locatePadding, openingPadding, attributionRight, sunCardBottom } from './barLayout'
 
 describe('barLayout', () => {
   it('leaves the bar in place without a panel', () => {
@@ -65,6 +65,22 @@ describe('barLayout', () => {
   it('moves the credits button clear of a right panel', () => {
     expect(attributionRight(0)).toBeUndefined()
     expect(attributionRight(420)).toBe('420px')
+  })
+})
+
+describe('sunCardBottom', () => {
+  it('lies on the panel on a phone, home indicator included', () => {
+    expect(sunCardBottom({panelHeight: 200, wide: false, viewportWidth: 375, bottomBar: true})).toBe('calc(256px + env(safe-area-inset-bottom))')
+  })
+  it('without the bottom bar the panel itself holds the room for the home indicator', () => {
+    expect(sunCardBottom({panelHeight: 200, wide: false, viewportWidth: 375, bottomBar: false})).toBe('200px')
+  })
+  it('follows the panel where it stands above the layer switch', () => {
+    expect(sunCardBottom({panelHeight: 200, wide: true, viewportWidth: 812, bottomBar: false})).toBe('300px')
+    expect(sunCardBottom({panelHeight: 200, wide: true, viewportWidth: 820, bottomBar: false})).toBe('240px')
+  })
+  it('is unset with no panel', () => {
+    expect(sunCardBottom({panelHeight: 0, wide: true, viewportWidth: 1280, bottomBar: false})).toBeUndefined()
   })
 })
 

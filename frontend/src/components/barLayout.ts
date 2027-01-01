@@ -30,6 +30,8 @@ export function locatePadding(o: {barShown: boolean; barHeight: number; panelHei
 /** Narrower than this, a wide window's sun panel sits above the layer switch (SunPanel's `max-[820px]`), and the
  *  credits button keeps its own place under it. */
 export const SUN_RAISED_BELOW = 820
+/** How far up it sits there (SunPanel's `bottom-[92px]`). */
+const SUN_RAISED_BOTTOM = 92
 
 /** CSS `bottom` of the map's credits button: above the route or guide bar, the sun panel and, on phones, the bottom bar; undefined keeps its own place. */
 export function attributionBottom(o: {panelHeight: number; wide: boolean; bottomBar: boolean; barShown?: boolean; barHeight?: number}): string | undefined {
@@ -38,6 +40,13 @@ export function attributionBottom(o: {panelHeight: number; wide: boolean; bottom
   if (o.wide) return o.panelHeight > 0 ? `${o.panelHeight + WIDE_BOTTOM}px` : undefined
   if (o.bottomBar) return `calc(${BOTTOM_BAR + o.panelHeight}px + env(safe-area-inset-bottom))`
   return o.panelHeight > 0 ? `${o.panelHeight}px` : undefined
+}
+
+/** CSS `bottom` of the slope's card in the sun view: on the time panel, wherever SunPanel puts that panel. */
+export function sunCardBottom(o: {panelHeight: number; wide: boolean; viewportWidth: number; bottomBar: boolean}): string | undefined {
+  if (o.panelHeight <= 0) return undefined
+  if (o.wide) return `${o.panelHeight + GAP + (o.viewportWidth < SUN_RAISED_BELOW ? SUN_RAISED_BOTTOM : WIDE_BOTTOM)}px`
+  return o.bottomBar ? `calc(${BOTTOM_BAR + o.panelHeight}px + env(safe-area-inset-bottom))` : `${o.panelHeight}px`
 }
 
 /** The key card's width: the layer switch (200 px), the key button and padding, and 8 px of margin each side. */

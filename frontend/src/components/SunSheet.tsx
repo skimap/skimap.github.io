@@ -20,8 +20,8 @@ interface SunSheetProps {
     open: boolean;
     onClose: () => void;
     lang: Lang;
-    /** Height of the time panel the card lies on. */
-    lift?: number;
+    /** CSS `bottom` of the card: it lies on the time panel (sunCardBottom). */
+    lift?: string;
     /** The slope whose snow the day server knows; null while that server is off. */
     snow?: SunSnow | 'wait' | null;
     /** The check of our own weather server was tapped. */

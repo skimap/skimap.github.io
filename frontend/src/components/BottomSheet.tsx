@@ -29,8 +29,8 @@ interface BottomSheetProps {
     shrink?: string;
     /** Pinned at the bottom, outside the scrolling body. */
     footer?: ReactNode;
-    /** Sit this many px above the bottom edge (a panel is there); on phones the sheet lies directly on it. */
-    lift?: number;
+    /** CSS `bottom` that puts the sheet above a panel at the bottom edge. */
+    lift?: string;
     /** The sheet's id: its size and scroll position are kept for the session and come back on reopening. Omitted: no memory. */
     memory?: string;
     /** Where the open sheet lies, on opening and whenever that changes; null once it closes. Keep it stable. */
@@ -51,6 +51,9 @@ const safeBottom = () => typeof window === 'undefined' ? 0 : parseFloat(getCompu
 
 /** Seen on its way out, but neither read nor used. */
 const hushed = {inert: '', 'aria-hidden': true} as HTMLAttributes<HTMLElement>;
+
+/** A phone held sideways has no room above the panel: a lifted card stands left of it (360 px wide, 8 px from the edge), above the layer switch. */
+const BESIDE = 'sm:[@media(max-height:480px)]:right-[376px] sm:[@media(max-height:480px)]:bottom-[92px] sm:[@media(max-height:480px)]:w-[min(380px,calc(100vw-384px))] sm:[@media(max-height:480px)]:max-h-[calc(100dvh-162px)]';
 
 /** A sheet at the bottom of the screen on phones, a floating card bottom-right from 640 px
  * (the legend panel holds the bottom-left corner). */
@@ -147,7 +150,9 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
             ? 'max-h-[85vh] supports-[height:1dvh]:max-h-[85dvh]'
             : 'max-h-[50vh] supports-[height:1dvh]:max-h-[50dvh]')
           + ' sm:max-h-[min(85vh,calc(100vh-10rem))] sm:supports-[height:1dvh]:max-h-[min(85dvh,calc(100dvh-10rem))]'
-        : lifted ? 'max-h-[calc(68vh-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(68dvh-var(--sheet-lift))]'
+        // The home indicator's room is in the lift and not in the card's share of the screen.
+        : lifted ? 'max-h-[calc(68vh+env(safe-area-inset-bottom)-var(--sheet-lift))] supports-[height:1dvh]:max-h-[calc(68dvh+env(safe-area-inset-bottom)-var(--sheet-lift))]'
+            + ' sm:max-h-[calc(100vh-80px-var(--sheet-lift))] sm:supports-[height:1dvh]:max-h-[calc(100dvh-80px-var(--sheet-lift))]'
             // a phone held sideways: 60 % is too little for one row of numbers above the button
             : 'max-h-[60vh] supports-[height:1dvh]:max-h-[60dvh] sm:[@media(max-height:480px)]:max-h-[calc(100dvh-104px)]';
     const heading = (
@@ -159,10 +164,10 @@ export default function BottomSheet({open, onClose, title, subtitle, kind = 'inf
     return (
         <>
         <section role="dialog" aria-label={title} ref={sheet}
-                 style={lifted ? {'--sheet-lift': `${lift}px`, '--sheet-lift-sm': `${lift + 40}px`} as CSSProperties : undefined}
-                 className={`bottom-sheet ${lifted ? '' : 'sheet-tail'} absolute z-[1100] ${full ? 'inset-0 sm:inset-auto sm:bottom-8 pt-[env(safe-area-inset-top)] sm:pt-0' : 'left-0 right-0'} ${full ? '' : lifted ? 'bottom-[var(--sheet-lift)] sm:bottom-[var(--sheet-lift-sm)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
+                 style={lifted ? {'--sheet-lift': lift} as CSSProperties : undefined}
+                 className={`bottom-sheet ${lifted ? '' : 'sheet-tail'} absolute z-[1100] ${full ? 'inset-0 sm:inset-auto sm:bottom-8 pt-[env(safe-area-inset-top)] sm:pt-0' : 'left-0 right-0'} ${full ? '' : lifted ? 'bottom-[var(--sheet-lift)]' : 'bottom-0 sm:bottom-8'} ${height} flex flex-col overflow-hidden bg-surface text-ink
                             ${full ? '' : 'rounded-t-sheet'} shadow-sheet px-4
-                            sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-sheet`}>
+                            sm:left-auto sm:right-2 sm:w-[380px] sm:rounded-sheet ${lifted && !full ? BESIDE : ''}`}>
             {small && (isSmall || moving) && (
                 <div key="line" ref={line} {...(isSmall ? {} : hushed)} className={`shrink-0 pt-4 ${pad} ${moving ? 'absolute z-[2] inset-x-0 top-0 px-4' : 'relative'}`}>
                     <span className="absolute left-1/2 -translate-x-1/2 top-1.5 block w-9 h-[5px] rounded-full bg-separator" aria-hidden="true"/>

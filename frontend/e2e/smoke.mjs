@@ -3211,6 +3211,29 @@ async function resortScenario(browser) {
         const now = new URL(page.url());
         check(now.pathname === '/' && !now.search.includes('terep'), `the address is the app's again (${page.url()})`);
     }
+    step('resort: the page of an area that says where it is starts the map there, before the list of areas is here');
+    const area = JSON.stringify({box: stub.resorts[0].box}).replaceAll('"', '&quot;');
+    let release;
+    const held = new Promise(r => { release = r; });
+    const holdList = async route => { await held; await route.fallback(); };
+    await context.route('**/v/smoke/resorts.json', holdList);
+    await context.route('**/t/kaprun/', async route => { // as tools/area_pages.py writes it
+        const index = await route.fetch({url: `${SITE}/`});
+        await route.fulfill({response: index, body: (await index.text()).replace('</title>', `</title><meta name="skimap:area" content="${area}" />`)});
+    });
+    const view = () => page.evaluate(() => ({zoom: window.__map.getZoom(), at: window.__map.getCenter().toArray()}));
+    await page.goto('about:blank');
+    await page.goto(`${SITE}/t/kaprun/`);
+    await page.waitForFunction(() => window.__map, null, {timeout: 20000});
+    const start = await view();
+    check(start.zoom > 9 && await sheet.count() === 0, `the map starts at the area (zoom ${start.zoom})`);
+    release();
+    await sheet.waitFor({timeout: 20000});
+    await page.waitForFunction(() => !window.__map.isMoving());
+    const end = await view();
+    check(Math.abs(end.zoom - start.zoom) < 0.01 && Math.hypot(end.at[0] - start.at[0], end.at[1] - start.at[1]) < 0.0005, `and stays there when the card opens (${JSON.stringify([start, end])})`);
+    await context.unroute('**/v/smoke/resorts.json', holdList);
+
     step('resort: Share gives the short address');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.evaluate(() => { Object.defineProperty(navigator, 'share', {value: undefined, configurable: true}); });

@@ -37,13 +37,10 @@ export function parseCard(area: EuArea, json: unknown): Resort | null {
 
 const kept = new Map<string, Promise<Resort | null>>()
 
-/** The page of the area with this id or address; null when it has none. Rejects when a file cannot be loaded. A page
- *  that was read once is the same object the next time. */
-export async function loadPlace(areasUrl: string, by: {id: string} | {slug: string}, fetchFn: typeof fetch = fetch): Promise<Resort | null> {
-    const areas = await loadEuAreas(areasUrl, fetchFn)
-    const slug = 'slug' in by ? by.slug.toLowerCase() : null
-    const area = areas.find(a => slug === null ? a.id === (by as {id: string}).id : a.slug === slug)
-    if (!area?.card) return null
+/** The page of an area of areas.json; null when it has none. Rejects when its card cannot be loaded. A page that was
+ *  read once is the same object the next time. */
+export async function loadCard(area: EuArea, fetchFn: typeof fetch = fetch): Promise<Resort | null> {
+    if (!area.card) return null
     const key = `${area.id} ${area.card}`
     const read = async (url: string) => {
         const res = await fetchFn(url)
@@ -54,6 +51,14 @@ export async function loadPlace(areasUrl: string, by: {id: string} | {slug: stri
     kept.set(key, page)
     page.catch(() => kept.delete(key))
     return page
+}
+
+/** The page of the area with this id or address; null when it has none. Rejects when a file cannot be loaded. */
+export async function loadPlace(areasUrl: string, by: {id: string} | {slug: string}, fetchFn: typeof fetch = fetch): Promise<Resort | null> {
+    const areas = await loadEuAreas(areasUrl, fetchFn)
+    const slug = 'slug' in by ? by.slug.toLowerCase() : null
+    const area = areas.find(a => slug === null ? a.id === (by as {id: string}).id : a.slug === slug)
+    return area ? loadCard(area, fetchFn) : null
 }
 
 /** The areas of the estimated runs (tools/europe.py) in the map's loaded tiles, by id, without those of `known`: the

@@ -1,6 +1,17 @@
+import functools
 import os
+import socketserver
 
 import pytest
+
+from tools import status_names, towns
+
+# A test server looks this often whether it should stop. Python's own half a second is waited for in every test that has one.
+socketserver.BaseServer.serve_forever.__defaults__ = (0.02,)
+# The lists of towns and of ski area names are in the repository, and every test that builds a map asks for them: read
+# once. Here, before tools.build_tiles takes the functions over.
+towns.load_towns = functools.lru_cache(maxsize=None)(towns.load_towns)
+status_names.load_names = functools.lru_cache(maxsize=None)(status_names.load_names)
 
 
 @pytest.fixture(autouse=True)

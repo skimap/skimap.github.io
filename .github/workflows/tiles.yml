@@ -158,7 +158,9 @@ jobs:
         run: |
           tippecanoe --version
           pmtiles version
-          pytest -q -rs
+          # In a folder of its own: among the installed packages it would be in the key of every kept result.
+          pip install -q --no-deps --require-hashes --target "$RUNNER_TEMP/test-tools" -r requirements-tests.txt
+          PYTHONPATH="$RUNNER_TEMP/test-tools" pytest -q -rs -n auto
           mkdir -p build
           : > build/tests-passed
 

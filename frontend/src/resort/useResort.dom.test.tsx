@@ -2,6 +2,7 @@
 import {act, renderHook} from '@testing-library/react'
 import type maplibregl from 'maplibre-gl'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {PageArea} from './pageArea'
 import type {Resort, ResortRun} from './resorts'
 import {SETTLE_MS, useResort} from './useResort'
 
@@ -201,4 +202,52 @@ it('does not move the map for a pick that moves it itself', async () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5) })
     expect(t.map.flyTo).not.toHaveBeenCalled()
     expect(t.map.fitBounds).not.toHaveBeenCalled()
+})
+
+const opened = async (t: Awaited<ReturnType<typeof setup>>, there?: PageArea, moved = false) => {
+    act(() => { t.now().openSlug('a', there); if (moved) t.map.start({originalEvent: {}}) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+}
+it('shows the whole area of a link', async () => {
+    const t = await setup()
+    await opened(t)
+    expect(t.slug()).toBe('a')
+    expect(t.map.fitBounds.mock.calls[0][0]).toEqual([[11.97, 46.97], [12.03, 47.03]])
+})
+it('goes to the area even if the map was touched before the area was found', async () => {
+    const t = await setup()
+    await opened(t, undefined, true)
+    expect(t.map.fitBounds).toHaveBeenCalledTimes(1)
+})
+it('does not pull the map back once the person has moved it from the area it started at', async () => {
+    const t = await setup(A, 13)
+    await opened(t, {box: list[0].box}, true)
+    expect(t.slug()).toBe('a')
+    expect(t.map.fitBounds).not.toHaveBeenCalled()
+})
+it('offers no neighbour while the card of the link is on its way', async () => {
+    const t = await setup(AWAY, 13)
+    let answer = (_: Response) => { /* set below */ }
+    t.fetchFn.mockImplementation((url: string) => url.endsWith('/slow.json') ? new Promise<Response>(r => { answer = r }) : Promise.resolve(new Response(JSON.stringify({areas: [{...place, card: 'slow'}]}))))
+    act(() => t.now().openSlug('terep-lipka'))
+    await t.go(A, 13)
+    expect(t.slug()).toBeNull()
+    await act(async () => { answer(new Response(JSON.stringify(card))); await vi.advanceTimersByTimeAsync(5) })
+    expect([t.slug(), t.now().offered]).toEqual(['terep-lipka', false])
+})
+it('opens the card of an area that nobody has recorded from what its page holds, without the lists', async () => {
+    const t = await setup(AWAY, 8)
+    const lists = () => t.fetchFn.mock.calls.filter(([url]) => url.endsWith('s.json')).length
+    act(() => t.now().openSlug('terep-lipka', {box: [12.02, 47, 12.02, 47], row: {...place, name: '', unnamed: true, country: null}}))
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    expect([t.slug(), lists()]).toEqual(['terep-lipka', 0])
+    expect(t.map.fitBounds).toHaveBeenCalledTimes(1) // now its size is known
+})
+it('asks the lists when the card that the page names is gone', async () => {
+    const t = await setup(AWAY, 8)
+    t.fetchFn.mockImplementation((url: string) => Promise.resolve(url.endsWith('/gone.json') ? new Response('', {status: 404})
+        : new Response(JSON.stringify(url.endsWith('/areas.json') ? {areas: [{...place, card: 'new'}]} : url.endsWith('/new.json') ? card : {format: 1, resorts: list}))))
+    act(() => t.now().openSlug('terep-lipka', {box: [12.02, 47, 12.02, 47], row: {...place, name: '', unnamed: true, country: null, card: 'gone'}}))
+    await act(async () => { await vi.advanceTimersByTimeAsync(5) })
+    expect(t.slug()).toBe('terep-lipka')
 })

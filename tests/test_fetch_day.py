@@ -415,7 +415,8 @@ def test_a_failed_live_fetch_does_not_overwrite_the_cache(rig):
     assert rig.cache.read_bytes() == before
 
 
-@pytest.mark.parametrize("junk", [b"", b"not gzip", gzip.compress(b"[1,2]"), gzip.compress(b'{"exported":1}')])
+# mtime=0: the bytes are in the test's name, and every process of pytest -n must find the same names.
+@pytest.mark.parametrize("junk", [b"", b"not gzip", gzip.compress(b"[1,2]", mtime=0), gzip.compress(b'{"exported":1}', mtime=0)])
 def test_an_unreadable_cache_counts_as_no_cache(rig, junk):
     (rig.legacy / "a.gpx").write_text("x")
     rig.cache.parent.mkdir(parents=True, exist_ok=True)
@@ -476,8 +477,8 @@ def test_unsafe_archive_names_skipped(rig, name):
 
 
 @pytest.mark.parametrize("blob", ["!!notbase64", 7, None, base64.b64encode(b"plain").decode(),
-                                  base64.b64encode(gzip.compress(b"")).decode(),
-                                  base64.b64encode(gzip.compress(b"abc")[:-6]).decode()])
+                                  base64.b64encode(gzip.compress(b"", mtime=0)).decode(),
+                                  base64.b64encode(gzip.compress(b"abc", mtime=0)[:-6]).decode()])
 def test_bad_archive_payloads_skipped(rig, blob):
     rig.run(export(archive=[{"name": "bad", "gpx_gz": blob}, "junk", {"name": "ok", "gpx_gz": gz64()}]))
     assert rig.names() == ["day-abc_1-0.gpx", "ok.gpx"]

@@ -28,6 +28,8 @@ import {onFlag} from '../map/meetLayer'
 import {TURN_OPTIONS} from '../map/bearing'
 import {areaAt, isGroup, placeOf, TRACKS_FROM} from '../map/tapArea'
 import {liftAt, runAt, runUnder, type SunTap} from '../map/tapRun'
+import {startAt} from '../resort/pageArea'
+import type {Resort} from '../resort/resorts'
 import {AREA_ZOOM} from '../resort/useResort'
 import {sheetPopRecently} from './useBackClose'
 import {startCollapsed} from '../map/attribution'
@@ -47,6 +49,8 @@ const HUT_TAP_PAD = 6;
 
 interface MapViewProps {
     manifest: Manifest;
+    /** The ski area of the link that the app was opened with: the map starts there, unless the address names a view. */
+    start?: {box: Resort['box']; wide: boolean};
     /** The recorded ski areas, and the others that only have a name on the zoomed-out map. */
     circles: NamedPlace[];
     otherAreas: NamedPlace[];
@@ -162,11 +166,12 @@ export default function MapView(props: MapViewProps) {
     const pendingLayer = useRef<LayerId | null>(null);
 
     useEffect(() => {
-        const view = parseHash(window.location.hash);
+        const view = parseHash(window.location.hash), {start} = latest.current;
         const map = new maplibregl.Map({
             container: container.current!,
             style: styleFor(latest.current),
             ...(view ? {center: [view.center[1], view.center[0]] as [number, number], zoom: view.zoom - HASH_ZOOM_OFFSET}
+                : start ? startAt(start.box, window.innerWidth, window.innerHeight, start.wide)
                 : {bounds: OPENING_BOUNDS, fitBoundsOptions: {maxZoom: 6.5, padding: openingPadding(window.innerWidth, window.innerHeight)}}),
             ...(latest.current.embed && embedOptions(latest.current.embed, window.innerHeight)),
             maxZoom: 18,

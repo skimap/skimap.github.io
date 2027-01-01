@@ -3,11 +3,12 @@ import type maplibregl from 'maplibre-gl'
 import {fitOptions} from '../map/bearing'
 import type {LatLon} from '../route/graph'
 import {clearOf, covered} from '../ui/freeMap'
-import {loadPlace, placesOn} from './places'
+import type {PageArea} from './pageArea'
+import {loadCard, loadPlace, placesOn} from './places'
 import {inSight, loadResorts, resortBy, type Resort, type ResortRun} from './resorts'
 import {type Candidate, candidates, FAR_ZOOM, isAt, type MapPlace, nearestOf, pointsOf, zoomedInto} from './zoomedIn'
 
-const RUN_ZOOM = 14.5
+export const RUN_ZOOM = 14.5
 /** Where the map goes for a picked place whose size is not known. */
 export const AREA_ZOOM = 13
 /** The map stands still this long before the area is looked for: between two pinches nothing blinks. */
@@ -62,6 +63,7 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
         setShown(resort && {resort, offered: false})
     }, [])
     const asked = useRef(0)
+    const opening = useRef(0) // the turn of `asked` whose address is being looked up: no area comes by itself meanwhile
 
     /** A ski area was picked: its page is offered if it has one. `show`: the map goes there, to the whole of it once its
      *  size is known. That is not waited for, and it is left out once the person has moved the map. */
@@ -90,20 +92,29 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
         }).catch(() => { /* no page is offered */ }).finally(() => moves?.off('movestart', onMove))
     }, [url, areasUrl, map, wide, ask])
 
-    /** Opens the page at an address: the map shows the whole area. */
-    const openSlug = useCallback((slug: string) => {
+    /** Opens the page at an address: the map shows the whole area. `there`: what the page at that address
+     *  said of it (pageArea.ts). The map started at the area then, so it is left alone once the person has moved it. */
+    const openSlug = useCallback((slug: string, there?: PageArea | null) => {
         const n = ++asked.current
         if (!url) { onUnknown(); return }
-        loadResorts(url).then(async list => {
-            const found = resortBy(list, {slug}) ?? (areasUrl ? await loadPlace(areasUrl, {slug}) : null)
+        let touched = false
+        const onMove = (e: {originalEvent?: unknown}) => { if (e.originalEvent) touched = true }
+        map?.on('movestart', onMove)
+        opening.current = n
+        const find = async () => (there?.row && await loadCard(there.row).catch(() => null)) // gone since that page was made
+            || (resortBy(await loadResorts(url), {slug}) ?? (areasUrl ? await loadPlace(areasUrl, {slug}) : null))
+        find().then(found => {
             if (asked.current !== n) return
             if (!found) { onUnknown(); return }
             ask(found)
             onOpen()
-            if (!map) return
+            if (!map || there && touched) return
             const {clientWidth: w, clientHeight: h} = map.getContainer()
             fitBox(map, found.box, fitPadding(w, h, wide))
-        }).catch(() => { if (asked.current === n) onUnknown() })
+        }).catch(() => { if (asked.current === n) onUnknown() }).finally(() => {
+            map?.off('movestart', onMove)
+            if (opening.current === n) opening.current = 0
+        })
     }, [url, areasUrl, map, wide, onOpen, onUnknown, ask])
 
     /** Flies to a run, beside the card that opens. A moment later: the map must not slide for the card as after a tap. */
@@ -134,7 +145,7 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
             // area that the map is still at stays, and no other one comes: it could be a recorded neighbour's.
             const early = !!areasUrl && !!map.getSource('europe') && !map.isSourceLoaded('europe')
             const show = (list: Candidate<Resort>[], early = false) => {
-                if (live && n === turn && !map.isMoving()) setShown(now => {
+                if (live && n === turn && !opening.current && !map.isMoving()) setShown(now => {
                     if (!moved && now && !now.offered) return now
                     const view = viewOf(map), next = nextShown(now, list, view, closed.current)
                     if (!early || next === now) return next

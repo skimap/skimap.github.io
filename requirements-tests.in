@@ -1,0 +1,5 @@
+# What runs the tests on all cores (pytest -n auto), compiled with hashes into requirements-tests.txt:
+#   uv pip compile requirements-tests.in --universal --python-version 3.11 --no-deps --generate-hashes -o requirements-tests.txt
+# Not in requirements-ci.in: the map build recomputes everything when a package that it is installed with changes.
+pytest-xdist
+execnet

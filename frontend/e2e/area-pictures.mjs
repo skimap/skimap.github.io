@@ -19,7 +19,7 @@ const SIZE = {width: 800, height: 420}, TEXT_W = 290
 const drawn = page => page.waitForFunction(() => window.__map?.getLayer('segment-ground') && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 60000})
 
 async function open(browser) {
-  const page = await (await browser.newContext({viewport: SIZE, deviceScaleFactor: 1.5, locale: 'hu-HU', colorScheme: 'light', serviceWorkers: 'block'})).newPage()
+  const page = await (await browser.newContext({viewport: SIZE, deviceScaleFactor: 1.5, locale: 'en-US', colorScheme: 'light', serviceWorkers: 'block'})).newPage()
   await page.route('**/*', r => r.request().method() === 'GET' ? r.continue() : r.abort())
   await page.goto(`${site}/#12/47.2/12.68`)
   await drawn(page)
@@ -58,7 +58,7 @@ async function picture(page, area) {
   const box = await boxOf(area)
   await hideMarks(page)
   await page.evaluate(({area, box, textW}) => {
-    document.getElementById('area-runs').textContent = `${area.runs} pálya ${area.card ? 'becsült' : 'mért'} meredeksége`
+    document.getElementById('area-runs').textContent = `${area.card ? 'Estimated' : 'Measured'} steepness of ${area.runs}\u00a0run${area.runs === 1 ? '' : 's'}`
     const name = document.getElementById('area-name')
     name.textContent = area.name.replace(/([/-])(?=\S)/g, '$1\u200b')
     for (let px = 44; px >= 22; px -= 2) {

@@ -20,7 +20,7 @@ const png = path.join(dir, 'share.png')
 
 const browser = await chromium.launch({args: ['--use-gl=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist']})
 try {
-  const page = await (await browser.newContext({viewport: SIZE, deviceScaleFactor: 2, locale: 'hu-HU', serviceWorkers: 'block'})).newPage()
+  const page = await (await browser.newContext({viewport: SIZE, deviceScaleFactor: 2, locale: 'en-US', serviceWorkers: 'block'})).newPage()
   await page.route('**/*', r => r.request().method() === 'GET' ? r.continue() : r.abort())
   await page.goto(site + '/#15.3/47.1982/12.6755')
   await page.waitForFunction(() => window.__map?.getLayer('segment-ground') && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 90000})
@@ -33,8 +33,8 @@ try {
     box.innerHTML = `
       <div style="position:fixed;inset:0;background:linear-gradient(90deg,#fff 0,#fff 34%,rgba(255,255,255,0) 52%)"></div>
       <div style="position:fixed;left:56px;top:0;bottom:0;width:500px;display:flex;flex-direction:column;justify-content:center;color:#14181f">
-        <div style="font-size:84px;line-height:1.04;font-weight:800;letter-spacing:-.025em">Milyen meredek valójában?</div>
-        <div style="font-size:34px;line-height:1.25;font-weight:500;margin-top:26px;color:#3b4454">Sípályák, felvett síelős napok alapján</div>
+        <div style="font-size:84px;line-height:1.04;font-weight:800;letter-spacing:-.025em">How steep is it really?</div>
+        <div style="font-size:34px;line-height:1.25;font-weight:500;margin-top:26px;color:#3b4454">Ski slopes, measured from recorded ski days</div>
         <div style="font-size:38px;font-weight:800;margin-top:34px;color:#0b4fb3">siterkep.hu</div>
       </div>
       <div style="position:fixed;right:14px;bottom:10px;padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.85);font-size:18px;color:#14181f">© OpenStreetMap</div>`

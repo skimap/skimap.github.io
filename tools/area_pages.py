@@ -33,10 +33,11 @@ def short_name(name: str) -> str:
 
 
 def shown_name(area: dict) -> str:
-    """What it is called; one without a name (tools/unnamed.py) after the town beside it, as in the app (place.near)."""
+    """What it is called; one without a name (tools/unnamed.py) after the town beside it, as in the English app
+    (place.near)."""
     if area.get('name'):
         return short_name(area['name'])
-    return f'Síterep {area["near"]} közelében' if area.get('near') else 'Névtelen síterep'
+    return f'Ski area near {area["near"]}' if area.get('near') else 'Unnamed ski area'
 
 
 def recorded(area: dict) -> bool:
@@ -57,12 +58,14 @@ def known_runs(resort: dict) -> int:
 
 
 def texts(resort: dict) -> tuple[str, str]:
-    """The title and the description."""
+    """The title and the description, in English: a link does not say who will read it."""
+    n = known_runs(resort)
+    runs = f'{n} run{"" if n == 1 else "s"}'
     if not recorded(resort):
-        return (f'{shown_name(resort)}: milyen meredekek a pályák?',
-                f'{known_runs(resort)} pálya becsült meredeksége térképen, a terep magassági adataiból.')
-    return (f'{short_name(resort["name"])}: milyen meredek valójában?',
-            f'{known_runs(resort)} pálya mért meredeksége térképen, síelők felvett síelős napjaiból.')
+        return (f'{shown_name(resort)}: how steep are the runs?',
+                f'Estimated steepness of {runs} on a map, from terrain heights.')
+    return (f'{short_name(resort["name"])}: how steep is it really?',
+            f'Measured steepness of {runs} on a map, from recorded ski days.')
 
 
 def _set(page: str, pattern: str, value: str) -> str:
@@ -93,7 +96,7 @@ def area_page(index: str, resort: dict, picture: str | None) -> str:
         page = _meta(page, name, value)
     if picture:
         page = _meta(page, 'og:image', picture)
-        page = _meta(page, 'og:image:alt', f'{shown_name(resort)}: a pályák térképe, a {"valódi" if recorded(resort) else "becsült"} meredekségük szerint színezve')
+        page = _meta(page, 'og:image:alt', f'{shown_name(resort)}: map of the runs, coloured by their {"real" if recorded(resort) else "estimated"} steepness')
     # two folders down, for whatever reads the page without running its first script
     page = re.sub(r'((?:href|src)=")\./', r'\1/', page)
     return page.replace('</title>', f'</title>\n    <link rel="canonical" href="{html.escape(url)}" />'

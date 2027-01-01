@@ -18,7 +18,7 @@ SAALBACH = {'id': 'b', 'slug': 'skicircus-saalbach', 'short': 'saalbach', 'name'
 def test_a_page_names_its_area_for_programs_that_run_no_script():
     page = area_page(INDEX, GARDENA, 'https://tiles.example/t/val-gardena.jpg')
     title, text = texts(GARDENA)
-    assert title == 'Val "Gardena": milyen meredek valójában?' and text.startswith('2 pálya ')
+    assert title == 'Val "Gardena": how steep is it really?' and text.startswith('Measured steepness of 2 runs ')
     quoted = title.replace('"', '&quot;')
     assert f'<title>{quoted}</title>' in page and f'<meta property="og:title" content="{quoted}" />' in page
     assert f'<meta name="description" content="{text}" />' in page and f'<meta property="og:description" content="{text}" />' in page
@@ -33,7 +33,7 @@ def test_a_link_counts_the_runs_as_the_app_does():
     # knownRuns in frontend/src/resort/resorts.ts: one of the four is missing, one is recorded under the name beside it
     area = {**GARDENA, 'marked': 4, 'missing': [{'name': '3', 'signed': 1, 'c': [11.7, 46.5]}], 'beside': [0]}
     assert known_runs(area) == 3
-    assert texts(area)[1].startswith('3 pálya ') and todo([area], {})[0]['runs'] == 3
+    assert texts(area)[1].startswith('Measured steepness of 3 runs ') and todo([area], {})[0]['runs'] == 3
     assert known_runs({**GARDENA, 'marked': 21}) == 2  # a lift pass: what is missing is not said
     assert made_from(area) != made_from({**area, 'marked': 5})  # the number is on the picture
 
@@ -100,12 +100,13 @@ LIPKA = {'id': 'l', 'slug': 'terep-lipka', 'name': None, 'near': 'Lipka', 'unnam
 
 
 def test_a_place_nobody_recorded_has_a_page_that_says_estimated(tmp_path):
-    assert texts(VOGEL) == ('Vogel: milyen meredekek a pályák?', '11 pálya becsült meredeksége térképen, a terep magassági adataiból.')
-    assert shown_name(LIPKA) == 'Síterep Lipka közelében' and shown_name({**LIPKA, 'near': None}) == 'Névtelen síterep'
-    assert 'a becsült meredekségük szerint' in area_page(INDEX, VOGEL, 'https://tiles.example/t/vogel.jpg')
+    assert texts(VOGEL) == ('Vogel: how steep are the runs?', 'Estimated steepness of 11 runs on a map, from terrain heights.')
+    assert texts(LIPKA)[1].startswith('Estimated steepness of 1 run on ')
+    assert shown_name(LIPKA) == 'Ski area near Lipka' and shown_name({**LIPKA, 'near': None}) == 'Unnamed ski area'
+    assert 'coloured by their estimated steepness' in area_page(INDEX, VOGEL, 'https://tiles.example/t/vogel.jpg')
     (tmp_path / 'index.html').write_text(INDEX, encoding='utf-8')
     assert write_pages(tmp_path, [GARDENA, VOGEL, LIPKA], {}, 'https://tiles.example/') == 3
-    assert '<title>Síterep Lipka közelében: ' in (tmp_path / 't' / 'terep-lipka' / 'index.html').read_text(encoding='utf-8')
+    assert '<title>Ski area near Lipka: ' in (tmp_path / 't' / 'terep-lipka' / 'index.html').read_text(encoding='utf-8')
     sitemap = (tmp_path / 'sitemap.xml').read_text()
     assert '/t/vogel/' in sitemap and 'lipka' not in sitemap  # a made-up name is nothing to search for
 

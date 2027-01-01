@@ -14,11 +14,11 @@ function jpegSize(bytes: Uint8Array): [number, number] {
 
 describe('index.html, as a shared link shows it', () => {
   const html = readProjectFile('index.html')
-  const title = 'siterkep.hu: milyen meredek valójában?'
-  const description = 'Sípályák valódi meredeksége, síelők felvett síelős napjaiból. A tiéd is felkerülhet.'
+  const title = 'siterkep.hu: how steep is it really?'
+  const description = "How steep ski slopes really are, measured from recorded ski days. You can add yours."
 
-  it('is in Hungarian', () => {
-    expect(html).toContain('<html lang="hu">')
+  it('is in English, as the app is for everybody without a Hungarian phone', () => {
+    expect(html).toContain('<html lang="en">')
   })
   it.each([
     ['name="description"', description],
@@ -29,7 +29,7 @@ describe('index.html, as a shared link shows it', () => {
     ['property="og:image"', 'https://siterkep.hu/share.jpg'],
     ['property="og:image:width"', '1200'],
     ['property="og:image:height"', '630'],
-    ['property="og:locale"', 'hu_HU'],
+    ['property="og:locale"', 'en_US'],
     ['name="twitter:card"', 'summary_large_image'],
   ])('%s says %s', (attr, content) => {
     expect(html).toContain(`<meta ${attr} content="${content}" />`)

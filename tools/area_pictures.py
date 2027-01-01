@@ -27,7 +27,7 @@ except ImportError:  # run as a file
     from area_pages import (PICTURES, addresses, known_runs, live_pictures, live_places, live_resorts, recorded,
                             short_name, shown_name)
 
-LOOK = 1                          # raise it when area-pictures.mjs draws them differently: all are made again
+LOOK = 2                          # raise it when area-pictures.mjs draws them differently: all are made again
 CACHE = 'public, max-age=86400'
 MADE = 't/made/'                  # in the bucket: what each job made, until it is in the list
 SHARE, JOBS = 300, 10             # pictures for one job (four seconds each), and at most so many jobs

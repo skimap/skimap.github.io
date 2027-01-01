@@ -3017,7 +3017,7 @@ function forecastStub(tz, cloudPct, tempC, snow = 0) {
         cloud_cover_high: col(0), snowfall: col(snow), rain: col(0), showers: col(0), is_day: col(1)}};
 }
 
-/** forecast: 'clear' (10 % cloud), 'overcast' (90 %) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
+/** forecast: 'clear' (10 % cloud), 'overcast' (90 %), 'snowfall' (90 % and fresh snow, a line of text more) or 'none' (the request fails). A fresh context, so no kept forecast is reused. */
 async function openSun(browser, size, phone, forecast, at = null) {
     const {context, page, errors} = await freshContext(browser, size, phone);
     if (at) await page.clock.setFixedTime(at);
@@ -3026,7 +3026,7 @@ async function openSun(browser, size, phone, forecast, at = null) {
     await context.route('https://api.open-meteo.com/**', route => forecast === 'none'
         ? route.abort()
         : route.fulfill({status: 200, contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
-            body: JSON.stringify(forecastStub(sunResort.tz, forecast === 'overcast' ? 90 : 10, -1))}));
+            body: JSON.stringify(forecastStub(sunResort.tz, forecast === 'clear' ? 10 : 90, -1, forecast === 'snowfall' ? 1 : 0))}));
     await page.goto(SITE + SUN_HASH);
     await page.reload();
     await mapReady(page);
@@ -3663,12 +3663,14 @@ async function tapSunRun(page, phone, want, slope = false) {
         const m = window.__map;
         const {width, height} = m.getCanvas().getBoundingClientRect();
         const panel = document.querySelector('[data-testid="sun-panel"]')?.getBoundingClientRect();
-        const limit = Math.min(height * 0.6, panel ? panel.top - 20 : height);
+        const sideways = height < 480; // the panel takes the right half, from top to bottom
+        const limit = sideways ? height - 100 : Math.min(height * 0.6, panel ? panel.top - 20 : height);
+        const right = sideways && panel ? panel.left - 20 : width - 40;
         for (const f of m.queryRenderedFeatures({layers: ['sun-pieces']})) {
             if (want !== undefined && window.__light(f.state) !== want) continue;
             for (const xy of f.geometry.coordinates) {
                 const q = m.project(xy);
-                if (q.x > 40 && q.x < width - 40 && q.y > 130 && q.y < limit
+                if (q.x > 40 && q.x < right && q.y > (sideways ? 80 : 130) && q.y < limit
                     && m.queryRenderedFeatures([q.x, q.y], {layers: ['sun-hit']}).length
                     && (!slope || new Set(m.queryRenderedFeatures([[q.x - 12, q.y - 12], [q.x + 12, q.y + 12]], {layers: ['eu-covered-hit']}).map(f => f.properties.seg)).size === 1)) return {x: q.x, y: q.y};
             }
@@ -3694,6 +3696,36 @@ async function sunPanelWidth(browser, size) {
     await page.screenshot({path: path.join(out, `sun-${size.width}-panel.png`)});
     check(errors.length === 0, `no console errors (${errors.join(' | ')})`);
     await context.close();
+}
+
+/** Phones without and with a home indicator, a narrow tablet window, where the panel stands above the layer switch, and phones held sideways, where the card stands beside the panel. */
+const SUN_CARD_VIEWS = [[{width: 375, height: 812}, 0], [{width: 440, height: 956}, 34], [{width: 740, height: 900}, 21], [{width: 812, height: 375}, 21], [{width: 667, height: 375}, 0]];
+
+/** The slope's card must not lie over the time panel, also where the phone keeps room for its home indicator (`inset` px). */
+async function sunCardClear(browser, size, inset) {
+    const where = `${size.width}x${size.height} with ${inset} px below`;
+    step(`sun card clear of the panel at ${where}`);
+    for (const [forecast, lines] of [['clear', 1], ['snowfall', 2]]) {
+        const {context, page, errors} = await openSun(browser, size, true, forecast);
+        await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', {insets: {bottom: inset}});
+        await sunNoon(page);
+        await sunStates(page);
+        await tapSunRun(page, true);
+        await page.waitForTimeout(400); // the sheet's slide
+        const got = await page.evaluate(() => {
+            const box = el => el.getBoundingClientRect();
+            const text = document.querySelector('[data-testid=sun-weather] span'), card = box(document.querySelector('[data-testid=sun-card]').closest('section'));
+            return {lines: Math.round(box(text).height / parseFloat(getComputedStyle(text).lineHeight)), top: Math.round(card.top), bottom: card.bottom, left: card.left, right: card.right,
+                panel: box(document.querySelector('[data-testid=sun-panel]')).toJSON()};
+        });
+        console.log(`  ${where}, ${forecast}: ${JSON.stringify(got)}`);
+        await page.screenshot({path: path.join(out, `sun-card-${size.width}-${inset}-${forecast}.png`)});
+        if (size.width < 640) check(got.lines === lines, `the weather takes ${lines} line(s) (got ${got.lines})`);
+        check(got.bottom <= got.panel.top + 1 || got.right <= got.panel.left, `the card is clear of the panel at ${where} (${JSON.stringify(got)})`);
+        check(got.top >= 62 && got.left >= 0 && got.bottom - got.top >= 180, `the card is on the screen, below the top bar, and shows its strip (${JSON.stringify(got)})`);
+        check(errors.length === 0, `no console errors (${errors.join(' | ')})`);
+        await context.close();
+    }
 }
 
 /** In the evening the view opens on tomorrow at 10:00, "Now" is the current time, and a time chosen then stays. */
@@ -6263,7 +6295,7 @@ try {
     else if (ONLY === 'offline') { await offlineScenario(browser, 'phone', {width: 375, height: 812}, true); await offlineScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'routing') { await routingScenario(browser, 'phone', {width: 375, height: 812}, true); await routingScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'follow') { await followScenario(browser, 'phone', {width: 390, height: 844}, true, path.join(out, 'follow-phone.png')); await followScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
-    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); await sunEvening(browser); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
+    else if (ONLY === 'sun') { await sunScenario(browser, 'phone', {width: 375, height: 812}, true); await sunPanelWidth(browser, {width: 390, height: 844}); for (const v of SUN_CARD_VIEWS) await sunCardClear(browser, ...v); await sunEvening(browser); await sunScenario(browser, 'desktop', {width: 1280, height: 800}, false); }
     else if (ONLY === 'ways') { for (const v of WAYS_VIEWS) await waysScenario(browser, ...v); }
     else if (ONLY === 'sunny') { await sunnyScenario(browser); }
     else if (ONLY === 'resort') { await resortScenario(browser); }

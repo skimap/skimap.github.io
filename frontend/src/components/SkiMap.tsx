@@ -13,7 +13,7 @@ import {nearHome, useLeave} from '../home/useLeave'
 import {lowestWithout} from '../route/home'
 import {liftFoot} from '../route/liftFoot'
 import InfoSheet from './InfoSheet'
-import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding} from './barLayout'
+import {attributionBottom, SUN_RAISED_BELOW, attributionRight, barBottom, BOTTOM_BAR, legendLift, locatePadding, sunCardBottom} from './barLayout'
 import Legend, {LayersSheet, useWide} from './Legend'
 import SunPanel from './SunPanel'
 import SunSheet from './SunSheet'
@@ -933,7 +933,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             </div>
 
             {activeLayer === 'sun' && <SunPanel model={sun} covered={sheets.top !== null && sheets.top !== 'sun'} lang={lang} onHeight={setPanelHeight} onOwnWeather={explainOwnWeather} raised={chrome.bottomBar}/>}
-            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} snow={sunSnow} onOwnWeather={explainOwnWeather} lift={panelHeight > 0 ? panelHeight + (chrome.bottomBar ? BOTTOM_BAR : 0) : undefined}/>
+            <SunSheet model={sun} open={isOpen(sheets, 'sun')} onClose={closeSun} lang={lang} snow={sunSnow} onOwnWeather={explainOwnWeather} lift={sunCardBottom({panelHeight, wide, viewportWidth, bottomBar: chrome.bottomBar})}/>
 
             <div data-testid="top-bar" style={topBarStyle({leftWidth: chrome.leftWidth, rightWidth: chrome.rightWidth, cardHeight: wide ? 0 : routeCardHeight, belowToolbar: wide && chrome.searchHidden})} className={`absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-2 left-2 z-[1000] flex flex-col gap-2 pointer-events-none ${topBarGrid(chrome.searchHidden && wide)}`}>
                 {!chrome.searchHidden && <SearchRow account={!wide && dayEnabled() ? <AccountButton signedIn={daySession.signedIn} initial={null} size="phone" onClick={openAccount}/> : undefined}>

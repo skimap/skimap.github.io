@@ -1362,6 +1362,9 @@ async function followScenario(browser, name, size, phone, shot) {
     const before = await barName().getAttribute('title');
     await at(...second);
     await page.waitForFunction(b => document.querySelector('[data-testid=follow-bar] span[title]')?.getAttribute('title') !== b, before, {timeout: 10000});
+    // the bar's height changes with the names in it, and the map goes on following all the same
+    const leads = () => page.evaluate(() => window.__map._controls.find(c => c._watchState !== undefined)._watchState);
+    check(await leads() === 'ACTIVE_LOCK', `the map follows the skier after the bar has changed (got ${await leads()})`);
     const advanced = await barName().getAttribute('title');
     check(advanced !== before, `the bar moved to the next step (still ${before})`);
 
@@ -2130,6 +2133,7 @@ async function splitScenario(browser) {
     const phone = async (geolocation, size = {width: 375, height: 812}) => {
         const c = await browser.newContext({viewport: size, deviceScaleFactor: 2, isMobile: size.width < 640, hasTouch: true, locale: 'en-US', geolocation, permissions: ['geolocation'],
             timezoneId: `Etc/GMT${shift > 0 ? '-' : '+'}${Math.abs(shift)}`, serviceWorkers: 'block'});
+        await c.route('**/status?*', r => r.abort()); // what is closed there today must not decide
         await c.addInitScript(() => { window.__shared = []; navigator.share = async d => { window.__shared.push(d.url ?? d.text); }; });
         const errors = [], page = await c.newPage();
         page.on('pageerror', e => errors.push(String(e)));

@@ -2,11 +2,12 @@
 <html lang="hu">
   <head>
     <meta charset="UTF-8" />
-    <!-- An area's own address, /t/<name>, is the app at /?terep=<name>. First, because the files below are looked up from the address. -->
+    <!-- An area's own address, /t/<name>, is the app at /?terep=<name>. With /en at the end, as in /en and /t/<name>/en, a
+         chat shows the link in English (tools/area_pages.py). First, because the files below are looked up from the address. -->
     <script>
       (function (at) {
-        if (at) history.replaceState(null, '', at[1] + '?terep=' + at[2] + (location.search ? '&' + location.search.slice(1) : '') + location.hash)
-      })(/^(.*\/)t\/([a-z0-9-]+)\/?$/i.exec(location.pathname))
+        if (at) history.replaceState(null, '', at[1] + (at[2] ? '?terep=' + at[2] + location.search.replace('?', '&') : location.search) + location.hash)
+      })(/^(.*?\/)(?:t\/([a-z0-9-]+)(?:\/en)?|en)\/?$/i.exec(location.pathname))
     </script>
     <!-- The program may never arrive: a page from before a deploy names files that are gone, or the connection hangs. The
          page then loads itself again, once a minute at most, and otherwise offers a button. The program replaces it. -->

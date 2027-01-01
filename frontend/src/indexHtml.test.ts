@@ -37,8 +37,8 @@ describe('index.html, as a shared link shows it', () => {
   it('describes the picture in words', () => {
     expect(html).toMatch(/<meta property="og:image:alt" content="[^"]{20,}" \/>/)
   })
-  it('has the picture, in the size it names and light enough to load at once', () => {
-    const picture = readProjectBytes('public/share.jpg')
+  it.each(['share.jpg', 'share-en.jpg'])('has the picture %s, in the size it names and light enough to load at once', file => {
+    const picture = readProjectBytes(`public/${file}`)
     expect(jpegSize(picture)).toEqual([1200, 630])
     expect(picture.byteLength).toBeLessThanOrEqual(300_000)
   })

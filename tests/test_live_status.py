@@ -188,6 +188,21 @@ def test_the_open_data_hub_gives_the_time_of_the_last_change_not_of_the_report(s
     assert shared.get(HINTERTUX, "ip")["at"] == at
 
 
+INTERMAPS = "https://www.intermaps.com/"
+
+
+@pytest.mark.parametrize("updated, states, at", [
+    ("2026-12-27T13:26:10+01:00", ("open", "closed"), READ),
+    ("2026-12-15T07:00:00+01:00", ("open", "closed"), READ),
+    ("2026-12-13T07:00:00+01:00", ("open", "closed"), "2026-12-13T07:00:00+01:00"),  # a list that nobody looks after
+    ("2026-12-27T13:26:10+01:00", ("closed", "closed"), "2026-12-27T13:26:10+01:00"),
+    ("nonsense", ("open", "closed"), READ), (None, ("open", "closed"), READ)])
+def test_a_list_of_intermaps_stands_until_the_resort_changes_it(shared, radar, updated, states, at):
+    lifts = [{"name": f"Lift {i}", "type": "chairlift", "status": s} for i, s in enumerate(states)]
+    radar.files["at/hintertux.details.json"].update(updated_at=updated, source=INTERMAPS, lifts=lifts)
+    assert shared.get(HINTERTUX, "ip")["at"] == at
+
+
 def test_the_address_of_the_server(radar):
     srv = make_server(0, [ORIGIN], Store(), statuses=Statuses(radar))
     threading.Thread(target=srv.serve_forever, daemon=True).start()

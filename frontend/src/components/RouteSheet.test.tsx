@@ -496,7 +496,21 @@ describe('RouteSheet on a phone: top card and steps sheet', () => {
         expect(card).toContain('picker');
         expect(card).not.toContain('route-chips');
         expect(card).not.toContain(STRINGS.en['route.locationHint']);
-        expect(renderToStaticMarkup(<RouteCard {...base} noLocation="hint" onBack={noop}/>)).toContain(STRINGS.en['route.locationHint']);
+    });
+    it('says what to tap once: on a phone in the sheet under the map, on a laptop under the fields', () => {
+        expect(renderToStaticMarkup(<RouteCard {...base} noLocation="hint" onBack={noop}/>)).not.toContain(STRINGS.en['route.locationHint']);
+        expect(renderToStaticMarkup(<RoutePoints {...base} noLocation="hint"/>)).toContain(STRINGS.en['route.locationHint']);
+        const far = renderToStaticMarkup(<RoutePoints {...base} noLocation="hint" farOut/>);
+        expect(far).toContain(STRINGS.en['route.farOut']);
+        expect(far).not.toContain(STRINGS.en['route.locationHint']);
+    });
+    it('keeps the sheet at one line until both points are there, so that the map can be tapped', () => {
+        vi.stubGlobal('navigator', {language: 'en'});
+        try {
+            const h = phone();
+            expect(h).toContain(STRINGS.en['route.tapEnd']); // the start is My location
+            expect(h).not.toContain('role="switch"');
+        } finally { vi.unstubAllGlobals(); }
     });
     it('sits under the safe area, within the screen width, and its targets are 44 px', () => {
         const card = renderToStaticMarkup(<RouteCard {...base} onBack={noop}/>);

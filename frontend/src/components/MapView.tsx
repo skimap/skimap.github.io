@@ -25,8 +25,9 @@ import {isMissingTile} from '../map/protocol'
 import {melt} from '../map/melt'
 import {reviveSources} from '../map/reviveSources'
 import {onFlag} from '../map/meetLayer'
-import {TURN_OPTIONS} from '../map/bearing'
-import {areaAt, isGroup, placeOf, TRACKS_FROM} from '../map/tapArea'
+import {fitOptions, TURN_OPTIONS} from '../map/bearing'
+import {areaAt, type AreaFeature, groupPadding, groupZoom, isGroup, placeOf, TRACKS_FROM} from '../map/tapArea'
+import {NEARER, routePoint} from '../map/routeTap'
 import {liftAt, runAt, runUnder, type SunTap} from '../map/tapRun'
 import {startAt} from '../resort/pageArea'
 import type {Resort} from '../resort/resorts'
@@ -91,6 +92,8 @@ interface MapViewProps {
     onSunEdge: (e: number | null, tap?: SunTap) => void;
     /** While set, a map tap picks a route point (handed to onPick) instead of opening a card. */
     picking: boolean;
+    /** The point is one of a route: on a zoomed-out map the tap first brings the map nearer (map/routeTap.ts). */
+    pickingRoute?: boolean;
     onPick: (at: [number, number]) => void;
     /** A long press (500 ms) or a right-click: drop a pin there. Not while picking. */
     onDrop: (at: [number, number]) => void;
@@ -153,6 +156,18 @@ export function writeHash(map: maplibregl.Map, layer: LayerId) {
     const c = map.getCenter();
     // keep history.state: an open sheet's entry is marked there (components/useBackClose.ts)
     window.history.replaceState(window.history.state, '', hashFor(map.getZoom() + HASH_ZOOM_OFFSET, c.lat, c.lng, layer));
+}
+
+/** A tapped circle or name: to that ski area, or to the areas of a group. */
+function goToArea(map: maplibregl.Map, area: AreaFeature): void {
+    if (!isGroup(area)) { map.flyTo({center: placeOf(area), zoom: AREA_ZOOM}); return; }
+    const src = map.getSource('ski-areas') as GeoJSONSource, id = area.properties?.cluster_id as number;
+    Promise.all([src.getClusterExpansionZoom(id), src.getClusterLeaves(id, Infinity, 0)]).then(([apart, inside]) => {
+        const box = new maplibregl.LngLatBounds();
+        for (const {geometry} of inside) if (geometry.type === 'Point') box.extend(geometry.coordinates as [number, number]);
+        const all = map.cameraForBounds(box, fitOptions(map, {padding: groupPadding(map.getContainer())}));
+        map.easeTo(all?.zoom === undefined || all.zoom <= apart + 0.5 ? {center: placeOf(area), zoom: apart + 0.5} : {...all, zoom: groupZoom(all.zoom)});
+    }).catch(() => {});
 }
 
 export default function MapView(props: MapViewProps) {
@@ -223,24 +238,23 @@ export default function MapView(props: MapViewProps) {
         });
         map.on('click', (e: MapMouseEvent) => {
             if (performance.now() - droppedAt < 700) return;
+            const near = map.getZoom() >= TRACKS_FROM;
+            const area = () => near ? null : areaAt(map, e.point);
             if (latest.current.picking) {
-                latest.current.onPick([e.lngLat.lat, e.lngLat.lng]);
+                const at: LatLon = [e.lngLat.lat, e.lngLat.lng];
+                if (!latest.current.pickingRoute) { latest.current.onPick(at); return; }
+                // A slope goes before the circle of its area: whoever plans means the slope.
+                const on = routePoint(map, e.point, at), there = on ? null : area();
+                if (on) latest.current.onPick(on);
+                else if (there) goToArea(map, there);
+                else map.easeTo({center: e.lngLat, zoom: map.getZoom() + NEARER});
                 return;
             }
             if (onFlag(map, e.point)) return; // useMeetMarker opens the group
             const way = latest.current.onWay && map.getLayer(OTHER_HIT) ? map.queryRenderedFeatures(e.point, {layers: [OTHER_HIT]})[0]?.properties.way : undefined;
             if (typeof way === 'number') { latest.current.onWay?.(way); return; }
-            const near = map.getZoom() >= TRACKS_FROM;
-            const area = near ? null : areaAt(map, e.point);
-            if (area && isGroup(area)) {
-                const src = map.getSource('ski-areas') as GeoJSONSource;
-                src.getClusterExpansionZoom(area.properties?.cluster_id as number).then(z => map.easeTo({center: placeOf(area), zoom: z + 0.5})).catch(() => {});
-                return;
-            }
-            if (area) {
-                map.flyTo({center: placeOf(area), zoom: AREA_ZOOM});
-                return;
-            }
+            const there = area();
+            if (there) { goToArea(map, there); return; }
             const hut = map.getLayer('huts') ? pickHut(map.queryRenderedFeatures([[e.point.x - HUT_TAP_PAD, e.point.y - HUT_TAP_PAD],
                 [e.point.x + HUT_TAP_PAD, e.point.y + HUT_TAP_PAD]], {layers: ['huts']}), [e.lngLat.lat, e.lngLat.lng]) : null;
             if (hut) { // its card takes the place of the card of a slope

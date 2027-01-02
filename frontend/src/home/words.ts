@@ -12,28 +12,28 @@ export function long(seconds: number, t: T): string {
 }
 
 type Way = Extract<Answer, {kind: 'way'}>
-/** "≈15:35" when a closing time is a guess. */
-export const leaveTime = ({way, guess}: Way): string => (guess ? '≈' : '') + hhmm(floor5(way.by))
+/** "≈15:35" when a closing time is a guess, or whether a slope is open. */
+export const leaveTime = ({way, guess, doubt}: Way): string => (guess || doubt ? '≈' : '') + hhmm(floor5(way.by))
 
 /** What the small button says beside its house; null: only the house. */
 export function buttonText(a: Answer | null, t: T): string | null {
     if (!a || a.kind === 'home' || a.kind === 'off') return null
     if (a.kind === 'noway') return '?'
-    return a.state === 'none' ? '✓' : a.state === 'late' ? t('home.lateShort') : a.state === 'now' ? t('home.nowShort') : leaveTime(a)
+    return a.state === 'none' ? a.doubt ? '?' : '✓' : a.state === 'late' ? t('home.lateShort') : a.state === 'now' ? t('home.nowShort') : leaveTime(a)
 }
 
 /** The same as a sentence. */
 export function headline(a: Answer | null, t: T): string {
     if (!a || a.kind === 'home' || a.kind === 'off') return t('home.button')
     if (a.kind === 'noway') return t('home.noway')
-    return a.state === 'none' ? t('home.none') : a.state === 'late' ? t('home.late') : a.state === 'now' ? t('home.now') : format(t('home.leave'), {t: leaveTime(a)})
+    return a.state === 'none' ? t(a.doubt ? 'home.noneDoubt' : 'home.none') : a.state === 'late' ? t('home.late') : a.state === 'now' ? t('home.now') : format(t('home.leave'), {t: leaveTime(a)})
 }
 
 /** For the card of a place; null: there is nothing to say about it. */
 export function fromHere(a: Answer | null, t: T): string | null {
     if (!a || a.kind === 'home' || a.kind === 'off') return null
     if (a.kind === 'noway') return t('home.noway')
-    return a.state === 'none' ? t('home.fromNone') : a.state === 'late' ? t('home.fromLate') : a.state === 'now' ? t('home.fromNow') : format(t('home.from'), {t: leaveTime(a)})
+    return a.state === 'none' ? t(a.doubt ? 'home.noneDoubt' : 'home.fromNone') : a.state === 'late' ? t('home.fromLate') : a.state === 'now' ? t('home.fromNow') : format(t('home.from'), {t: leaveTime(a)})
 }
 
 const {queue, margin} = spareFor(true)

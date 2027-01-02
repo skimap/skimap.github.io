@@ -37,6 +37,15 @@ describe('the sheet of the way home', () => {
         const s = sheet({answer: {kind: 'noway', shut: [{name: 'Cir', lift: true, grade: null, lines: ['x'], edges: [1], at: ''}]}, low: null})
         for (const x of ['no way home', 'reported closed', 'Cir', 'It is open']) expect(s).toContain(x)
     })
+    it('a way over a closed slope, because a lift runs with no other way down, says so', () => {
+        const over = (a: Answer): Answer => ({...a, doubt: {lift: 'Tremol 1', shut: [{name: '13', lift: false, grade: 1, lines: ['x'], edges: [1], at: ''}]}} as Answer)
+        const s = sheet({answer: over(way('fine'))})
+        for (const x of ['Leave by ≈15:05', 'Tremol 1 is running', '13', 'It is open', 'Start']) expect(s).toContain(x)
+        expect(sheet({answer: over(way('none'))})).not.toContain('You can ski all the way')
+        expect(button(over(way('none')))).toMatch(/Probably no lift needed.*\?<\/span>/)
+        expect(row(over(way('none')))).toContain('Probably no lift needed')
+        expect(s).not.toContain('Estimate')
+    })
     it('without a home it asks for one, and says that it stays on the phone', () => {
         expect(sheet({home: null, answer: 'where'})).toMatch(/stays on this phone only.*Mark it on the map/)
     })

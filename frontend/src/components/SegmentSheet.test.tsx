@@ -5,7 +5,7 @@ import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import type {SegmentTrack} from '../day/reportState'
 import {GRADE_COLORS, type SegmentStats} from '../map/segments'
-import type {CardStatus} from './ResortStatus'
+import type {CardStatus} from './StatusNote'
 import {drawnTilt, TiltPicture} from './TiltPicture'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],

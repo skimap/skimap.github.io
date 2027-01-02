@@ -1,6 +1,6 @@
 // What the cards say about a report. The time is part of every sentence: a report is hours old, not live.
-import {countKey, format, type Lang, type StringKey} from '../i18n'
-import {ageOf, type Count, type Report} from './status'
+import {format, type Lang, type StringKey} from '../i18n'
+import {ageOf, type Report} from './status'
 
 type T = (k: StringKey) => string
 
@@ -18,14 +18,10 @@ function dated(what: string, at: string, now: Date, t: T, lang: Lang): string | 
     return format(t(key[a.age]), {what: a.age === 'today' ? what : first(what, false), time: a.time, date: first(dayText(a.day, lang), true)})
 }
 
-const part = (n: Count | null, one: StringKey, many: StringKey, t: T) => n ? [format(t(countKey(n[1], one, many)), {n: n[0], all: n[1]})] : []
-
-/** The line about a whole resort: null where nothing is known. */
+/** "Open, as of 13:40" about a whole resort: null where nothing is known. */
 export function resortLine(r: Report, now: Date, t: T, lang: Lang): string | null {
     if (r.open === null) return null
-    if (r.open === 'closed') return dated(t('status.closed'), r.at, now, t, lang)
-    const counts = [...part(r.lifts, 'status.liftsOne', 'status.lifts', t), ...part(r.slopes, 'status.slopesOne', 'status.slopes', t)]
-    return dated(counts.length ? format(t('status.openCount'), {what: counts.join(t('status.and'))}) : t('status.open'), r.at, now, t, lang)
+    return dated(t(r.open === 'closed' ? 'status.closed' : 'status.open'), r.at, now, t, lang)
 }
 
 export const STATE_KEY = {o: 'status.open', c: 'status.closed', p: 'status.prep', u: 'status.unknown'} as const satisfies Record<string, StringKey>
@@ -33,6 +29,12 @@ export const STATE_KEY = {o: 'status.open', c: 'status.closed', p: 'status.prep'
 /** The line on the card of one slope. */
 export const slopeLine = (s: {state: 'o' | 'c' | 'p'; at: string}, now: Date, t: T, lang: Lang): string | null =>
     dated(t(STATE_KEY[s.state]), s.at, now, t, lang)
+
+/** "Reported today at 13:40.": null where the report is too old. */
+export function reportedLine(at: string, now: Date, t: T, lang: Lang): string | null {
+    const a = ageOf(at, now)
+    return a && format(t(({today: 'status.saidToday', yesterday: 'status.saidYesterday', older: 'status.saidOlder'} as const)[a.age]), {time: a.time, date: dayText(a.day, lang)})
+}
 
 /** The heading of the list of lifts or slopes: with the day where that is not today, as the list is longer than the screen. */
 export function listTitle(what: string, at: string, now: Date, t: T, lang: Lang): string {

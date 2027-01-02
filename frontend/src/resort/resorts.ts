@@ -117,23 +117,6 @@ export function resortBy(list: Resort[], by: {id?: string; slug?: string; name?:
     return around.find(r => r.name.toLowerCase() === by.name?.toLowerCase()) ?? around[0] ?? null
 }
 
-/** The runs of one marked colour, the gentlest first. */
-export function filterRuns(runs: ResortRun[], grade: Grade | 'all'): ResortRun[] {
-    return runs.filter(r => grade === 'all' || r.signed === grade)
-        .sort((a, b) => a.avg - b.avg || (a.max ?? 0) - (b.max ?? 0) || a.name.localeCompare(b.name))
-}
-
-export const gradesOf = (runs: ResortRun[]): Grade[] => ([0, 1, 2] as const).filter(g => runs.some(r => r.signed === g))
-
-/** How many marked runs have a section steeper than their colour, how many have none, and how many are known from too
- *  few recordings to say. */
-export function summary(runs: ResortRun[]): {within: number; steeper: number; few: number} {
-    const marked = runs.filter(r => r.signed !== null)
-    const few = marked.filter(r => r.rough).length
-    const steeper = marked.filter(r => !r.rough && r.steeper > 0).length
-    return {within: marked.length - few - steeper, steeper, few}
-}
-
 /** The address of an area's page (tools/area_pages.py makes it), which chats show with the area's own picture. */
 export const resortUrl = (base: string, r: Pick<Resort, 'slug' | 'short'>): string => `${base}t/${r.short ?? r.slug}`
 

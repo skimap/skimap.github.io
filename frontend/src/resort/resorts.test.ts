@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest'
-import {filterRuns, gradesOf, inSight, knownRuns, loadResorts, parseResortLink, parseResortPath, parseResorts, resortBy, resortUrl, summary, type Resort, type ResortRun} from './resorts'
+import {inSight, knownRuns, loadResorts, parseResortLink, parseResortPath, parseResorts, resortBy, resortUrl, type Resort, type ResortRun} from './resorts'
 
 const run = (over: Partial<ResortRun> = {}): ResortRun =>
     ({name: '1 · Blaue', signed: 0, len: 400, avg: 23, max: 38, sections: 2, steeper: 0, rec: 3, at: 's1', c: [14.9, 47.7], ...over});
@@ -70,20 +70,6 @@ describe('resortBy', () => {
         expect(resortBy(list, {id: 'unknown', name: 'Göstling', at: [47.7, 14.9]})?.id).toBe('h');
         expect(resortBy(list, {name: 'Hochkar', at: [48.9, 15.9]})?.id).toBe('pass');
         expect(resortBy(list, {name: 'Hochkar', at: [40, 5]})).toBeNull();
-    });
-});
-
-describe('the page', () => {
-    const list = [run({name: 'c', avg: 30, signed: 1, steeper: 1}), run({name: 'a', avg: 12}), run({name: 'b', avg: 12, max: 50, signed: null})];
-    it('has the gentlest run first', () => {
-        expect(filterRuns(list, 'all').map(r => r.name)).toEqual(['a', 'b', 'c']);
-        expect(filterRuns(list, 1).map(r => r.name)).toEqual(['c']);
-    });
-    it('offers only the colours that are there', () => {
-        expect(gradesOf(list)).toEqual([0, 1]);
-    });
-    it('counts what is steeper than marked, what is not, and what is known too little; an unmarked run is none of these', () => {
-        expect(summary([...list, run({rough: true})])).toEqual({within: 1, steeper: 1, few: 1});
     });
 });
 

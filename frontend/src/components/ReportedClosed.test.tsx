@@ -4,7 +4,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest'
 import type {Reported} from '../route/reported'
 import type {ResortStatus} from '../status/status'
 import ReportedClosed, {type RouteReports} from './ReportedClosed'
-import {StatusNote} from './ResortStatus'
+import {StatusNote} from './StatusNote'
 
 vi.mock('../i18n', async real => {
     const m = await real<typeof import('../i18n')>()
@@ -47,7 +47,7 @@ describe('what the route window says about the reports', () => {
 })
 
 describe('the card of a slope', () => {
-    const report = (state: 'o' | 'c', at = '2026-12-08T13:40:00+01:00') => [{ties: {key: 'k', name: 'K', site: '', lifts: {}, slopes: {'1': ['abcdefghij']}, hours: {}},
+    const report = (state: 'o' | 'c', at = '2026-12-08T13:40:00+01:00') => [{ties: {key: 'k', name: 'K', site: '', lifts: {}, slopes: {'1': ['abcdefghij']}, hours: {}, spots: {}, runs: {}},
         report: {open: 'open', at, lifts: null, slopes: null, l: [], r: [{name: '1', kind: 'easy', state}], credit: []}}] as ResortStatus[]
     const own = (open: string[] = []) => ({open: new Set(open), off: false, mark: vi.fn(), setOff: vi.fn()})
     it('has "It is open" while it is reported closed today', () => {

@@ -21,7 +21,9 @@ export interface Report {
 /** first and last day (YYYY-MM-DD), then the first and last ride (HH:MM). */
 export type Hours = [string, string, string, string]
 /** The ids are the first ID_LENGTH signs of the map's own. */
-export interface Ties { key: string; name: string; site: string; lifts: Record<string, string[]>; slopes: Record<string, string[]>; hours: Record<string, Hours> }
+export interface Ties { key: string; name: string; site: string; lifts: Record<string, string[]>; slopes: Record<string, string[]>; hours: Record<string, Hours>
+    /** Where the line of a lift begins ([lon, lat]), and what resorts.json calls a slope: empty in files of older map builds. */
+    spots: Record<string, [number, number]>; runs: Record<string, string[]> }
 export interface ResortStatus { ties: Ties; report: Report }
 
 export const ID_LENGTH = 10
@@ -84,12 +86,14 @@ const ids = (v: unknown): Record<string, string[]> =>
     Object.fromEntries(Object.entries(obj(v)).map(([name, x]) => [name, list(x).filter((id): id is string => typeof id === 'string')]))
 const hours = (v: unknown): Record<string, Hours> =>
     Object.fromEntries(Object.entries(obj(v)).filter(([, h]) => Array.isArray(h) && h.length === 4 && h.every(x => typeof x === 'string'))) as Record<string, Hours>
+const spots = (v: unknown): Record<string, [number, number]> =>
+    Object.fromEntries(Object.entries(obj(v)).filter(([, c]) => Array.isArray(c) && c.length === 2 && c.every(Number.isFinite))) as Record<string, [number, number]>
 
 export function parseTies(json: unknown): Ties[] {
     const doc = obj(json)
     if (doc.format !== 1) return []
     return list(doc.resorts).map(obj).filter(r => text(r.key)).map(r => (
-        {key: text(r.key), name: text(r.name), site: web(r.site), lifts: ids(r.lifts), slopes: ids(r.slopes), hours: hours(r.hours)}))
+        {key: text(r.key), name: text(r.name), site: web(r.site), lifts: ids(r.lifts), slopes: ids(r.slopes), hours: hours(r.hours), spots: spots(r.spots), runs: ids(r.runs)}))
 }
 
 /** What was reported about each line of the map, by its id; only from the resorts that count. */

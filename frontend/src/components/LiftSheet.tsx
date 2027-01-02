@@ -4,7 +4,7 @@ import type {SheetBox} from '../map/keepInView'
 import type {Lift} from '../map/lifts'
 import {ID_LENGTH, liftFacts, stateOf} from '../status/status'
 import BottomSheet from './BottomSheet'
-import {type CardStatus, LIFT, StatusNote} from './ResortStatus'
+import {type CardStatus, LIFT, StatusNote} from './StatusNote'
 import {cardFooter, type RoutePlaceActions} from './RouteHereButton'
 import {useBackClose} from './useBackClose'
 

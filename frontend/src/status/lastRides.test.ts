@@ -2,7 +2,7 @@ import {expect, it} from 'vitest'
 import {lastRides} from './lastRides'
 import type {Hours, ResortStatus} from './status'
 
-const of = (hours: Record<string, Hours>, lifts: Record<string, string[]>): ResortStatus => ({ties: {key: 'k', name: 'K', site: '', lifts, slopes: {}, hours},
+const of = (hours: Record<string, Hours>, lifts: Record<string, string[]>): ResortStatus => ({ties: {key: 'k', name: 'K', site: '', lifts, slopes: {}, hours, spots: {}, runs: {}},
     report: {open: 'open', at: '2026-12-29T09:40:00+01:00', lifts: null, slopes: null, l: [], r: [], credit: []}})
 const NOW = new Date('2026-12-30T13:00:00+01:00'), IN: [string, string] = ['2026-12-01', '2027-04-01']
 

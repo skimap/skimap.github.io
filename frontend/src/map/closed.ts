@@ -14,12 +14,12 @@ const FAINT = 0.3
 const FROM = 12
 const LIFTS_FROM = 13
 
-const isClosed = (closed: string[]): ExpressionSpecification =>
-    ['in', ['slice', ['to-string', ['get', 'id']], 0, ID_LENGTH], ['literal', closed]]
+const line: ExpressionSpecification = ['slice', ['to-string', ['get', 'id']], 0, ID_LENGTH]
+const isClosed = (closed: string[]): ExpressionSpecification => ['in', line, ['literal', closed]]
 
 /** `full` where nothing is closed there, less for a closed lift or slope. The `picked` one shows as it is. */
 export function faint(full: number, closed: string[], picked: string | null = null): number | ExpressionSpecification {
-    const mine: [ExpressionSpecification, number][] = picked === null ? [] : [[['==', ['get', 'id'], picked], 1]]
+    const mine: [ExpressionSpecification, number][] = picked === null ? [] : [[['==', line, picked.slice(0, ID_LENGTH)], 1]]
     const cases = [...mine, ...(closed.length ? [[isClosed(closed), full * FAINT] as const] : [])].flat()
     return cases.length ? ['case', ...cases, full] as unknown as ExpressionSpecification : full
 }
@@ -27,7 +27,7 @@ export function faint(full: number, closed: string[], picked: string | null = nu
 /** The lines to lay snow over, by layer: the closed slopes and lifts. The picked slope and `lift` are left out, so that they show. */
 export function veilFilters(closed: string[], picked: string | null, lift: string | null = null): Record<'closed-runs' | 'closed-covered' | 'closed-lifts', FilterSpecification> {
     const only = (...more: ExpressionSpecification[]) => (closed.length ? ['all', isClosed(closed), ...more] : ['boolean', false]) as FilterSpecification
-    const but = (id: string | null): ExpressionSpecification[] => id === null ? [] : [['!=', ['get', 'id'], id]]
+    const but = (id: string | null): ExpressionSpecification[] => id === null ? [] : [['!=', line, id.slice(0, ID_LENGTH)]]
     const slopes = only(...but(picked))
     return {'closed-runs': slopes, 'closed-covered': slopes, 'closed-lifts': only(['==', ['get', 'kind'], 'lift'], ...but(lift))}
 }

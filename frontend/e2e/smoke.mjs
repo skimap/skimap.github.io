@@ -4127,8 +4127,9 @@ async function snowScenario(browser) {
     };
     const ahead = [];
     await context.route(url => url.pathname === '/day/snow/ahead', route => { ahead.push(new URL(route.request().url()).search); return route.fulfill({status: 204, headers: cors}); });
-    await context.route(url => url.pathname === '/day/snow', route => {
+    await context.route(url => url.pathname === '/day/snow', async route => {
         const req = route.request();
+        if (req.method() === 'GET') await new Promise(r => setTimeout(r, 700)); // on its way: its place is held
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
         if (gone) return route.abort();
         if (new URL(req.url()).searchParams.get('hours') === '1') { hourly++; return route.fulfill({status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(hours())}); }
@@ -4149,7 +4150,12 @@ async function snowScenario(browser) {
         ahead.length = 0;
         const spot = await segmentSpot(page, segTarget);
         await tap(page, true, spot.x, spot.y);
+        await page.getByTestId('snow-wait').waitFor({timeout: 10000});
+        const top = () => page.getByTestId('seg-scale').evaluate(e => e.offsetTop);
+        const before = await top();
         await page.getByTestId('snow').waitFor({timeout: 10000});
+        check(await top() === before, `the numbers stay where they are when the snow comes (${before}, ${await top()})`);
+        check((await page.getByTestId('snow').boundingBox()).y < (await page.getByTestId('seg-scale').boundingBox()).y, 'the snow is on top');
     };
     const tile = page.getByTestId('snow');
     step('snow: the prediction, with the question at the slope');

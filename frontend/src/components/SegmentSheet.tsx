@@ -301,8 +301,8 @@ export default function SegmentSheet({home, statsUrl, id, onClose, tracksFor, on
                 {state.status === 'error' && <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>}
                 {home}
                 {s && status && lines && stateOf(lines, status.all, status.now)?.state !== 'o' && <StatusNote lines={lines} status={status.all} now={status.now} own={status.own}/>}
-                {s && <SegmentBody s={s}/>}
                 {s && snow && id && <SnowTile key={id} row place={sectionPlace(id, s, lines, snow.at)} onOwnWeather={onOwnWeather}/>}
+                {s && <SegmentBody s={s}/>}
                 {s && <SegmentTracks tracks={list ?? []} about={s.passes > 0 && <Recorded s={s} winter={s.d && lastWinterFor ? lastWinterFor(s.d) : null}/>}
                                      open={daysOpen} onOpen={openDays} onReport={onReport} showing={shown.showing} hidden={hidden}
                                      onShow={onShowTrack && list ? track => step({kind: 'toggle', track, tracks: list}) : undefined}/>}

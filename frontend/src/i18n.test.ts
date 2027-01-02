@@ -26,8 +26,8 @@ describe('STRINGS', () => {
         }
     });
     it('has the segment sheet strings', () => {
-        expect(STRINGS.en['seg.of']).toBe('Slope section {k} of {n}');
-        expect(STRINGS.hu['seg.of']).toBe('{k}. pályaszakasz / {n}');
+        expect(STRINGS.en['seg.of']).toBe('Section {k} of {n}');
+        expect(STRINGS.hu['seg.of']).toBe('{k}/{n}. szakasz');
         expect(STRINGS.en['legend.tapSegment']).toBe('Tap a slope section for its numbers');
     });
 });
@@ -141,16 +141,11 @@ describe('names (UX sequences naming pass)', () => {
     ['sheet.max', 'Steepest part', 'Legmere\u00ADdekebb rész'],
     ['seg.max', 'Steepest part', 'Legmere\u00ADdekebb rész'],
     ['seg.title', 'Slope section', 'Pályaszakasz'],
-    ['seg.of', 'Slope section {k} of {n}', '{k}. pályaszakasz / {n}'],
+    ['seg.of', 'Section {k} of {n}', '{k}/{n}. szakasz'],
     ['legend.tapSegment', 'Tap a slope section for its numbers', 'Koppints egy pályaszakaszra a részletekért'],
-    ['seg.signed', 'Marked grade', 'Kitáblázott'],
     ['seg.within', 'Matches its marked colour', 'Megfelel a kitáblázott színének'],
     ['seg.edge', 'On the edge of its marked colour', 'A kitáblázott színe határán van'],
     ['seg.easier', 'Easier than marked', 'Könnyebb a kitáblázottnál'],
-    ['seg.onAverage', 'On average', 'Átlagosan'],
-    ['seg.stretch0', 'It has a blue stretch of {pct}%', 'Van benne egy {pct}%\u2011os kék rész'],
-    ['seg.stretch1', 'It has a red stretch of {pct}%', 'Van benne egy {pct}%\u2011os piros rész'],
-    ['seg.stretch2', 'It has a black stretch of {pct}%', 'Van benne egy {pct}%\u2011os fekete rész'],
     ['seg.steeper', '1 colour steeper than marked', '1 színnel meredekebb a kitáblázottnál'],
     ['seg.steeper2', '{n} colours steeper than marked', '{n} színnel meredekebb a kitáblázottnál'],
     ['seg.ungraded', 'No marked grade', 'Nincs kitáblázott besorolás'],
@@ -195,7 +190,7 @@ describe('names (UX sequences naming pass)', () => {
     ['report.track', 'Report this ski day', 'Síelős nap jelentése'],
     ['report.done.track', 'Thanks. Its line is off the map now. The colours of the slopes follow after tonight’s update.', 'Köszönjük. A vonala most már nem látszik a térképen. A lejtők színe a ma esti frissítés után követi.'],
     ['report.done.trackQueued', 'Thanks. The site owner will check this ski day.', 'Köszönjük. Az oldal tulajdonosa megnézi ezt a síelős napot.'],
-    ['seg.daysHere', 'Ski days here', 'Síelős napok itt'],
+    ['seg.days', '{n} ski days here', '{n} síelős nap itt'],
     ['seg.trackUndated', `A visitor's ski day`, 'Egy látogató síelős napja'],
     ['reports.track', 'Ski day', 'Síelős nap'],
     ['day.stopShowing', 'Stop showing', 'Megjelenítés vége'],

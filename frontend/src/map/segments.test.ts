@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import {FLAT_DASH_COLOR} from '../legend'
-import {believableMax, dropText, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, stretchOf, lowEdge, tiltChevron, tiltText, wayIcon, verdictKey, type SegmentStats} from './segments'
+import {believableMax, flatPattern, GRADE_COLORS, gradeOf, loadSegmentStats, roughKey, showVerdict, lowEdge, tiltChevron, tiltText, wayIcon, verdictKey, type SegmentStats} from './segments'
 
 const ROW = {avg: 21.4, max: 30, tilt: null, drop: 12, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
     heading: 180, fall: 180, run: null, signed: 1, measured: 2, verdict: 'within', steps: 1, k: 2, n: 5, ends: ['a', 'b'], time_s: 30};
@@ -159,18 +159,7 @@ describe('a link or a hub', () => {
     it('leans to neither side', () => {
         for (const kind of ['link', 'hub'] as const) {
             expect(tiltText({...S, kind, tilt: 12, drop: 3})).toEqual({key: null});
-            expect(dropText({...S, kind, tilt: 12, drop: 3})).toBeNull();
         }
-    });
-});
-
-describe('dropText', () => {
-    it('puts the low edge on the falling side', () => {
-        expect(dropText({...S, tilt: 17.2, drop: 7.6})).toEqual({side: 'right', other: 'left', m: 8});
-        expect(dropText({...S, tilt: -4, drop: 1.2})).toEqual({side: 'left', other: 'right', m: 1});
-    });
-    it('is absent without a tilt', () => {
-        expect(dropText({...S, tilt: null, drop: null})).toBeNull();
     });
 });
 
@@ -193,21 +182,15 @@ describe('gradeOf', () => {
     it.each([[25, 0], [25.1, 1], [40, 1], [40.1, 2]])('grades %s%% as %s', (pct, g) => expect(gradeOf(pct)).toBe(g));
 });
 
-describe('the average against the marked colour, and the steep stretch', () => {
+describe('the average against the marked colour', () => {
     const PLAIN = {...S, kind: undefined, up: undefined, rough: false} as SegmentStats;
     it.each([
-        [{signed: 0, measured: 1, avg: 20, max: 39, verdict: 'within'}, 'seg.within', {grade: 1, pct: 39}],
-        [{signed: 0, measured: 1, avg: 26, max: 33, verdict: 'within'}, 'seg.edge', null],
-        [{signed: 2, measured: 1, avg: 30, max: 38, verdict: 'within'}, 'seg.easier', null],
-        [{signed: 1, measured: 1, avg: 20, max: 30, verdict: 'within'}, 'seg.within', {grade: 1, pct: 30}],
-        [{signed: 0, measured: 2, avg: 33, max: 47, verdict: 'steeper', steps: 1}, 'seg.steeper', {grade: 2, pct: 47}],
-    ])('%o', (over, key, stretch) => {
-        const s = {...PLAIN, ...over} as SegmentStats;
-        expect(verdictKey(s)).toBe(key);
-        expect(stretchOf(s)).toEqual(stretch);
-    });
-    it.each([{kind: 'link', avg: -30, max: -45}, {kind: 'hub'}, {up: 6}, {rough: true}, {avg: null}, {max: null}, {measured: null}])('no stretch for %o', over =>
-        expect(stretchOf({...PLAIN, signed: 0, measured: 2, avg: 20, max: 45, ...over} as SegmentStats)).toBeNull());
+        [{signed: 0, measured: 1, avg: 20, max: 39, verdict: 'within'}, 'seg.within'],
+        [{signed: 0, measured: 1, avg: 26, max: 33, verdict: 'within'}, 'seg.edge'],
+        [{signed: 2, measured: 1, avg: 30, max: 38, verdict: 'within'}, 'seg.easier'],
+        [{signed: 1, measured: 1, avg: 20, max: 30, verdict: 'within'}, 'seg.within'],
+        [{signed: 0, measured: 2, avg: 33, max: 47, verdict: 'steeper', steps: 1}, 'seg.steeper'],
+    ])('%o', (over, key) => expect(verdictKey({...PLAIN, ...over} as SegmentStats)).toBe(key));
     it('has no verdict to show without an average', () => {
         expect(showVerdict({...PLAIN, measured: 1, avg: 20})).toBe(true);
         expect(showVerdict({...PLAIN, measured: 1, avg: null})).toBe(false);

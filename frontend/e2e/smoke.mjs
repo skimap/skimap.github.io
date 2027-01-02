@@ -522,7 +522,7 @@ async function offlineScenario(browser, name, size, phone) {
         const spot = await segmentSpot(page, segTarget);
         check(spot, 'the saved segment is tappable with no network');
         await tap(page, phone, spot.x, spot.y);
-        await page.getByTestId('segment-sheet').getByText('Average steepness').waitFor({timeout: 10000});
+        await page.getByTestId('segment-sheet').getByTestId('seg-scale').waitFor({timeout: 10000});
         await page.goBack();
         await page.getByTestId('segment-sheet').waitFor({state: 'detached', timeout: 5000});
     }
@@ -792,7 +792,7 @@ async function inViewScenario(browser, name, size, phone) {
     const sideways = size.height < 400;
     const [x, y] = phone ? [size.width / 2, size.height * 0.75] : [size.width - 150, size.height - 150];
     await tapAt(x, y);
-    await seg.getByText('Average steepness').waitFor({timeout: 10000});
+    await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
     await page.waitForTimeout(700); // the card slides in for 300 ms, the map for 250 ms
     await still();
     let p = await where(), box = await card.boundingBox();
@@ -829,7 +829,7 @@ async function inViewScenario(browser, name, size, phone) {
         const moved = await center(page);
         p = await where();
         release();
-        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
         await page.waitForTimeout(600);
         box = await card.boundingBox();
         check(box.height > low + 40, `the card grew once its numbers came (${low.toFixed(0)} to ${box.height.toFixed(0)} px)`);
@@ -839,7 +839,7 @@ async function inViewScenario(browser, name, size, phone) {
     if (phone && !sideways) {
         step(`in view ${name}: a double tap on a slope zooms in on that slope`);
         await tapAt(x, y); // from here on the numbers are there at once, and so is the full card
-        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
         await page.goBack();
         await seg.waitFor({state: 'detached', timeout: 5000});
         await page.waitForTimeout(400);
@@ -992,7 +992,7 @@ async function sequencesScenario(browser) {
         check(spot, `segment ${segTarget.id} is tappable beside the run card`);
         await tap(page, true, spot.x, spot.y);
         const seg = page.getByTestId('segment-sheet');
-        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
         // The run's card waits under the section's: its run must not lie over the section or fade its colours.
         const litRun = () => page.evaluate(() => { const m = window.__map;
             return {on: m.getFilter('highlight-piste')[0] !== 'boolean', wash: m.getPaintProperty('surface-wash', 'raster-opacity')}; });
@@ -1570,7 +1570,7 @@ async function calmScenario(browser) {
             check(await drawn(page, ['segment-way-selected']) === 0, 'no arrow before a tap');
             await page.screenshot({path: path.join(out, `calm-${name}-${zoom}.png`)});
             await tap(page, phone, spot.x, spot.y);
-            await page.getByTestId('segment-sheet').getByText('Average steepness').waitFor({timeout: 10000});
+            await page.getByTestId('segment-sheet').getByTestId('seg-scale').waitFor({timeout: 10000});
             await page.waitForFunction(() => window.__map.queryRenderedFeatures({layers: ['segment-way-selected']}).length > 0, null, {timeout: 5000})
                 .catch(() => check(false, 'the tapped section shows its direction arrow'));
             check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
@@ -1878,9 +1878,9 @@ async function viewport(browser, name, size, phone) {
             === JSON.stringify(['==', ['get', 'id'], id]);
         const tappedAt = await placeAt(page, spot);
         await tap(page, phone, spot.x, spot.y);
-        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
         const segText = await seg.innerText();
-        check(/Steepest/.test(segText) && /\d+%/.test(segText) && /recorded runs/.test(segText),
+        check(/steepest/.test(segText) && /\d+%/.test(segText) && /recorded runs/.test(segText),
             `the segment sheet shows numbers (got ${JSON.stringify(segText)})`);
         if (segTarget.run) check((await page.getByRole('dialog').first().innerText()).includes(segTarget.run), 'the sheet names the run');
         if (segTarget.tilt !== null) {
@@ -1914,7 +1914,7 @@ async function viewport(browser, name, size, phone) {
         step('segment close');
         const again = await spotOf(page, tappedAt);
         await tap(page, phone, again.x, again.y);
-        await seg.getByText('Average steepness').waitFor({timeout: 10000});
+        await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
         if (phone) {
             const b = await seg.boundingBox();
             await touchDrag(page, b.x + b.width / 2, b.y + 30, 260, 300);
@@ -1934,7 +1934,7 @@ async function viewport(browser, name, size, phone) {
             await page.goto(`${SITE}/#16/${slat.toFixed(5)}/${slon.toFixed(5)}`);
             await mapReady(page);
             await tap(page, phone, spot.x, spot.y);
-            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
             const target = [slat + 0.004, slon + 0.004];
             await page.evaluate(([la, lo]) => window.__map.jumpTo({center: [lo, la]}), target);
             await mapReady(page);
@@ -1956,7 +1956,7 @@ async function viewport(browser, name, size, phone) {
             await mapReady(page);
             const from = await placeAt(page, spot);
             await tap(page, phone, spot.x, spot.y);
-            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
             // The card's main button plans the way to the tapped point; closing the plan brings the card back.
             const here = card.getByRole('button', {name: 'Route here'});
             check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
@@ -1969,7 +1969,7 @@ async function viewport(browser, name, size, phone) {
             }, null, {timeout: 10000}).then(h => h.jsonValue());
             check(metres(from, [end[1], end[0]]) < 30, `the route ends at the tapped point (${metres(from, [end[1], end[0]]).toFixed(0)} m away)`);
             await page.keyboard.press('Escape');
-            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
             check(await filterIs(segTarget.id), 'closing the route shows the slope card again, with its section outlined');
             await page.goBack();
             await seg.waitFor({state: 'detached', timeout: 5000});
@@ -1984,7 +1984,7 @@ async function viewport(browser, name, size, phone) {
             const rspot = await segmentSpot(page, roughTarget);
             check(rspot, `rough segment ${roughTarget.id} is tappable`);
             await tap(page, phone, rspot.x, rspot.y);
-            await seg.getByText('Average steepness').waitFor({timeout: 10000});
+            await seg.getByTestId('seg-scale').waitFor({timeout: 10000});
             const rt = await seg.innerText();
             check(/≈\d+%/.test(rt), `a rough segment's numbers carry ≈ (got ${JSON.stringify(rt)})`);
             const why = roughTarget.passes <= 2 ? 'Few recorded runs' : 'The recordings cover only part of it';
@@ -3373,7 +3373,7 @@ async function embedScenario(browser) {
             check(spot, 'the slope is on the screen');
             await page.touchscreen.tap(spot.x, spot.y + top);
             const card = frame.getByTestId('embed-card');
-            await card.getByText('Average steepness').waitFor({timeout: 10000}).catch(async () => { throw new Error(`the card shows numbers (${await card.innerText()})`); });
+            await card.getByTestId('seg-scale').waitFor({timeout: 10000}).catch(async () => { throw new Error(`the card shows numbers (${await card.innerText()})`); });
             check(!/steeper|marked/i.test(await card.innerText()), `no comparison (${await card.innerText()})`);
             await page.waitForTimeout(500);
             await page.screenshot({path: path.join(out, 'embed-card-phone.png')});
@@ -4145,6 +4145,8 @@ async function snowScenario(browser) {
     await page.screenshot({path: path.join(out, 'snow-check.png')});
     await tile.getByTestId('own-weather').tap();
     await page.getByRole('status').getByText('From our own weather server').waitFor({timeout: 5000});
+    check(await tile.getByRole('button', {name: 'No', exact: true}).count() === 0, 'the question is folded away');
+    await tile.getByTestId('snow-open').tap();
     await tile.getByRole('button', {name: 'No', exact: true}).tap();
     // The check's finger-sized area is laid over it (components/OwnWeather.tsx).
     for (const b of await tile.locator('button:not([data-testid=own-weather])').all()) {
@@ -4914,8 +4916,8 @@ async function dayTrackShowScenario(browser) {
     const seg = page.getByTestId('segment-sheet');
     const rows = seg.getByTestId('seg-tracks');
     const tapped = await placeAt(page, spot);
-    const open = async () => { const p = await spotOf(page, tapped); await tap(page, true, p.x, p.y); await seg.getByText('Average steepness').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
-    const daysRow = rows.getByRole('button', {name: /^Ski days here/});
+    const open = async () => { const p = await spotOf(page, tapped); await tap(page, true, p.x, p.y); await seg.getByTestId('seg-scale').waitFor({timeout: 10000}); await rows.waitFor({timeout: 10000}); };
+    const daysRow = rows.getByRole('button', {name: /^\d+ ski days? here/});
     const unfolded = async () => await daysRow.getAttribute('aria-expanded') === 'true';
     const filter = () => page.evaluate(() => window.__map.getFilter('descent-selected'));
     const none = ['==', ['get', 'd'], -1];
@@ -4936,7 +4938,7 @@ async function dayTrackShowScenario(browser) {
     await showBtn.first().waitFor({timeout: 5000});
     await page.waitForTimeout(500);
     check(metres(moved, await center(page)) < 0.5, 'opening the row leaves a map the person moved where it is');
-    check(await unfolded() && new RegExp(`${await showBtn.count()}$`).test((await daysRow.innerText()).trim()), 'the row counts its ski days');
+    check(await unfolded() && new RegExp(`^${await showBtn.count()} ski day`).test((await daysRow.innerText()).trim()), 'the row counts its ski days');
     const nRows = await showBtn.count();
     check(nRows >= 1, 'every track row has a Show button');
     check(await rows.getByRole('button', {name: 'Report a problem'}).count() === nRows, 'every track row still has Report');

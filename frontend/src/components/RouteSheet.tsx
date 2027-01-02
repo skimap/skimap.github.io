@@ -9,6 +9,7 @@ import {fitOptions} from '../map/bearing'
 import {locate} from '../map/position'
 import {gradeOf, setAvoided as drawAvoided, setPins, setRoute, stepColor, type Pin} from '../map/routeLayer'
 import {markPlace, showWayMarks} from '../map/wayMarks'
+import {useFarOut} from '../map/useFarOut'
 import type {RouteOk} from '../route/follow'
 import {useRouteGraph} from '../route/useRouteGraph'
 import {reportedIn, reportedOn, type Reported} from '../route/reported'
@@ -202,6 +203,8 @@ export interface RouteBodyProps {
     closed: number[];
     /** false: fine; 'hint': no position yet (a quiet hint); 'failed': the locate button found none (an alert). */
     noLocation: false | 'hint' | 'failed';
+    /** The map is zoomed out so far that no slope can be tapped. */
+    farOut?: boolean;
     /** What a point on the map is called (a run or lift nearby, else a generic label). */
     nameOf: (at: LatLon) => string;
     loadFailed: boolean;
@@ -241,7 +244,7 @@ const SELECT = `${fieldClass} flex-1 min-w-0 py-1 text-left leading-tight active
 const FIELD_TEXT = 'line-clamp-2 [overflow-wrap:anywhere]';
 const LABEL = 'block text-footnote font-semibold uppercase text-ink-2';
 
-type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 'nameOf' | 'onPick' | 'onLocation' | 'picker'> & {
+type PointsProps = Pick<RouteBodyProps, 'lang' | 'from' | 'to' | 'noLocation' | 'farOut' | 'nameOf' | 'onPick' | 'onLocation' | 'picker'> & {
     /** The phone card: the labels sit beside the fields, not above them. */
     compact?: boolean;
     /** Swap From and To (absent: the button is off, e.g. while following). */
@@ -275,7 +278,8 @@ export function RoutePoints(p: PointsProps) {
                 </div>
             </div>
             {p.picker}
-            {p.noLocation === 'hint' && !p.picker && <p className="m-0 mt-2 text-subhead text-ink-2">{t('route.locationHint')}</p>}
+            {/* a phone's sheet says it in its one line */}
+            {(p.farOut || p.noLocation === 'hint') && !p.picker && !p.compact && <p className="m-0 mt-2 text-subhead text-ink-2">{p.farOut ? `${t('route.farOut')}. ${t('route.farOutHow')}` : t('route.locationHint')}</p>}
             {p.noLocation === 'failed' && <p role="alert" className="m-0 mt-2 text-subhead text-danger">{t('route.noLocation')}</p>}
         </>
     );
@@ -583,6 +587,8 @@ export interface RouteSheetProps {
     onPicking: (which: Which | null) => void;
     /** Which point is still missing: a tap on the map sets it without a tap on its field first. */
     onWants?: (which: Which | null) => void;
+    /** Phones: to the search for a ski area, when the map shows none. */
+    onSearch?: () => void;
     /** A map tap that answered `picking`; a new object per tap. */
     picked: {which: Which; at: LatLon} | null;
     /** Share route or arrival; the app builds the link and says "Link copied". */
@@ -633,7 +639,7 @@ const inside = (a: Box, b: Box) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] 
 const lonLat = ([lat, lon]: LatLon): [number, number] => [lon, lat];
 
 /** Plans a way over lifts and recorded descents between two points and draws it on the map. */
-export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null, status, bar}: RouteSheetProps) {
+export default function RouteSheet({map, manifest, open, covered, onClose, initial, picking, onPicking, picked, onShare, following, onGo, fix, add = null, onSay, wayTap, onComputed, onSendToGroup, onWants, onSearch, wide = false, leftWidth = 420, onCardHeight, onTop = true, pace = null, status, bar}: RouteSheetProps) {
     const {t, lang} = useLang();
     // Back while choosing a point on the map cancels the choice and keeps the window. On a laptop the
     // side panel holds the back-button entry itself (same handler), so this one is off.
@@ -883,7 +889,11 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
     const sendToGroup = onSendToGroup && to && computed && computed.result.ok ? () => onSendToGroup({at: to, mode, noLifts}) : undefined;
 
     useEffect(() => { if (!open) { onPicking(null); setListOpen(false); } }, [open, onPicking]);
-    const wants: Which | null = !open || covered || following || picking ? null : !from.at && from.kind === 'map' ? 'from' : !to ? 'to' : null;
+    // A point far from every slope is still to be chosen: somebody who plans at home has their start there.
+    const astray: Which | null = !computed || computed.result.ok || computed.trouble ? null
+        : computed.result.reason === 'start-off-network' ? 'from' : computed.result.reason === 'end-off-network' ? 'to' : null;
+    const wants: Which | null = !open || covered || following || picking ? null : !from.at && from.kind === 'map' ? 'from' : !to ? 'to' : astray;
+    const far = useFarOut(map, wants !== null || picking !== null), farOut = far && wants !== null, farOutPick = far && picking !== null;
     useEffect(() => { onWants?.(wants); return () => onWants?.(null); }, [wants, onWants]);
     /** False: it cannot be, and the person was told why. */
     const put = (next: Places | StringKey): boolean => {
@@ -973,11 +983,14 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
         onTrouble: () => trouble && setPlaces(p => trouble.kind === 'stop' ? removeStop(p, trouble.stop) : {...p, avoided: []}),
         from, to, mode, noLifts, close, sunny, onSunny: hasSun ? setSunny : undefined, sun: computed?.sun ?? null,
         pace, result: agreed && result?.ok ? {...result, stops: undefined} : result, depart: computed?.depart ?? new Date(), closed,
-        noLocation, nameOf, loadFailed, loading: !graph && !loadFailed,
+        noLocation, farOut, nameOf, loadFailed, loading: !graph && !loadFailed,
         onLocation: useLocation, onMode: setMode, onNoLifts: setNoLifts, onClose: setClose, leave: leaveAt, onLeave: following ? undefined : setLeaveAt, departs: computed?.why, picker,
         onShareRoute: shareRoute, onShareArrival: shareArrival, onSendToGroup: sendToGroup,
         onWithoutLifts: () => setNoLifts(true), onShowFastest: () => setMode('fastest'), onSwap: swap,
     };
+    // A point is still missing, or the way is being looked for: the sheet stays at one line, so that the map can be tapped.
+    const waiting = open && !following && (!computed || astray !== null) && !loadFailed;
+    const ask = wants === 'from' ? t(noLocation === 'hint' ? 'route.locationHint' : 'route.tapStart') : wants === 'to' ? t('route.tapEnd') : '…';
     const go = goable ? <Button full data-testid="go" onClick={onGo}>{t('follow.go')}</Button> : undefined;
 
     return (
@@ -985,7 +998,7 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
             {open && !covered && picking && <MapCross markRef={mark} inset={wide ? {left: leftWidth} : {top: cardBottom, bottom: 76}}/>}
             {open && !covered && picking && (
                 <div role="status" className="absolute z-[1100] left-2 right-2 bottom-4 sm:left-auto sm:right-2 sm:w-[380px] flex items-center gap-3 rounded-sheet glass text-ink p-2 pl-4 shadow-control">
-                    <span className="flex-1 min-w-0 text-body font-semibold">{picking === 'avoid' ? t('route.tapAvoid') : `${t(`route.${picking}`)}: ${t('route.tapMap')}`}</span>
+                    <span className="flex-1 min-w-0 text-body font-semibold">{farOutPick ? t('route.farOut') : picking === 'avoid' ? t('route.tapAvoid') : `${t(`route.${picking}`)}: ${t('route.tapMap')}`}</span>
                     <Button variant="plain" small className="shrink-0" onClick={() => onPicking(null)}>{t('route.cancel')}</Button>
                 </div>
             )}
@@ -996,13 +1009,15 @@ export default function RouteSheet({map, manifest, open, covered, onClose, initi
                 </SidePanel>
             ) : (
                 <>
+                    {open && !covered && astray && waiting && <p role="alert" className="sr-only">{t(astray === 'from' ? 'route.startOff' : 'route.endOff')}</p>}
                     {cardShown && <RouteCard {...body} cardRef={card} onBack={onClose}/>}
                     <BottomSheet open={open && !picking && !covered && !listOpen} onClose={onClose} title={t('route.title')} size="resizable" memory="route" footer={go} onBox={onSheetBox} folds bar={bar}
                                  small={goable && computed?.result.ok ? {
                                      above: infos.length > 0 && <div data-shared className="mb-1"><WayBoxes lang={lang} ways={infos} chosen={computed.at} onChoose={chooseWay}/></div>,
                                      text: routeSummary(computed.result, computed.depart, t), note: smallNote({pause: computed.result.pause, departs: computed.why, depart: computed.depart, closed, steep: steepSmall && steepText('route.small.steep', steepSmall, t), shut: !!reports?.on.length, out: reports?.out.map(r => reportedName(r, t)).join(', ')}, new Date(), t),
                                      action: <Button data-testid="go" className="shrink-0" onClick={onGo}>{t('follow.go')}</Button>,
-                                 } : undefined} shrink={plan}>
+                                 } : waiting ? farOut ? {text: t('route.farOut'), note: t('route.farOutHow'), action: onSearch && <Button className="shrink-0" onClick={onSearch}>{t('route.search')}</Button>} : astray ? {text: t(astray === 'from' ? 'route.startOff' : 'route.endOff'), note: ask} : {text: ask} : undefined}
+                                 shrink={plan ?? (waiting ? 'waiting' : undefined)}>
                         {/* the answer first: under the switches it would be below the edge of the sheet */}
                         <RouteSteps {...body}>
                             <RouteSwitches {...body}/>

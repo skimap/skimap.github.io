@@ -928,6 +928,21 @@ async function routeViewScenario(browser) {
     await picker.waitFor({state: 'detached', timeout: 5000});
     const shown = await routeField(page, 'To').innerText();
     check(shown === wanted, `the field says what was chosen (${wanted}, got ${shown})`);
+    step('route view: from the zoomed-out map to a route, for somebody new');
+    await page.evaluate(() => window.__map.jumpTo({center: [11.9, 46.9], zoom: 6}));
+    await page.getByRole('button', {name: 'Back to the map', exact: true}).click();
+    await sheet.waitFor({state: 'detached', timeout: 5000});
+    await openRoute(page);
+    await sheet.getByText('First choose your ski area').waitFor({timeout: 5000});
+    await sheet.getByRole('button', {name: 'Search', exact: true}).click();
+    check(await page.evaluate(() => !!document.activeElement?.closest('[role=search]')), 'Search puts the cursor into the search field');
+    await page.keyboard.type('Kaprun');
+    await page.getByRole('option').first().click();
+    await sheet.waitFor({timeout: 5000});
+    await page.waitForFunction(() => window.__map.getZoom() > 9 && !window.__map.isMoving(), null, {timeout: 10000});
+    await sheet.getByText(/your start on the map|Tap where you want to go/).first().waitFor({timeout: 5000});
+    const room = await sheet.evaluate(el => el.getBoundingClientRect().top - document.querySelector('[data-testid=route-card]').getBoundingClientRect().bottom);
+    check(room > 844 / 2, `while the points are missing the map keeps more than half of the screen (${room} px)`);
     check(errors.length === 0, `no page errors (${errors.join(' | ')})`);
     await context.close();
 }
@@ -1946,7 +1961,7 @@ async function viewport(browser, name, size, phone) {
             const here = card.getByRole('button', {name: 'Route here'});
             check((await here.boundingBox()).height >= 44, 'Route here is at least 44 px high');
             await here.click();
-            await page.getByText('Plan a route').first().waitFor({timeout: 10000});
+            await page.getByRole('dialog', {name: 'Plan a route'}).waitFor({timeout: 10000});
             await seg.waitFor({state: 'detached', timeout: 5000});
             const end = await page.waitForFunction(async () => {
                 const ends = (await window.__map.getSource('pins')?.getData())?.features ?? [];

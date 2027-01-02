@@ -8,13 +8,14 @@ export interface Lift { id: string; name: string; at: LatLon }
 type LonLat = [number, number]
 type Point = {x: number; y: number}
 
-const linesOf = (g: unknown): LonLat[][] => {
+/** The lines of a feature's shape; none for any other shape. */
+export const linesOf = (g: unknown): LonLat[][] => {
     const {type, coordinates} = (g ?? {}) as {type?: string; coordinates?: unknown}
     return type === 'LineString' ? [coordinates as LonLat[]] : type === 'MultiLineString' ? coordinates as LonLat[][] : []
 }
 
 /** The nearest place of some lines, and how far it is, in degrees of latitude. */
-function nearestOn(lines: LonLat[][], [lat, lon]: LatLon): {at: LatLon; far: number} | null {
+export function nearestOn(lines: LonLat[][], [lat, lon]: LatLon): {at: LatLon; far: number} | null {
     const k = Math.cos(lat * Math.PI / 180)
     let best: {at: LatLon; far: number} | null = null
     for (const line of lines) for (let i = 1; i < line.length; i++) {

@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest'
-import {areaAt, type AreaMap} from './tapArea'
+import {areaAt, type AreaMap, groupPadding, groupZoom, TRACKS_FROM} from './tapArea'
 
 /** A map with things at given distances (px) to the right of the tap at 100, 100. A circle is hit up to its edge. */
 const map = (things: {layer: string; at: number; radius?: number}[]): AreaMap => ({
@@ -27,4 +27,15 @@ it('takes the nearest of two circles', () => {
 it('takes a name only right under the finger, and before a circle beside it', () => {
     expect(found([{layer: 'resort-names', at: 0}, point(18)])).toBe(0)
     expect(found([{layer: 'ski-areas-names', at: 6}])).toBeUndefined()
+})
+it('brings a group as near as its areas fit, but not past the zoom where the circles go', () => {
+    expect(groupZoom(9.2)).toBe(9.2)
+    expect(groupZoom(14.5)).toBe(TRACKS_FROM)
+})
+it('keeps the areas of a group clear of the route window, and never leaves them without room', () => {
+    const page = (boxes: Record<string, Partial<DOMRect>>) => ({querySelector: (s: string) => boxes[s] && {getBoundingClientRect: () => boxes[s]}}) as unknown as Document
+    expect(groupPadding({clientWidth: 375, clientHeight: 667}, page({}))).toEqual({top: 90, bottom: 100, left: 40, right: 40})
+    expect(groupPadding({clientWidth: 375, clientHeight: 667}, page({'[data-testid="route-card"]': {bottom: 200}})).top).toBe(230)
+    expect(groupPadding({clientWidth: 1280, clientHeight: 800}, page({'aside[role="dialog"]': {right: 420}})).left).toBe(450)
+    expect(groupPadding({clientWidth: 375, clientHeight: 200}, page({}))).toMatchObject({top: 90, bottom: 40})
 })

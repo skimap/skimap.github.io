@@ -1,10 +1,11 @@
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {fullyHidden, keepsOpen, SegmentBody, segmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
+import {fullyHidden, keepsOpen, Recorded, SegmentBody, SegmentSubtitle, segmentTitle, SegmentTracks, showStep} from './SegmentSheet'
 import {readProjectFile} from '../testSupport'
 import {LangProvider, STRINGS, type StringKey} from '../i18n'
 import type {SegmentTrack} from '../day/reportState'
 import {GRADE_COLORS, type SegmentStats} from '../map/segments'
+import type {CardStatus} from './ResortStatus'
 import {drawnTilt, TiltPicture} from './TiltPicture'
 
 const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, passes: 5, rough: false, c: [12.69, 47.2],
@@ -12,15 +13,19 @@ const BASE = {avg: 27.4, max: 33.2, tilt: null, drop: null, len: 80, width: 20, 
     time_s: 30} as unknown as SegmentStats;
 const html = (s: SegmentStats) => renderToStaticMarkup(<SegmentBody s={s}/>);
 
-/** The colours of the round grade marks, in order. */
-const circles = (h: string) => [...h.matchAll(/class="w-9 h-9 rounded-full[^>]*background:(#[0-9a-f]{6})/g)].map(m => m[1]);
+/** The colour of the round mark of the marked grade. */
+const circle = (h: string) => /w-5 h-5 rounded-full[^>]*background:(#[0-9a-f]{6})/.exec(h)?.[1];
+const sub = (s: SegmentStats, over = {}) => renderToStaticMarkup(<SegmentSubtitle s={s} {...over}/>);
+const text = (h: string) => h.replace(/<[^>]*>/g, '');
+const MARKED = 'Kitáblázva: kék';
 
 describe('SegmentBody', () => {
     it('leaves out the comparison with the sign where it is not wanted, and keeps the numbers', () => {
         const bare = renderToStaticMarkup(<SegmentBody s={BASE} verdict={false}/>);
-        expect(html(BASE)).toContain(STRINGS.hu['seg.signed']);
-        expect(bare).not.toContain(STRINGS.hu['seg.signed']);
-        expect(bare).toContain(STRINGS.hu['seg.avg']);
+        expect(html(BASE)).toContain(MARKED);
+        expect(bare).not.toContain(MARKED);
+        expect(bare).not.toContain(STRINGS.hu['seg.steeper']);
+        expect(bare).toContain('27%');
     });
     it('shows plain numbers and the verdict for a well-covered segment', () => {
         const h = html(BASE);
@@ -35,38 +40,29 @@ describe('SegmentBody', () => {
         expect(h).toContain(STRINGS.hu['seg.rough']);
         expect(h).not.toContain(STRINGS.hu['seg.steeper']);
         expect(h).not.toContain(STRINGS.hu['seg.within']);
-        expect(h.indexOf(STRINGS.hu['seg.rough'])).toBeLessThan(h.indexOf('seg-passes') < 0 ? Infinity : h.indexOf('seg-passes'));
     });
     it('blames the cover, not the count, for a rough segment with three or more runs', () => {
         const h = html({...BASE, rough: true, passes: 3});
         expect(h).toContain(STRINGS.hu['seg.roughPart']);
         expect(h).not.toContain(STRINGS.hu['seg.rough']);
     });
-    it('shows a dash and no verdict or grade circles when there are no numbers', () => {
+    it('shows a dash, and no bar or verdict, when there are no numbers', () => {
         const h = html({...BASE, avg: null, max: null, measured: null, verdict: null, steps: 0});
         expect(h).not.toContain('0%');
         expect(h).toContain('–');
+        expect(h).not.toContain('mark-avg');
         expect(h).not.toContain(STRINGS.hu['seg.within']);
-        expect(h).not.toContain(STRINGS.hu['seg.onAverage']);
     });
-    it('shows the average beside the marked colour, and the steep stretch in words', () => {
-        const h = html({...BASE, signed: 0, measured: 1, avg: 20, max: 39, verdict: 'within', steps: 0});
-        expect(h).toContain(STRINGS.hu['seg.onAverage']);
+    it('names the marked colour beside its mark, with the verdict under it', () => {
+        const h = html({...BASE, signed: 1, measured: 1, avg: 30, max: 39, verdict: 'within', steps: 0});
+        expect(h).toContain('Kitáblázva: piros');
         expect(h).toContain(STRINGS.hu['seg.within']);
-        expect(h).toContain('Van benne egy 39%\u2011os piros rész');
-        expect(circles(h)).toEqual([GRADE_COLORS[0], GRADE_COLORS[0]]);
-    });
-    it('has no stretch sentence when the average has the steepest part\'s colour', () => {
-        expect(html({...BASE, measured: 1, avg: 27, max: 33})).not.toContain('Van benne egy');
+        expect(circle(h)).toBe(GRADE_COLORS[1]);
     });
     it('says the grade is not signed for a matched run without one', () => {
         const h = html({...BASE, signed: null, verdict: null, steps: 0});
         expect(h).toContain(STRINGS.hu['seg.ungraded']);
         expect(h).not.toContain(STRINGS.hu['seg.offPiste']);
-    });
-    it('hides the passes line when there are none', () => {
-        expect(html({...BASE, passes: 0})).not.toContain('seg-passes');
-        expect(html(BASE)).toContain('seg-passes');
     });
 });
 
@@ -84,18 +80,10 @@ describe('an uphill segment', () => {
         expect(h).toContain('7 m');
         expect(h).not.toContain('%');
         expect(h).not.toContain(STRINGS.hu['seg.within']);
-        expect(h).not.toContain(STRINGS.hu['seg.onAverage']);
+        expect(h).not.toContain('seg-scale');
+        expect(h).not.toContain(MARKED);
         expect(en(UP)).toContain('Climb');
         expect(en(UP)).toContain('Length');
-    });
-    it('names the lower edge in the direction of travel, not looking downhill', () => {
-        const tilted = {...UP, tilt: 12, drop: 3, fall: 90} as SegmentStats; // falls to the right of travel
-        const h = html(tilted);
-        expect(h).toContain('Haladási irányban nézve a jobb széle kb. 3 méterrel mélyebben van, mint a bal.');
-        expect(h).not.toContain('Lefelé nézve');
-        expect(en(tilted)).toContain('In the direction of travel, the right edge sits about 3 m lower than the left.');
-        expect(en(tilted)).not.toContain('Looking downhill');
-        expect(html({...BASE, tilt: 12, drop: 3})).toContain('Lefelé nézve a jobb széle');
     });
     it('is titled an uphill stretch, also on a named run', () => {
         const t = (k: StringKey) => STRINGS.hu[k];
@@ -119,35 +107,41 @@ describe('the picture of the tilt', () => {
     });
 });
 
+describe('a level section', () => {
+    it('has the picture without an arrow, and no percent', () => {
+        const h = html(BASE);
+        expect(h).toContain('tilt-level');
+        expect(h).toContain('rotate(0.0 62 62)');
+        expect(text(h)).toMatch(/Keresztben vízszintes$/);
+    });
+});
+
 describe('direction, lean, flat areas and two-way links', () => {
     afterEach(() => { vi.unstubAllGlobals() })
     const t = (lang: 'hu' | 'en') => (k: StringKey) => STRINGS[lang][k];
     const en = (s: SegmentStats) => (vi.stubGlobal('navigator', {language: 'en'}),
         renderToStaticMarkup(<LangProvider><SegmentBody s={s}/></LangProvider>));
 
-    it('says which way the slope leans, with a picture right under the steepness', () => {
+    it('says which way the slope leans, with a picture its percent, right under the steepness', () => {
         const right = {...BASE, tilt: 8, drop: 2} as SegmentStats;
         expect(html(right)).toContain('Jobbra lejt');
         expect(en(right)).toContain('Leans to the right');
         expect(html({...right, tilt: -8})).toContain('Balra lejt');
         expect(en({...right, tilt: -8})).toContain('Leans to the left');
         const signed = html({...right, signed: 0, verdict: 'within'});
-        expect(signed.indexOf('tilt-mark')).toBeGreaterThan(signed.indexOf(STRINGS.hu['seg.max']));
-        expect(signed.indexOf('tilt-mark')).toBeLessThan(signed.indexOf(STRINGS.hu['seg.signed']));
+        expect(signed.indexOf('tilt-mark')).toBeGreaterThan(signed.indexOf(MARKED));
+        expect(text(signed)).toContain('Jobbra lejt8%');
         expect(html({...right, tilt: null, drop: null})).not.toContain('tilt-mark');
     });
     it('names the direction of travel by its compass word, with the travel arrow', () => {
-        const h = html({...BASE, heading: 44});
-        expect(h).toContain('Irány');
-        expect(h).toContain('északkelet');
+        const h = sub({...BASE, heading: 44});
+        expect(text(h)).toBe('1/2. szakasz · 80 m ·északkelet');
         expect(h).toContain('way-arrow');
-        expect(en({...BASE, heading: 350})).toContain('Direction');
-        expect(en({...BASE, heading: 350})).toMatch(/>north</);
-        expect(en({...BASE, heading: 225})).toContain('southwest');
-        expect(html({...BASE, up: 7})).toContain('way-chevron');
+        expect(text(sub({...BASE, heading: 350}))).toMatch(/·észak$/);
+        expect(sub({...BASE, up: 7})).toContain('way-chevron');
     });
     it('turns the travel icon to the heading, in eighths of a turn', () => {
-        const turn = (s: Partial<SegmentStats>) => html({...BASE, ...s}).match(/data-testid="way-\w+"[^>]*rotate\((\d+)deg\)/)?.[1];
+        const turn = (s: Partial<SegmentStats>) => sub({...BASE, ...s}).match(/data-testid="way-\w+"[^>]*rotate\((\d+)deg\)/)?.[1];
         expect(turn({heading: 225})).toBe('225');
         expect(turn({heading: 44})).toBe('45');
         expect(turn({heading: 350})).toBe('0');
@@ -156,34 +150,29 @@ describe('direction, lean, flat areas and two-way links', () => {
     });
     it('gives a flat area only its length under the title', () => {
         const hub = {...BASE, kind: 'hub', k: 6, n: 6, len: 105} as SegmentStats;
-        expect(segmentSubtitle(hub, t('hu'))).toBe('105 m hosszú');
-        expect(segmentSubtitle(hub, t('en'))).toBe('105 m long');
-        expect(segmentSubtitle({...BASE, k: 1, n: 2}, t('en'))).toBe('Slope section 1 of 2 · 80 m long');
-        expect(segmentSubtitle(null, t('en'))).toBeUndefined();
-    });
-    it('lets a long stat label wrap instead of cutting it', () => {
-        expect(html(BASE)).not.toContain('truncate');
+        expect(text(sub(hub))).toBe('105 m');
     });
     it('a flat area has no direction, no steepest part and no lean', () => {
         const hub = {...BASE, kind: 'hub', avg: 4, max: null, tilt: null, heading: 0} as SegmentStats;
         expect(segmentTitle(hub, t('hu'))).toBe('Sík terület');
         expect(segmentTitle(hub, t('en'))).toBe('Flat area');
         const h = html(hub);
-        expect(h).not.toContain('Irány');
-        expect(h).not.toContain(STRINGS.hu['seg.max']);
+        expect(h).not.toContain(STRINGS.hu['seg.maxWord']);
+        expect(h).not.toContain('mark-max');
+        expect(h).not.toContain(MARKED);
         expect(h).not.toContain(STRINGS.hu['seg.level']);
         expect(h).toContain('4%');
     });
     it('a two-way link says both ways, a steepness without a sign and no lean', () => {
         const link = {...BASE, kind: 'link', avg: -3, max: -5, tilt: null} as SegmentStats;
         const h = html(link);
-        expect(h).toContain('Mindkét irányban');
-        expect(h).toContain('way-two');
+        expect(text(sub(link))).toContain('Mindkét irányban');
+        expect(sub(link)).toContain('way-two');
         expect(h).toContain('>3%<');
         expect(h).toContain('>5%<');
         expect(h).not.toMatch(/>-\d/);
         expect(h).not.toContain(STRINGS.hu['seg.level']);
-        expect(en(link)).toContain('Both ways');
+        expect(en(link)).toContain('average');
     });
 });
 
@@ -201,7 +190,7 @@ describe('SegmentTracks', () => {
         (vi.stubGlobal('navigator', {language: 'en'}), renderToStaticMarkup(<LangProvider><SegmentTracks tracks={list} onReport={onReport} open onOpen={() => {}}/></LangProvider>))
     it('lists each track with its date or as a visitor day, and how many descents it adds', () => {
         const h = tracks(() => {})
-        expect(h).toContain('Ski days here')
+        expect(h).toContain('2 ski days here')
         expect(h).toContain('3 March 2024')
         expect(h).not.toContain('2024-03-03')
         expect(h).toContain('2 descents')
@@ -248,15 +237,6 @@ describe('SegmentTracks labels', () => {
     })
 })
 
-describe('passes line plural', () => {
-    it('says 1 recorded run for one pass and N recorded runs otherwise (hu has the same text)', () => {
-        expect(html({...BASE, passes: 1})).toContain(STRINGS.hu['seg.passesOne']);
-        expect(html({...BASE, passes: 3})).toContain('3 felvett lesiklás alapján');
-        expect(STRINGS.en['seg.passesOne']).toBe('Based on 1 recorded run');
-        expect(STRINGS.hu['seg.passesOne']).toBe('1 felvett lesiklás alapján');
-    });
-});
-
 describe('SegmentTracks show toggle', () => {
     afterEach(() => { vi.unstubAllGlobals() })
     const rows = [{track: 'a', date: '2024-03-03', descents: 2, ids: [1, 2]}, {track: 'b', date: '2024-03-02', descents: 1, ids: []}]
@@ -282,15 +262,14 @@ describe('SegmentTracks show toggle', () => {
     })
 })
 
-describe('the closed "Ski days here" row', () => {
+describe('the closed row of ski days', () => {
     const rows = ['a', 'b', 'c'].map((track, i) => ({track, date: `2024-03-0${i + 1}`, descents: 1, ids: [i]}))
     const render = (open: boolean, tracks: SegmentTrack[] = rows) => renderToStaticMarkup(
         <SegmentTracks tracks={tracks} onReport={() => {}} onShow={() => {}} open={open} onOpen={() => {}}/>)
     const button = (h: string) => /<button[^>]*aria-expanded[\s\S]*?<\/button>/.exec(h)![0]
     it('closed: says what it holds and how many, and nothing more', () => {
         const h = render(false)
-        expect(button(h)).toContain('Síelős napok itt')
-        expect(button(h)).toMatch(/>3</)
+        expect(text(button(h))).toBe('3 síelős nap itt')
         expect(button(h)).toContain('aria-expanded="false"')
         expect(button(h)).toContain('min-h-[44px]')
         expect(button(h)).not.toContain('rotate-90')
@@ -306,7 +285,7 @@ describe('the closed "Ski days here" row', () => {
     })
     it('counts all the days, also those past the 20 listed', () => {
         const many = Array.from({length: 23}, (_, i) => ({track: `t${i}`, date: null, descents: 1, ids: [i]}))
-        expect(button(render(false, many))).toMatch(/>23</)
+        expect(text(button(render(false, many)))).toBe('23 síelős nap itt')
         expect(render(false, many)).not.toContain(STRINGS.hu['seg.trackMore'].replace('{n}', '3'))
     })
     it('is not there without a ski day', () => {
@@ -374,31 +353,46 @@ describe('rows whose descents are all reported', () => {
         const h = render([1, 2])
         expect(h.match(/>Show</g)?.length).toBe(2)
         expect(h.match(/>Report a problem</g)?.length).toBe(2)
-        expect(render([1, 2, 3, 4])).toContain('>1</span>')
+        expect(render([1, 2, 3, 4])).toContain('1 ski day here')
     })
 })
 
-describe('the last recorded winter', () => {
-    const card = (winter: number | null) => renderToStaticMarkup(
-        <SegmentBody s={BASE} winter={winter} now={new Date(2026, 11, 23)}/>);
-    const line = (w: string) => STRINGS.hu['seg.lastWinter'].replace('{winter}', w);
+describe('what the section is made of', () => {
+    const line = (winter: number | null, over = {}) => renderToStaticMarkup(<Recorded s={{...BASE, ...over}} winter={winter} now={new Date(2026, 11, 23)}/>);
 
-    it('is named under the passes line, with no month or day', () => {
-        const h = card(2027);
-        expect(h).toContain(line('2026/27'));
-        expect(h.indexOf('seg-passes')).toBeLessThan(h.indexOf('seg-winter'));
-        const text = /data-testid="seg-winter"[^>]*>([^<]*)</.exec(h)![1];
-        expect(text).toBe('Utoljára felvéve: 2026/27 telén');
-        expect(h).not.toContain(STRINGS.hu['seg.lastWinterOld']);
+    it('says how many runs and the last winter in one line, with no month or day', () => {
+        expect(text(line(2027))).toBe('5 felvett lesiklás, utoljára 2026/27 telén');
+        expect(text(line(null))).toBe('5 felvett lesiklás');
+        expect(text(line(null, {passes: 1}))).toBe('1 felvett lesiklás');
+        expect(STRINGS.en['seg.runsOne']).toBe('1 recorded run');
+        expect(line(2027, {passes: 0})).toBe('');
     });
     it('marks a winter more than 3 back', () => {
-        expect(card(2024)).not.toContain(STRINGS.hu['seg.lastWinterOld']);
-        const h = card(2023);
-        expect(h).toContain(line('2022/23'));
-        expect(h).toMatch(new RegExp(`text-warn">${STRINGS.hu['seg.lastWinterOld']}<`));
+        expect(line(2024)).not.toContain(STRINGS.hu['seg.lastWinterOld']);
+        expect(line(2023)).toMatch(new RegExp(`text-warn">${STRINGS.hu['seg.lastWinterOld']}<`));
     });
-    it('says nothing when no winter is known', () => {
-        expect(card(null)).not.toContain('seg-winter');
-        expect(html(BASE)).not.toContain('seg-winter');
+    it('stands in the row of the ski days, and alone without them', () => {
+        const about = <Recorded s={BASE}/>, row = (tracks: SegmentTrack[]) => renderToStaticMarkup(<SegmentTracks tracks={tracks} about={about} open={false} onOpen={() => {}}/>);
+        expect(text(row([{track: 'a', date: null, descents: 1, ids: [1]}]))).toBe('1 síelős nap itt 5 felvett lesiklás');
+        expect(text(row([]))).toBe('5 felvett lesiklás');
+        expect(row([])).not.toContain('<button');
+    });
+});
+
+describe('the reported state of a slope', () => {
+    const now = new Date('2027-01-02T14:00:00+01:00');
+    const status = (state: string, at = '2027-01-02T13:42:00+01:00') => ({now, all: [{
+        ties: {key: 'k', name: 'K', lifts: {}, slopes: {'1': ['aaaaaaaaaa']}, hours: {}},
+        report: {at, open: 'open', lifts: null, slopes: null, credit: [], l: [], r: [{name: '1', kind: 'easy', state}]}}]}) as unknown as CardStatus;
+    it('an open one stands above the line, green when the report is of today', () => {
+        const h = sub(BASE, {lines: ['aaaaaaaaaa'], status: status('o')});
+        expect(h).toMatch(/data-testid="slope-status" class="[^"]*text-ok/);
+        expect(text(h)).toMatch(/^Nyitva.*13:42.*1\/2\. szakasz/);
+        const old = sub(BASE, {lines: ['aaaaaaaaaa'], status: status('o', '2027-01-01T13:42:00+01:00')});
+        expect(old).toContain('slope-status');
+        expect(old).not.toContain('text-ok');
+    });
+    it('a closed one is not said there', () => {
+        expect(sub(BASE, {lines: ['aaaaaaaaaa'], status: status('c')})).not.toContain('slope-status');
     });
 });

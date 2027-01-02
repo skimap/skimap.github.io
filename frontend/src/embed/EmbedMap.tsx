@@ -4,7 +4,7 @@ import BottomSheet from '../components/BottomSheet'
 import {DescentBody} from '../components/DescentSheet'
 import {EstimateBody, estimateTitle} from '../components/EstimateSheet'
 import MapView from '../components/MapView'
-import {SegmentBody, segmentSubtitle, segmentTitle} from '../components/SegmentSheet'
+import {Recorded, SegmentBody, SegmentSubtitle, segmentTitle} from '../components/SegmentSheet'
 import {useKeepInView} from '../components/useKeepInView'
 import {dayEnabled} from '../day/client'
 import {cardHidden, useHiddenSet} from '../day/hidden'
@@ -126,12 +126,12 @@ export default function EmbedMap({manifest, resort}: {manifest: Manifest; resort
 
             <Key/>
 
-            <BottomSheet open={picked !== null} onClose={close} onBox={setBox} title={title} subtitle={segment !== null ? segmentSubtitle(segmentStats ?? null, t) : undefined}>
+            <BottomSheet open={picked !== null} onClose={close} onBox={setBox} title={title} subtitle={segment !== null && segmentStats ? <SegmentSubtitle s={segmentStats}/> : undefined}>
                 <div className="flex flex-col gap-3" data-testid="embed-card">
                     {estimate ? <EstimateBody e={estimate}/>
                         : stats === undefined ? <p role="status" className="m-0 text-subhead text-ink-2">{t('sheet.loading')}</p>
                         : stats === null ? <p role="alert" className="m-0 text-subhead text-danger">{t('sheet.error')}</p>
-                        : segment !== null ? <SegmentBody s={stats as SegmentStats} verdict={false}/> : <DescentBody stats={stats as DescentStats}/>}
+                        : segment !== null ? <><SegmentBody s={stats as SegmentStats} verdict={false}/><Recorded s={stats as SegmentStats}/></> : <DescentBody stats={stats as DescentStats}/>}
                 </div>
             </BottomSheet>
         </main>

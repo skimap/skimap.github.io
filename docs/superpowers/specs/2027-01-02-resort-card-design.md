@@ -4,7 +4,7 @@
 
 **What it shows, from the top**
 
-1. The weather, as before.
+1. The weather of five days. The owner found "noon temperature and fresh snow at 2,404 m" in one line under the numbers unclear. So the height stands in the title, and each row of numbers has its own name over it: the temperature at noon, and the new snow since the afternoon before (from 16:00 to 16:00, as the lifts close then).
 2. Two tiles, "Lifts" and "Slopes": how many are open, a bar, and one small line with the names where at most five are closed (or open). A tap unfolds the signs. A resort that is closed altogether says so above them.
 3. The signs, one kind of lift or one colour of slope at a time, in seven columns. Lifts are square, slopes round; a name without a number is a pill. Full of colour: recorded. Pale with a dashed edge, as on the map: nobody has recorded it. Pale with a whole edge: our map has no slope that fits. Grey and struck through: closed. A triangle: steeper than marked. A key below names only the looks that are there.
 4. A tapped sign says under its row what is known of it, and "Show on the map" leads to its card (a slope without a recording has none: the map flies there and the page closes). Back finds the tile as it was left; closing the page closes the tiles.

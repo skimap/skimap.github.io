@@ -3166,8 +3166,8 @@ async function resortScenario(browser) {
     check(!page.url().includes('terep'), 'the address is clean again');
     const weather = page.getByTestId('resort-weather');
     await weather.waitFor({timeout: 10000});
-    check(/−4°\s+12 cm/.test(await weather.innerText()) && await weather.locator('li').count() === 5, `five days of weather (${await weather.innerText()})`);
-    check(await weather.evaluate(e => [...e.querySelectorAll('li')].every(x => x.scrollWidth <= x.clientWidth)), 'every day fits its column');
+    check(/Temperature at noon[\s\S]*−4°[\s\S]*New snow[\s\S]*12 cm/.test(await weather.innerText()) && await weather.getByTestId('weather-day').count() === 5, `five days of weather (${await weather.innerText()})`);
+    check(await weather.evaluate(e => [...e.querySelectorAll('[data-testid=weather-day] > span')].every(x => x.getBoundingClientRect().width <= e.clientWidth / 5)), 'every day fits its column');
     await mapReady(page);
     await page.waitForTimeout(3500); // the flight
     const c = await page.evaluate(() => window.__map.getBounds().toArray().flat());
@@ -3276,7 +3276,7 @@ async function resortScenario(browser) {
     await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
     await page.getByText('Ski area near Vogel', {exact: true}).waitFor({timeout: 5000});
     check(/Estimated steepness of 1 run/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
-    await weather.getByText('at 900 m').waitFor({timeout: 5000});
+    await weather.getByText('at 900 m above').waitFor({timeout: 5000});
     await page.screenshot({path: path.join(out, 'resort-estimated-phone.png')});
     await board.click();
     await signs.first().click();

@@ -6,9 +6,9 @@ import {locate, positionFeed, recentFix} from '../map/position'
 import {snap, type LatLon} from '../route/graph'
 import {liftFoot} from '../route/liftFoot'
 import {edgeKey, type HomeState, type LastRide, NOTHING_SPARE, spareFor, stateOf, timesHome, UNKNOWN_LAST, wayFrom, type WayHome} from '../route/home'
-import {type Reported, reportedOn} from '../route/reported'
+import {mustBeOpen, type Reported, reportedOn} from '../route/reported'
 import {useRouteGraph} from '../route/useRouteGraph'
-import {closedAt} from '../status/status'
+import {closedAt, openLines} from '../status/status'
 import {lastRides} from '../status/lastRides'
 import {type Status, useReportsNear} from '../status/useStatus'
 import {type Home, setHome, useBoard, useHome} from './store'
@@ -24,8 +24,10 @@ const STEP = 1e4
 const kmBetween = (a: LatLon, b: LatLon) => Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos(a[0] * Math.PI / 180)) * 111.195
 export const nearHome = (home: Home | null, at: LatLon | null): boolean => !!home && !!at && kmBetween(home.at, at) <= NEAR_KM
 
-/** off: no slope or lift is near. noway: `shut` are the closed lifts and slopes that the way would need. */
-export type Answer = {kind: 'home'} | {kind: 'off'} | {kind: 'noway'; shut: Reported[]} | {kind: 'way'; way: WayHome; state: HomeState; guess: boolean}
+/** off: no slope or lift is near. noway: `shut` are the closed lifts and slopes that the way would need. way with `doubt`: it
+ *  takes these, reported closed, because `lift` runs and no other way leads down from it. */
+export type Answer = {kind: 'home'} | {kind: 'off'} | {kind: 'noway'; shut: Reported[]}
+    | {kind: 'way'; way: WayHome; state: HomeState; guess: boolean; doubt?: {lift: string | null; shut: Reported[]}}
 
 export interface Leave {
     home: Home | null
@@ -42,6 +44,7 @@ export interface Leave {
     own: Status['own']
 }
 
+const NONE: ReadonlyMap<number, string | null> = new Map()
 const secondsOf = (now: Date) => now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
 
 /** Where they are, once the browser may say so: from the location button, or asked for every minute. */
@@ -102,23 +105,30 @@ export function useLeave({manifest, pace, status, place, open}: {manifest: Manif
             return all.length ? {at: Math.min(...all), known: 'list'} : typed ?? {at: UNKNOWN_LAST, known: 'guess'}
         }
         const shut = graph && !off ? reportedOn(graph, closedAt(reports, status.now)).filter(r => !r.lines.some(l => known.has(l))) : []
-        return {last, shut, edges: new Set(shut.flatMap(r => r.edges))}
+        const edges = new Set(shut.flatMap(r => r.edges)), freed = graph ? mustBeOpen(graph, edges, openLines(reports, status.now)) : NONE
+        return {last, shut, edges, freed, still: new Set([...edges].filter(e => !freed.has(e)))}
     }, [graph, reports, status.now, board, known, off])
 
     const answer = useMemo(() => {
         if (!graph || !home) return () => null
-        const table = (careful: boolean, shut: boolean) => {
+        const table = (careful: boolean, shut?: ReadonlySet<number>) => {
             let t: ReturnType<typeof timesHome> | undefined
-            return () => t === undefined ? t = timesHome(graph, home.at, {spare: careful ? spareFor(pace !== null) : NOTHING_SPARE, last: plan.last, shut: shut ? plan.edges : undefined}) : t
+            return () => t === undefined ? t = timesHome(graph, home.at, {spare: careful ? spareFor(pace !== null) : NOTHING_SPARE, last: plan.last, shut}) : t
         }
-        const safe = table(true, true), bare = table(false, true), all = table(true, false)
+        const open = [table(true, plan.edges), table(false, plan.edges)] as const, freed = [table(true, plan.still), table(false, plan.still)] as const, all = table(true)
         const from = (t: ReturnType<typeof table>, at: LatLon, moving: boolean) => { const h = t(); return h && wayFrom(graph, h, at, moving) }
         return (at: LatLon, moving = false): Answer => {
             if (kmBetween(at, home.at) * 1000 <= THERE_M) return {kind: 'home'}
-            const way = from(safe, at, moving)
-            if (way) return {kind: 'way', way, state: stateOf(way, () => from(bare, at, moving)?.by ?? way.by, secondsOf(now)), guess: way.lifts.some(l => l.last.known === 'guess')}
+            const taken = (way: WayHome) => { const keys = new Set(way.keys); return (e: number) => keys.has(edgeKey(graph, e)) }
+            for (const [safe, bare] of plan.freed.size ? [open, freed] : [open]) {
+                const way = from(safe, at, moving)
+                if (!way) continue
+                const on = safe === freed[0] ? [...plan.freed.keys()].filter(taken(way)) : []
+                return {kind: 'way', way, state: stateOf(way, () => from(bare, at, moving)?.by ?? way.by, secondsOf(now)), guess: way.lifts.some(l => l.last.known === 'guess'),
+                    ...on.length ? {doubt: {lift: plan.freed.get(on[0]) ?? null, shut: plan.shut.filter(r => r.edges.some(e => on.includes(e)))}} : {}}
+            }
             const anyway = from(all, at, moving)
-            if (anyway) { const keys = new Set(anyway.keys); return {kind: 'noway', shut: plan.shut.filter(r => r.edges.some(e => keys.has(edgeKey(graph, e))))} }
+            if (anyway) { const on = taken(anyway); return {kind: 'noway', shut: plan.shut.filter(r => r.edges.some(on))} }
             return snap(graph, at) ? {kind: 'noway', shut: []} : {kind: 'off'}
         }
     }, [graph, home, plan, pace, now])

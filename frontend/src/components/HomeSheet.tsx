@@ -51,6 +51,14 @@ export default function HomeSheet({open, onClose, home, answer, ownSpeed, low, b
     useEffect(() => onWay(showsWay), [onWay, showsWay])
     const title = !home ? t('home.title') : home.label ? format(t('home.titleTo'), {h: home.label}) : t('home.title')
 
+    const closed = (says: string, shut: Reported[], more?: string) => shut.length > 0 && <div data-testid="home-closed" className="rounded-tile bg-surface-2 px-4 py-2">
+        <p className="m-0 py-1 text-subhead font-semibold text-danger">{says}</p>
+        {shut.map(r => <div key={r.lines[0]} className="flex items-center gap-2 min-h-[44px]">
+            <span className="flex-1 min-w-0 text-body [overflow-wrap:anywhere]">{r.name ?? t(r.lift ? 'route.lift' : 'route.ski')}</span>
+            <Button variant="plain" small className="shrink-0 !px-2" onClick={() => onOpenAgain(r)}>{t('route.itIsOpen')}</Button>
+        </div>)}
+        {more && <p className="m-0 py-1 text-subhead">{more}</p>}
+    </div>
     const body = () => {
         if (!home) return <p className="m-0 text-body">{t('home.set')}</p>
         if (answer === null) return <p className="m-0 text-body text-ink-2" role="status">{t('home.loading')}</p>
@@ -63,16 +71,11 @@ export default function HomeSheet({open, onClose, home, answer, ownSpeed, low, b
             <p data-testid="home-headline" className={`m-0 text-title font-bold tabular-nums ${bad ? 'text-danger' : urgent(a) === 'soon' ? 'text-warn' : ''}`}>{headline(answer, t)}</p>
             {way && !late && <p className="m-0 -mt-2 text-subhead text-ink-2">
                 {[lifts.length ? format(t(countKey(lifts.length, 'home.sumOne', 'home.sum')), {m: long(way.way.secs, t), n: lifts.length}) : long(way.way.secs, t), ownSpeed && t('home.ownSpeed')].filter(Boolean).join(', ')}</p>}
-            {way?.state === 'none' && <Note>{t('home.noneText')}</Note>}
+            {way?.state === 'none' && !way.doubt && <Note>{t('home.noneText')}</Note>}
             {way?.state === 'now' && <Note bad>{t('home.nowText')}</Note>}
             {tight && <Note bad>{tight.name ?? t('route.lift')}: {lastText(tight)}</Note>}
-            {answer.kind === 'noway' && answer.shut.length > 0 && <div className="rounded-tile bg-surface-2 px-4 py-2">
-                <p className="m-0 py-1 text-subhead font-semibold text-danger">{t('home.shut')}</p>
-                {answer.shut.map(r => <div key={r.lines[0]} className="flex items-center gap-2 min-h-[44px]">
-                    <span className="flex-1 min-w-0 text-body [overflow-wrap:anywhere]">{r.name ?? t(r.lift ? 'route.lift' : 'route.ski')}</span>
-                    <Button variant="plain" small className="shrink-0 !px-2" onClick={() => onOpenAgain(r)}>{t('route.itIsOpen')}</Button>
-                </div>)}
-            </div>}
+            {answer.kind === 'noway' && closed(t('home.shut'), answer.shut)}
+            {showsWay && way?.doubt && closed(t('home.doubt'), way.doubt.shut, format(t('home.doubtText'), {l: way.doubt.lift ?? t('home.aLift')}))}
             {stranded && low !== undefined && <Note>{low ? format(t('home.down'), {x: low.name ? low.lift ? format(t('home.bottom'), {l: low.name}) : low.name : t('home.lowest'), m: long(low.secs, t)}) : t('home.noDown')}</Note>}
             {unsure && way && <div className="rounded-tile bg-surface-2 px-4 py-3 flex flex-col gap-2">
                 <p data-testid="home-estimate" className="m-0 text-subhead">{way.guess ? format(t('home.guess'), {t: hhmm(UNKNOWN_LAST)}) : t('home.typed')}</p>

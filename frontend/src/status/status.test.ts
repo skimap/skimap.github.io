@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
-import {ageOf, closedIds, hoursToday, loadStatus, parseReport, parseTies, REUSE_MS, type ResortStatus, stateOf, type StatusDeps} from './status'
+import {ageOf, closedIds, hoursToday, loadStatus, openLines, parseReport, parseTies, REUSE_MS, type ResortStatus, stateOf, type StatusDeps} from './status'
 import {listTitle, resortLine, slopeLine} from './words'
 import {STRINGS, type StringKey} from '../i18n'
 
@@ -43,6 +43,11 @@ describe('the closed lines', () => {
     it('leaves a line that another resort reports open', () => {
         const other = known({l: [['Bahn 7', 'gondola', 'o']], r: []}, {format: 1, resorts: [{key: 'at/x', lifts: {'Bahn 7': ['aaaaaaaaa2']}, slopes: {}, hours: {}}]})
         expect(closedIds([known(), other], NOON)).toEqual(['aaaaaaaaa4', 'bbbbbbbbb2'])
+    })
+    it('the open ones come from the same reports only', () => {
+        expect([...openLines([known()], NOON)].sort()).toEqual(['aaaaaaaaa1', 'aaaaaaaaa3', 'bbbbbbbbb1', 'shared0000'])
+        expect(openLines([known()], now('2026-12-29T08:00:00+01:00')).size).toBe(0)
+        expect(openLines([known({open: 'closed'})], NOON).size).toBe(0)
     })
     it('does not trip over a lift with an odd name', () =>
         expect(closedIds([known({l: [['constructor', 'gondola', 'c'], ['__proto__', 'gondola', 'c']], r: []})], NOON)).toEqual([]))

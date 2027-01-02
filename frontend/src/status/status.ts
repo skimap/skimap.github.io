@@ -109,17 +109,22 @@ function byId(all: Iterable<ResortStatus>, counts: (s: ResortStatus) => boolean)
 const oldest = (rows: {at: string}[]) => rows.map(x => x.at).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
 const shut = (s: State) => s === 'c' || s === 'p'
 
+const ofToday = (now: Date) => (s: ResortStatus): boolean => {
+    const a = ageOf(s.report.at, now)
+    return s.report.open === 'open' && a?.age === 'today' && a.time >= DAY_BEGINS
+}
+
+/** The lines that one of the same reports calls open. */
+export const openLines = (all: Iterable<ResortStatus>, now: Date): Set<string> =>
+    new Set([...byId(all, ofToday(now))].flatMap(([id, rows]) => rows.some(x => x.state === 'o') ? [id] : []))
+
 /** The lines to draw faint: closed by today's report of a resort that is open, made once its lifts have started. A resort
  *  that is closed altogether is not marked: its whole map would only fade. */
 export const closedIds = (all: Iterable<ResortStatus>, now: Date): string[] => [...closedAt(all, now).keys()].sort()
 
 /** The same lines, each with the time of the report: of the oldest one where there are more. */
 export function closedAt(all: Iterable<ResortStatus>, now: Date): Map<string, string> {
-    const found = byId(all, s => {
-        const a = ageOf(s.report.at, now)
-        return s.report.open === 'open' && a?.age === 'today' && a.time >= DAY_BEGINS
-    })
-    return new Map([...found].filter(([, rows]) => rows.every(x => shut(x.state))).map(([id, rows]) => [id, oldest(rows)]))
+    return new Map([...byId(all, ofToday(now))].filter(([, rows]) => rows.every(x => shut(x.state))).map(([id, rows]) => [id, oldest(rows)]))
 }
 
 /** What was last reported about the lines with these ids (whole ones, or their beginnings): null when nothing was, or

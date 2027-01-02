@@ -1,6 +1,6 @@
 // End-to-end smoke check of the vector map on a phone and a desktop viewport.
 //
-//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|snow|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|home|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live [--only split]]
+//   node e2e/smoke.mjs [--site DIR] [--builds DIR] [--out DIR] [--shots DIR] [--only viewport|rotate|chips|top|day|pace|snow|dayshow|polish|route|sequences|inview|layout|offline|routing|follow|ways|sun|sunny|resort|embed|suggest|names|recorded|status|home|homeclosed|huts|oldlink|start|tour|share|meetname|basemap-retry|calm|cards|look] [--live [--only split]]
 // With --live the site is built against a live-group server (python -m live.server, started here on
 // port 8799) and only the two-phone group scenario runs.
 // A site with an offline index (python -m tools.offline_index) also gets the offline scenario, which saves Kaprun
@@ -5874,6 +5874,49 @@ async function homeScenario(browser) {
     }
 }
 
+/** At Piancavallo the map has the lower half of slope 10 where the resort has 11: with 10, 12 and 13 closed nothing leads down from Tremol 1, though it runs. */
+async function homeClosedScenario(browser) {
+    const area = manifest.areas && JSON.parse(fs.readFileSync(path.join(site, manifest.areas), 'utf8')).areas.find(a => a.slug === 'piancavallo');
+    const ties = area?.status && JSON.parse(fs.readFileSync(path.join(site, `status/${area.status}.json`), 'utf8')).resorts.find(r => r.key === 'it/piancavallo');
+    if (!ties || !Object.keys(ties.lifts).some(n => n.includes('Tremol 1'))) { console.log('skipped home over closed slopes: the site has no Piancavallo'); return; }
+    const TOP = {latitude: 46.10955, longitude: 12.49824, accuracy: 8}, day = new Date(Date.now() - 86400e3).toISOString().slice(0, 10);
+    const context = await browser.newContext({viewport: {width: 375, height: 740}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US', timezoneId: 'Europe/Rome', serviceWorkers: 'block', geolocation: TOP, permissions: ['geolocation']});
+    await context.route('https://api.open-meteo.com/**', route => route.abort());
+    let shutLifts = /Tremol 2|Sauc/;
+    await context.route(`${LIVE_ADDRESS}/status?**`, route => route.fulfill({contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
+        body: JSON.stringify({open: 'open', at: `${day}T10:30:00+01:00`, lifts: [9, 14], slopes: [8, 26], credit: [],
+            l: Object.keys(ties.lifts).map(n => [n, 'chairlift', shutLifts.test(n) ? 'c' : 'o']), r: Object.keys(ties.slopes).map(n => [n, 'easy', /^(6|11) /.test(n) ? 'o' : 'c'])})}));
+    await context.addInitScript(() => localStorage.setItem('skimap.home', JSON.stringify({at: [46.109, 12.5178], label: null})));
+    const page = await context.newPage(), errors = [], button = page.getByTestId('home-button'), closed = page.getByTestId('home-closed');
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.clock.install({time: new Date(`${day}T12:00:00Z`)});
+    await page.goto(`${FAKE_LIVE_SITE}/#14.5/46.107/12.505`);
+    await mapReady(page);
+
+    step('home over closed slopes: a lift that runs must have a way down');
+    await button.filter({hasText: /≈\d\d:\d\d/}).waitFor({timeout: 20000});
+    await button.click();
+    await closed.waitFor();
+    const says = await closed.innerText();
+    check(/10/.test(says) && /13/.test(says) && !/12/.test(says) && /Tremol 1 is running/.test(says), `it names the closed slopes and the lift (${says})`);
+    await page.waitForTimeout(800);
+    await page.screenshot({path: path.join(out, 'home-closed-sheet.png')});
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await page.getByTestId('follow-bar').waitFor({timeout: 15000});
+    await page.waitForTimeout(800);
+    await page.screenshot({path: path.join(out, 'home-closed-start.png')});
+    await page.getByRole('button', {name: 'End route', exact: true}).click();
+
+    step('home over closed slopes: not while that lift is closed too');
+    shutLifts = /Tremol|Sauc/;
+    await page.clock.setSystemTime(new Date(`${day}T12:15:00Z`)); // an answer is kept for ten minutes
+    await page.reload();
+    await mapReady(page);
+    await button.filter({hasText: '?'}).waitFor({timeout: 20000});
+    check(errors.length === 0, `no page errors (${errors})`);
+    await context.close();
+}
+
 async function statusScenario(browser) {
     /** A lift of the map with a place about the middle of its line that is on the screen, clear of the windows, with no slope under a finger. */
     const bareLift = (page, id = null) => page.evaluate(want => {
@@ -6344,7 +6387,8 @@ try {
     else if (ONLY === 'start') { await startScenario(browser); }
     else if (ONLY === 'oldlink') { await oldLinks(browser); }
     else if (ONLY === 'status') { await statusScenario(browser); }
-    else if (ONLY === 'home') { await homeScenario(browser); }
+    else if (ONLY === 'home') { await homeScenario(browser); await homeClosedScenario(browser); }
+    else if (ONLY === 'homeclosed') { await homeClosedScenario(browser); }
     else if (ONLY === 'huts') { await hutsScenario(browser); }
     else if (ONLY === 'meetname') { await meetNameScenario(browser); }
     else if (ONLY === 'addlink') { await addLinkScenario(browser); }
@@ -6374,6 +6418,7 @@ try {
     await recordedScenario(browser);
     await statusScenario(browser);
     await homeScenario(browser);
+    await homeClosedScenario(browser);
     await hutsScenario(browser);
     await oldLinks(browser);
     await resortNamesScenario(browser);

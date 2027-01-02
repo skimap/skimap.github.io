@@ -19,6 +19,8 @@ interface SkiAreaSelectorProps {
   menuPlacement?: 'auto' | 'bottom' | 'top';
   /** Keeps what is picked on the device, and lists the last ones first. */
   recents?: boolean;
+  /** The field lost the focus; a pick is told before it. */
+  onLeave?: () => void;
   /** Shows a route button inside the field (the map has routing); it plans a route. */
   onRoute?: () => void;
 }
@@ -129,7 +131,7 @@ export function optionNote(o: Option, lang: Lang, t: (key: 'search.recorded' | '
   return [o.recent && t('search.recent'), o.town, country, !o.recent && o.recorded && t('search.recorded')].filter(Boolean).join(' · ');
 }
 
-const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', recents = false, onRoute }) => {
+const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAreasUrl, computedOnly = false, placeholder, menuPlacement = 'bottom', recents = false, onRoute, onLeave }) => {
   const { t, lang } = useLang();
   const loader = useMemo(() => createEuAreasLoader(euAreasUrl), [euAreasUrl]);
   const [eu, setEu] = useState<EuArea[]>([]);
@@ -160,6 +162,7 @@ const SkiAreaSelector: React.FC<SkiAreaSelectorProps> = ({ areas, onSelect, euAr
           return note ? <span className="block min-w-0"><span className="block">{o.label}</span><span className="block text-footnote text-ink-2">{note}</span></span> : o.label;
         }}
         onMenuOpen={loadOnOpen}
+        onBlur={onLeave}
         ariaLiveMessages={spokenList(t)}
         screenReaderStatus={({count}) => format(t(countKey(count, 'search.countOne', 'search.count')), {n: count})}
         noOptionsMessage={({inputValue}) => noOptionsText(inputValue, t)}

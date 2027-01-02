@@ -1,4 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react'
+import {flushSync} from 'react-dom'
 import type maplibregl from 'maplibre-gl'
 import SkiAreaSelector from './SkiAreaSelector'
 import ContactSheet from './ContactSheet'
@@ -411,6 +412,14 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         setSheets(s => startFollowing(s));
     }, []);
     const stopFollow = useCallback(() => { setFix(null); setSheets(s => stopFollowing(s)); }, []);
+    /** The planner was opened over a map without ski areas: a pick in the search leads back to it. */
+    const searchingForRoute = useRef(false);
+    // At once: an iPhone shows its keyboard only when the field is focused during the tap itself.
+    const searchForRoute = useCallback(() => {
+        flushSync(closeRoute);
+        document.querySelector<HTMLInputElement>('[role="search"] input')?.focus();
+        searchingForRoute.current = true;
+    }, [closeRoute]);
     const openFromBar = useCallback(() => show('route'), [show]);
     // Back: sheets close themselves first; with nothing on top it ends following, and never leaves the site.
     const following = sheets.follow;
@@ -924,7 +933,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             <InfoSheet open={isOpen(sheets, 'info')} onClose={closeInfo}/>
 
             <MapView manifest={manifest} start={opening.there ? {box: opening.there.box, wide} : undefined} circles={circles} otherAreas={others} layer={activeLayer} lang={lang} selected={litDescent(sheets, selected, hidden)}
-                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={tapSun} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
+                     segment={segment} estimate={estimate?.id ?? null} tilt={tilt} sunBlock={activeLayer === 'sun' ? sun.block : null} sunForecast={sun.forecast} sunSlot={sun.slot} sunEdge={sun.edge} hidden={hidden} hiddenSegments={hiddenSegments} highlight={visibleIds} dim={track.showingId !== null || dayDrawn || areasOverview} names={names} recorded={recorded} closed={faintLines} lift={lift?.id ?? null} onLift={selectLift} huts={huts} hutsShown={hutsShown} onHut={selectHut} onSunEdge={tapSun} onWay={onWay} picking={picking !== null || wants !== null || meetPicking} pickingRoute={!meetPicking} onPick={onPick} onDrop={dropPin} onMap={setMap} onDescent={selectDescent} onSegment={selectSegment} onEstimate={selectEstimate} onLayer={setLayer}/>
 
             <div className={areasOverview || meetPicking ? 'hidden' : 'contents'}>
             <Legend layer={activeLayer} onLayerChange={setLayer} hasHeat={!!manifest.heat} hasSun={!!(manifest.sun || manifest.suneu)} hasSurface={!!manifest.segments}
@@ -943,7 +952,8 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
                                      euAreasUrl={manifest.areas ? tileUrl(manifest, 'areas') : undefined}
                                      onRoute={wide && hasRoutes(manifest) ? openRoute : undefined}
                                      recents
-                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}, true); showToast('area.showing', {resort: name}); }}/>
+                                     onSelect={([lat, lon], name, id) => { pickResort({id, name, at: [lat, lon]}, true); showToast('area.showing', {resort: name}); if (searchingForRoute.current) show('route'); }}
+                                     onLeave={() => { searchingForRoute.current = false; }}/>
                 </SearchRow>}
                 {/* Phones: the search field, then the status line beside a column of map controls. From 640 px a grid:
                     the search field and the map controls (a row, centred on the field) share the first line, the
@@ -1059,7 +1069,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             </>}
             {splitBar && splitCard && <SplitBar onHeight={setBarHeight} bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)}>{splitCard}</SplitBar>}
             {hasRoutes(manifest) && <RouteSheet key={routeStart.key} map={map} manifest={manifest} open={sheets.route} covered={routeCovered(sheets, together)} onTop={sheets.top === 'route'} onClose={closeRoute}
-                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} picked={picked} onShare={share}
+                                           initial={routeStart.initial} picking={picking} onPicking={setPicking} onWants={setWants} onSearch={searchForRoute} picked={picked} onShare={share}
                                            following={following} onGo={go} fix={fix} add={add} onSay={showToast} wayTap={wayTap} onComputed={(r, settled) => { setPlanned(r); setReport({key: routeStart.key, settled, planned: r}); }}
                                            onSendToGroup={live.canMeet ? m => openMeetSet(m.at, '', m.mode, m.noLifts) : undefined}
                                            wide={wide} leftWidth={chrome.leftWidth || 420} onCardHeight={setRouteCardHeight} pace={pace}

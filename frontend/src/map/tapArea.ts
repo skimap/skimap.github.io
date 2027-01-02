@@ -29,3 +29,14 @@ export function areaAt(map: AreaMap, {x, y}: {x: number; y: number}): AreaFeatur
         if (found.length) return found.map(f => ({f, far: far(f)})).reduce((a, b) => b.far < a.far ? b : a).f
     return null
 }
+
+/** Two areas side by side fill the screen from further away than this: nearer, their surroundings would be lost. */
+export const groupZoom = (zoom: number) => Math.min(zoom, TRACKS_FROM)
+
+/** Room round the areas of a tapped group: for the search field or the route window's card and panel, and the bar at the bottom. */
+export function groupPadding(screen: Pick<HTMLElement, 'clientWidth' | 'clientHeight'>, doc: Document = document) {
+    const edge = (selector: string, side: 'bottom' | 'right') => doc.querySelector(selector)?.getBoundingClientRect()[side] ?? 0
+    const {clientWidth: w, clientHeight: h} = screen
+    const top = Math.max(90, edge('[data-testid="route-card"]', 'bottom') + 30), left = Math.max(40, edge('aside[role="dialog"]', 'right') + 30)
+    return {top: Math.min(top, h * 0.45), bottom: Math.min(100, h * 0.2), left: left + 200 < w ? left : 40, right: 40}
+}

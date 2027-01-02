@@ -2,7 +2,9 @@
 
     status/<sha1-10>.json    {"format": 1, "resorts": [{"key": "at/hintertux", "name", "site": its website or "",
                               "lifts": {name: [the first ID_HEX letters of each line's id, ...]}, "slopes": the same,
-                              "hours": {name of a lift: [first day, last day, opens, closes]}}]}
+                              "spots": {name of a lift: where its line begins, [lon, lat]},
+                              "hours": {name of a lift: [first day, last day, opens, closes]},
+                              "runs": {name of a slope: [what resorts.json calls it, ...]}, in a recorded area}]}
     areas.json               each area with a resort gets "status": the hash
 
 A name is LiftRadar's own, as the live server hands it out with the status (live/status.py). What is found belongs to it
@@ -39,6 +41,7 @@ class Line(NamedTuple):
     lo: float
     hi: float
     names: frozenset[str]  # folded names and numbers
+    at: tuple[float, ...] | None = None  # where a lift begins
 
 
 def _tokens(text: str | None) -> list[str]:
@@ -55,7 +58,7 @@ def lift_lines(rows: Iterable[dict]) -> Iterator[tuple[tuple[int, int], Line]]:
     """(cell, line) for each row of eu_lift_marks.jsonl."""
     for r in rows:
         names = frozenset(fold(t) for t in [*_tokens(r['name']), *_tokens(r.get('ref'))]) - {''}
-        yield _cell(*r['at']), Line(frozenset([r['id']]), frozenset(r['areas']), r['len'], r['lo'], r['hi'], names)
+        yield _cell(*r['at']), Line(frozenset([r['id']]), frozenset(r['areas']), r['len'], r['lo'], r['hi'], names, tuple(r['at']))
 
 
 def slope_lines(rows: Iterable[dict]) -> Iterator[tuple[tuple[int, int], Line]]:
@@ -151,6 +154,7 @@ def match(resorts: Iterable[Resort], runs: Iterable[dict], lifts: Iterable[dict]
         found = {kind: _found(getattr(r, kind), lines[kind], _cell(r.lon, r.lat)) for kind in lines}
         entry = {'key': r.key, 'name': r.name, 'site': r.site,
                  **{kind: {n: sorted(i[:ID_HEX] for i in ln.ids) for n, ln in sorted(got.items())} for kind, got in found.items()},
+                 'spots': {n: [round(v, 5) for v in ln.at] for n, ln in sorted(found['lifts'].items()) if ln.at},
                  'hours': {t.name: list(t.hours) for t in r.lifts if t.hours}}
         # A lift knows every area it is in, a slope only the first: Courchevel's lifts are in Les Trois Vallées too.
         kind = 'lifts' if found['lifts'] else 'slopes'
@@ -166,16 +170,38 @@ def _rows(path: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def _write(folder: Path, doc: dict) -> str:
+    data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode()
+    name = hashlib.sha1(data).hexdigest()[:HASH_HEX]
+    (folder / f'{name}.json').write_bytes(data)
+    return name
+
+
 def build_status(resorts: list[Resort], runs: Path, lifts: Path, out_dir: Path) -> Path:
     """Writes out_dir/<hash>.json for each ski area with a resort and out_dir/index.json, {area id: hash}."""
     out_dir.mkdir(parents=True, exist_ok=True)
     index = {}
     for area, doc in sorted(match(resorts, _rows(runs), _rows(lifts)).items()):
-        data = json.dumps(doc, ensure_ascii=False, separators=(',', ':')).encode()
-        index[area] = hashlib.sha1(data).hexdigest()[:HASH_HEX]
-        (out_dir / f'{index[area]}.json').write_bytes(data)
+        index[area] = _write(out_dir, doc)
     out = out_dir / 'index.json'
     out.write_text(json.dumps(index, separators=(',', ':')))
+    return out
+
+
+def name_runs(folder: Path, index: dict[str, str], ids: dict[str, dict[str, list[str]]]) -> dict[str, str]:
+    """Adds to the files of the recorded areas what resorts.json calls each slope (`ids`: tools/resorts.py), the run with
+    most of its lines first. Returns the index with the new files; it is not part of the cached work, which knows no runs."""
+    out = dict(index)
+    for area in index.keys() & ids.keys():
+        doc = json.loads((folder / f'{index[area]}.json').read_text(encoding='utf-8'))
+        called = defaultdict(list)
+        for label, lines in ids[area].items():
+            for i in lines:
+                called[i[:ID_HEX]].append(label)
+        for r in doc['resorts']:
+            shared = {n: Counter(label for i in lines for label in called[i]) for n, lines in r['slopes'].items()}
+            r['runs'] = {n: sorted(c, key=lambda label: (-c[label], label)) for n, c in shared.items() if c}
+        out[area] = _write(folder, doc)
     return out
 
 

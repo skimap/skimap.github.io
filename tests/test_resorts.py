@@ -40,7 +40,7 @@ def build(tmp_path, pieces, sections, own, areas=None, countries=None, slopes=()
         put('segments.json', sections), put('runs.geojson', {'features': pieces}), put('descents.json', DESCENTS),
         put('tracked.json', {'areas': {a: {'name': n, 'bbox': [0, 0, 1, 1]} for a, n in names.items()}, 'runs': runs or {}, 'own': own}),
         put('areas.json', {'areas': [{'id': a, 'country': c} for a, c in (countries or {}).items()]}), tmp_path / 'resorts.json',
-        put_lines(tmp_path, slopes), given)
+        put_lines(tmp_path, slopes), given, tmp_path / 'ids.json')
     doc = json.loads(out.read_text(encoding='utf-8'))
     assert doc['format'] == 1
     return {r['id']: r for r in doc['resorts']}
@@ -182,3 +182,9 @@ def test_a_recorded_area_keeps_the_address_it_had_without_recordings(tmp_path):
     # and never takes that of another area
     got = build(tmp_path, [piece('p1', 0, 'Tal')], {'a': section(0, 100, 'Tal')}, {'p1': 'abcdefgh'}, areas={'abcdefgh': 'Hochkar'}, given={'other': 'hochkar'})
     assert got['abcdefgh']['slug'] == 'hochkar-abcdef'
+
+
+def test_the_lines_of_each_run_are_kept_for_the_reported_slopes(tmp_path):
+    pieces = [piece('p1', 0, 'Blaue', ref='1'), piece('p2', 0, 'Blaue', ref='1'), piece('p3', 500, 'Rote'), piece('p4', 900, 'Andere')]
+    build(tmp_path, pieces, {'s1': section(0, 200, '1 · Blaue')}, {'p1': 'hoch', 'p2': 'hoch', 'p3': 'hoch', 'p4': 'weit'})
+    assert json.loads((tmp_path / 'ids.json').read_text()) == {'hoch': {'1 · Blaue': ['p1', 'p2'], 'Rote': ['p3']}}

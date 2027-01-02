@@ -425,6 +425,28 @@ def test_a_reported_resort_has_a_file_that_ties_its_lifts_to_the_map(fake_builde
     assert [p.stem for p in (site / 'status').iterdir()] == [row['status']]
 
 
+def test_the_file_of_a_recorded_area_says_what_its_page_calls_each_slope(fake_builders, tmp_path, monkeypatch):
+    fake_reported(monkeypatch)
+    _resort_inputs(tmp_path, monkeypatch)
+
+    def build_resorts(*paths, drawn, given, ids):
+        ids.write_text('{"a":{"1 · Blaue":["%s"]}}' % ('e' * 40))
+        paths[-1].write_text('{"format":1,"resorts":[]}')
+        return paths[-1]
+    monkeypatch.setattr(build_tiles, 'build_resorts', build_resorts)
+    monkeypatch.setattr(build_tiles, 'build_status', lambda names, runs, lifts, out: write_index(out))
+
+    def write_index(out):
+        (out / 'old.json').write_text(json.dumps({'format': 1, 'resorts': [{'key': 'k', 'slopes': {'1': ['e' * 10]}}]}))
+        (out / 'index.json').write_text('{"a":"old"}')
+        return out / 'index.json'
+    site = tmp_path / 'site'
+    args = ['--local', str(site), '--skip-basemap', '--work', str(tmp_path / 'work'), '--cache', str(tmp_path / 'cache')]
+    for _ in range(2):  # built, then from the cache
+        row, = json.loads((site / build_tiles.main(args)['areas']).read_text())['areas']
+        assert json.loads((site / 'status' / f'{row["status"]}.json').read_text())['resorts'][0]['runs'] == {'1': ['1 · Blaue']}
+
+
 def test_a_failed_status_stage_leaves_the_build_without_marks(fake_builders, tmp_path, monkeypatch, capsys):
     fake_reported(monkeypatch)
 
@@ -1846,7 +1868,7 @@ def test_the_pages_of_the_ski_areas_are_published(fake_builders, tmp_path, monke
     tracked = _resort_inputs(tmp_path, monkeypatch)
     seen = []
 
-    def build_resorts(*paths, drawn, given):
+    def build_resorts(*paths, drawn, given, ids):
         seen.append((*paths, drawn))
         paths[-1].write_text('{"format":1,"resorts":[]}')
         return paths[-1]

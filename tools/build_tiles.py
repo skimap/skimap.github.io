@@ -68,7 +68,7 @@ from tools.publish_check import check, check_features, read_removed
 from tools.resorts import build_resorts
 from tools.stage_cache import StageCache, cached_stage, code_key, digest, watch
 from tools.status_match import PREFIX as STATUS_PREFIX
-from tools.status_match import build_status, mark_status, status_hashes
+from tools.status_match import build_status, mark_status, name_runs, status_hashes
 from tools.status_names import NAMES_FILE as STATUS_NAMES
 from tools.status_names import load_names
 from tools.surface.decisions import load_decisions
@@ -339,9 +339,10 @@ def cards_stage(cache: StageCache | None, work: Path, areas: Path, resorts: Path
     return folder
 
 
-def status_stage(cache: StageCache | None, work: Path, areas: Path) -> Path:
+def status_stage(cache: StageCache | None, work: Path, areas: Path, run_ids: Path) -> Path:
     """The files that say which line of the map each reported lift and slope is, marked in areas.json; from the cache when
-    neither the list of names nor the map's lines changed. Returns their folder."""
+    neither the list of names nor the map's lines changed. `run_ids`: of the recorded areas (build_resorts), where there are
+    any; their files name the runs too. Returns the folder."""
     folder = work / 'status'
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -349,7 +350,10 @@ def status_stage(cache: StageCache | None, work: Path, areas: Path) -> Path:
     key = cache and digest(code_key('tools.status_match'), _sha(STATUS_NAMES), _sha(runs), _sha(lifts))
     cached_stage(cache, 'status', key, folder, ['*.json'], lambda: build_status(load_names(), runs, lifts, folder))
     doc = json.loads(areas.read_text(encoding='utf-8'))
-    mark_status([*doc['areas'], *doc.get('more', [])], json.loads((folder / 'index.json').read_text()))
+    index = json.loads((folder / 'index.json').read_text())
+    if run_ids.exists():
+        index = name_runs(folder, index, json.loads(run_ids.read_text(encoding='utf-8')))
+    mark_status([*doc['areas'], *doc.get('more', [])], index)
     areas.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
     return folder
 
@@ -634,11 +638,13 @@ def main(argv=None):
             files['huts'] = write_huts(work / 'huts.json', load_huts(), load_info())
     except Exception as e:
         print(f'warning: huts stage failed, publishing without huts: {type(e).__name__}: {e}', file=sys.stderr)
+    run_ids = work / 'run-ids.json'
+    run_ids.unlink(missing_ok=True)
     if all(k in files for k in ('areas', 'segstats')) and TRACKED.exists() and runs.exists():
         try:  # what the page of each recorded ski area shows: optional
             with stage('resorts'):
                 files['resorts'] = build_resorts(files['segstats'], runs, files['descents'], TRACKED, files['areas'],
-                                                 work / 'resorts.json', drawn=drawn if drawn.exists() else None, given=addresses)
+                                                 work / 'resorts.json', drawn=drawn if drawn.exists() else None, given=addresses, ids=run_ids)
         except Exception as e:
             print(f'warning: resorts stage failed, publishing without resorts: {type(e).__name__}: {e}',
                   file=sys.stderr)
@@ -654,7 +660,7 @@ def main(argv=None):
     if 'areas' in files:
         try:
             with stage('status'):
-                statuses = status_stage(cache, work, files['areas'])
+                statuses = status_stage(cache, work, files['areas'], run_ids)
         except Exception as e:
             print(f'warning: status stage failed, publishing without what is open: {type(e).__name__}: {e}', file=sys.stderr)
     priority = load_priority(PRIORITY_FILE)  # the owner's listed areas go first; the budgets are unchanged

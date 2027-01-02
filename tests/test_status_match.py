@@ -5,7 +5,7 @@ import pytest
 
 from tools.area_cards import prune_cards, upload_cards
 from tools.europe import lift_mark
-from tools.status_match import build_status, mark_status, match, status_hashes
+from tools.status_match import build_status, mark_status, match, name_runs, status_hashes
 from tools.status_names import Hours, Resort, Thing, fold, hub_hours, load_names, resort_of, save_names, winter_hours
 from tools.upload_r2 import LocalClient
 
@@ -33,6 +33,7 @@ def test_a_lift_is_found_by_its_measures_whatever_it_is_called():
     got = match([resort([Thing('8er Sommerberg', (1200, 1000, 1400))])], [], [lift('1', name='Sommerbergbahn'), lift('2', hi=1450.0)])
     assert one(got)['lifts'] == {'8er Sommerberg': ['1' * 10]}
     assert (one(got)['key'], one(got)['site']) == ('at/x', 'https://x.at')
+    assert one(got)['spots'] == {'8er Sommerberg': [11.0, 47.0]}
 
 
 def test_of_two_equal_lifts_the_name_decides_and_without_one_neither_is_taken():
@@ -153,3 +154,15 @@ def test_each_area_gets_its_file_and_only_new_ones_are_uploaded(built):
     assert upload_cards(client, 'b', folder / 'out', status_hashes(doc), prefix='status/') == 0
     assert (folder / 'bucket' / 'status' / f'{index["a"]}.json').exists()
     assert prune_cards(client, 'b', set(), prefix='status/') == 1
+
+
+def test_a_recorded_area_says_what_its_page_calls_a_slope(tmp_path):
+    (tmp_path / 'runs').write_text('\n'.join(json.dumps(run(k, ref=ref)) for k, ref in (('1', '9'), ('2', '9;10'), ('3', '7'))))
+    (tmp_path / 'lifts').write_text('')
+    slopes = [Thing('9 Olperer', (2040, 1800, 2000)), Thing('7', (1020, 1800, 2000))]
+    out = tmp_path / 'out'
+    index = json.loads(build_status([resort(slopes=slopes)], tmp_path / 'runs', tmp_path / 'lifts', out).read_text())
+    ids = {'a': {'10 · Gletscher': ['2' * 40], '9 · Olperer': ['1' * 40, '2' * 40]}, 'elsewhere': {}}
+    named = name_runs(out, index, ids)
+    assert json.loads((out / f'{named["a"]}.json').read_text())['resorts'][0]['runs'] == {'9 Olperer': ['9 · Olperer', '10 · Gletscher']}
+    assert named['a'] != index['a'] and name_runs(out, index, {}) == index

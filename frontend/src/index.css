@@ -31,6 +31,13 @@
     --scrim-shadow: rgba(20, 26, 38, .16);
     --scrim: rgba(20, 26, 38, .4);
     --tour-scrim: rgba(20, 26, 38, .6);
+    --lift-sign: #3d4757;
+    --on-lift-sign: #ffffff;
+    --sign-own: 100%;
+    --sign-other: #6b7280;
+    --on-sign: #ffffff;
+    --steeper: #ffb000;
+    --steeper-edge: #141a26;
 }
 @media (prefers-color-scheme: dark) {
     :root {
@@ -58,6 +65,9 @@
         --scrim-shadow: rgba(0, 0, 0, .5);
         --scrim: rgba(0, 0, 0, .6);
         --tour-scrim: rgba(0, 0, 0, .7);
+        --lift-sign: #b7c0d0;
+        --on-lift-sign: #141a26;
+        --sign-own: 40%; /* how much of its own colour the edge and the number of a pale sign have; the rest is white */
     }
 }
 

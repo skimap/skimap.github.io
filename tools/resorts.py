@@ -133,8 +133,9 @@ def _addresses(areas: dict[str, tuple[str, str | None]], given: dict[str, str]) 
 
 
 def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, areas: Path, out: Path,
-                  drawn: Path | None = None, given: dict[str, str] | None = None) -> Path:
-    """`given`: {area id: its address}, of every European area."""
+                  drawn: Path | None = None, given: dict[str, str] | None = None, ids: Path | None = None) -> Path:
+    """`given`: {area id: its address}, of every European area. `ids`: gets {area id: {name of a run of its page: [the ids of
+    its lines]}}, which tools/status_match.py ties to the reported slopes."""
     given = given or {}
 
     def read(path: Path):
@@ -146,6 +147,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
     groups, piece_groups = group_runs(features)
     marked = defaultdict(dict)    # area id -> label of a marked run -> its colour
     pieces = defaultdict(list)    # label -> [(area id, line)]
+    lines_of = defaultdict(lambda: defaultdict(list))  # area id -> label -> the ids of its lines
     for f in features:
         rid = f['properties'].get('id')
         for g in piece_groups.get(rid, []):
@@ -153,6 +155,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
             if label:
                 pieces[label].append((own.get(rid), f['geometry']['coordinates']))
                 if rid in own:
+                    lines_of[own[rid]][label].append(rid)
                     marked[own[rid]].setdefault(label, groups[g].grade)
 
     found = defaultdict(lambda: defaultdict(list))  # area id -> run -> its sections
@@ -199,4 +202,7 @@ def build_resorts(segstats: Path, runs: Path, descents: Path, tracked: Path, are
             'runs': [_run(name, sections, tracks(sections)) for name, sections in sorted(found[aid].items())],
             **rest})
     out.write_text(json.dumps({'format': 1, 'resorts': resorts}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    if ids:
+        ids.write_text(json.dumps({r['id']: {x['name']: lines_of[r['id']][x['name']] for x in [*r['runs'], *r.get('missing', [])]
+                                             if x['name'] in lines_of[r['id']]} for r in resorts}, ensure_ascii=False), encoding='utf-8')
     return out

@@ -48,7 +48,7 @@ export function SnowEstimate({point, onOwnWeather}: {point: SnowPoint; onOwnWeat
 }
 
 /** The tile itself. `mine`: what this phone said; `onSay`: a new answer. `row`: one line, as high and as wide in its
- *  columns as the tilt above it (SegmentSheet.tsx); the question opens under it, in the same tile. */
+ *  columns as the tilt below it (SegmentSheet.tsx); the question opens under it, in the same tile. */
 export function SnowFace({card, mine, near, asked = false, onFind, onSay, onOwnWeather, now = Date.now(), row = false}: {
     card: SnowCard; mine: SnowAnswer | null; near: Near | null
     /** They tapped to say that they are here. */
@@ -150,14 +150,14 @@ export function SnowFace({card, mine, near, asked = false, onFind, onSay, onOwnW
     )
 }
 
-/** The tile without words, as tall as its first lines. */
-export function SnowBones() {
+/** The tile without words, as tall as its first lines: what is under it stays where it is when the words come. */
+export function SnowBones({row = false}: {row?: boolean}) {
     return (
-        <div aria-hidden="true" data-testid="snow-wait" className={TILE}>
-            <div className="flex items-center gap-3">
-                <span className="bone block w-10 h-10 rounded-full"/>
+        <div aria-hidden="true" data-testid="snow-wait" className={row ? 'bg-surface-2 rounded-tile min-h-[64px] px-3 py-2 flex items-center' : TILE}>
+            <div className="flex-1 flex items-center gap-3">
+                <span className={`bone block w-10 h-10 rounded-full ${row ? 'mx-[15px]' : ''}`}/>
                 <div className="flex-1">
-                    <span className="bone block scale-y-[.7] rounded-full w-1/2 text-headline">&nbsp;</span>
+                    <span className={`bone block scale-y-[.7] rounded-full w-1/2 ${row ? 'text-callout' : 'text-headline'}`}>&nbsp;</span>
                     <span className="bone block scale-y-[.7] rounded-full w-2/3 text-footnote">&nbsp;</span>
                 </div>
             </div>
@@ -189,5 +189,5 @@ export default function SnowTile({place, onOwnWeather, row}: {place: SnowPlace; 
         void snowAt({at: [lat, lon], run, aspect, slope}).then(c => { if (live) setCard(c) })
         return () => { live = false }
     }, [lat, lon, run, aspect, slope])
-    return <Fold open={card !== null}>{card ? <Known place={place} card={card} onCard={setCard} onOwnWeather={onOwnWeather} row={row}/> : <SnowBones/>}</Fold>
+    return <Fold open={card !== null}>{card ? <Known place={place} card={card} onCard={setCard} onOwnWeather={onOwnWeather} row={row}/> : <SnowBones row={row}/>}</Fold>
 }

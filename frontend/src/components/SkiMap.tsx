@@ -478,7 +478,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
     const meetPicking = mapPick !== null;
     const mark = useRef<HTMLDivElement>(null);
     // The page of a ski area: offered after a pick in the search or once the map is zoomed into it, or opened by its address.
-    const {resort, offered: resortOffered, pick: pickResort, openSlug: openResort, flyToRun, close: closeResortChip} = useResort({
+    const {resort, offered: resortOffered, pick: pickResort, openSlug: openResort, flyToSpot, close: closeResortChip} = useResort({
         quiet: sheets.top !== null || sheets.route || meetPicking || tour !== null,
         map, url: manifest.resorts ? tileUrl(manifest, 'resorts') : undefined, areasUrl: manifest.areas ? tileUrl(manifest, 'areas') : undefined, wide, open: held(sheets, 'resort'),
         onOpen: useCallback(() => show('resort'), [show]), onUnknown: useCallback(() => showToast('resort.unknown'), [showToast]),
@@ -500,7 +500,18 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
         if (activeLayer !== 'piste') setLayer('piste');
         if (resort?.estimated) selectEstimate(estimateOf(run), [run.c[1], run.c[0]]);
         else if (!hiddenSegments.includes(run.at)) selectSegment(run.at, [run.c[1], run.c[0]]);
-        flyToRun(run);
+        flyToSpot(run.c);
+    };
+    /** A slope that nobody has recorded has no card: the map shows it, and the line at the top leads back to the page. */
+    const showSpot = (c: [number, number]) => {
+        if (activeLayer !== 'piste') setLayer('piste');
+        hide('resort');
+        flyToSpot(c, false);
+    };
+    const showLift = ({line, name, at}: {line: string; name: string; at: [number, number]}) => {
+        if (activeLayer !== 'piste') setLayer('piste');
+        selectLift({id: line, name, at: [at[1], at[0]]});
+        flyToSpot(at);
     };
 
     // All the ski areas of the person's own days, over the map ("Síterepeim").
@@ -1080,7 +1091,7 @@ export default function SkiMap({skiAreas, manifest}: SkiMapProps) {
             {minimised && planned && <RouteBar route={planned.route} onOpen={() => show('route')}
                                                onClear={endRoute} onHeight={setBarHeight}
                                                bottom={barBottom(sunPanelShown ? panelHeight : 0, wide, chrome.bottomBar)} above={splitCard}/>}
-            <ResortSheet status={reports} resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
+            <ResortSheet status={reports} resort={isOpen(sheets, 'resort') ? resort : null} onClose={() => hide('resort')} onRun={showRun} onSpot={showSpot} onLift={showLift} onEmbed={() => show('embed')} onAddDay={dayEnabled() ? openDay : undefined} picture={missingPicture}
                          suggest={dayEnabled() ? {token: daySession.token, onNeedSignIn: needNameSignIn} : undefined}
                          weather={{sun: manifest.sun ? tileUrl(manifest, 'sun') : undefined, areas: manifest.areas ? tileUrl(manifest, 'areas') : undefined}} onOwnWeather={explainOwnWeather}
                          onShare={() => { if (resort) void shareLink(resortUrl(window.location.origin + window.location.pathname, resort), format(t(resort.estimated ? 'place.shareText' : 'resort.shareText'), {name: placeName(resort, t)}))

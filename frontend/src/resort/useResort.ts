@@ -5,7 +5,7 @@ import type {LatLon} from '../route/graph'
 import {clearOf, covered} from '../ui/freeMap'
 import type {PageArea} from './pageArea'
 import {loadCard, loadPlace, placesOn} from './places'
-import {inSight, loadResorts, resortBy, type Resort, type ResortRun} from './resorts'
+import {inSight, loadResorts, resortBy, type Resort} from './resorts'
 import {type Candidate, candidates, FAR_ZOOM, isAt, type MapPlace, nearestOf, pointsOf, zoomedInto} from './zoomedIn'
 
 export const RUN_ZOOM = 14.5
@@ -117,11 +117,11 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
         })
     }, [url, areasUrl, map, wide, onOpen, onUnknown, ask])
 
-    /** Flies to a run, beside the card that opens. A moment later: the map must not slide for the card as after a tap. */
-    const flyToRun = useCallback((run: ResortRun) => {
+    /** Flies to a place, beside the card that opens if there is one. A moment later: the map must not slide for the card as after a tap. */
+    const flyToSpot = useCallback((center: [number, number], card = true) => {
         if (!map) return
         const h = map.getContainer().clientHeight
-        window.setTimeout(() => map.flyTo({center: run.c, zoom: RUN_ZOOM, offset: wide ? [-190, 0] : [0, -Math.round(h * 0.2)]}), 0)
+        window.setTimeout(() => map.flyTo({center, zoom: RUN_ZOOM, offset: !card ? [0, 0] : wide ? [-190, 0] : [0, -Math.round(h * 0.2)]}), 0)
     }, [map, wide])
 
     /** The person closed the line. */
@@ -173,5 +173,5 @@ export function useResort({map, url, areasUrl, wide, open, quiet, onOpen, onUnkn
         return () => { live = false; wait(); map.off('movestart', wait); map.off('moveend', onEnd) }
     }, [map, url, areasUrl, open, quiet])
 
-    return {resort: shown?.resort ?? null, offered: shown?.offered ?? false, pick, openSlug, flyToRun, close}
+    return {resort: shown?.resort ?? null, offered: shown?.offered ?? false, pick, openSlug, flyToSpot, close}
 }

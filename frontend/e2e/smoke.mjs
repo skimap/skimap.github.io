@@ -3156,29 +3156,40 @@ async function resortScenario(browser) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
-    const sheet = page.getByTestId('resort-sheet'), chip = page.getByTestId('resort-chip'), rows = page.getByTestId('resort-run');
+    const sheet = page.getByTestId('resort-sheet'), chip = page.getByTestId('resort-chip'), signs = page.getByTestId('sign'), board = page.getByTestId('board-slopes').getByRole('button').first();
 
     step('resort: its address opens the page over the area');
     await page.goto(`${SITE}/?terep=kaprun`);
     await sheet.waitFor({timeout: 20000});
-    check(await rows.count() === stub.resorts[0].runs.length, 'every measured run has a row');
-    check((await rows.first().boundingBox()).height >= 44, 'a row is a 44 px target');
+    check(await signs.count() === 0 && (await board.boundingBox()).height >= 44, 'the slopes are closed, in a tile that is easy to hit');
+    check(new RegExp(`^Slopes\\s+${stub.resorts[0].runs.length}$`).test(await board.innerText()), `it counts every measured run (${await board.innerText()})`);
     check(!page.url().includes('terep'), 'the address is clean again');
     const weather = page.getByTestId('resort-weather');
     await weather.waitFor({timeout: 10000});
-    check(/−4°\s+12 cm/.test(await weather.innerText()) && await weather.locator('li').count() === 5, `five days of weather (${await weather.innerText()})`);
-    check(await weather.evaluate(e => [...e.querySelectorAll('li')].every(x => x.scrollWidth <= x.clientWidth)), 'every day fits its column');
+    check(/Temperature at noon[\s\S]*−4°[\s\S]*New snow[\s\S]*12 cm/.test(await weather.innerText()) && await weather.getByTestId('weather-day').count() === 5, `five days of weather (${await weather.innerText()})`);
+    check(await weather.evaluate(e => [...e.querySelectorAll('[data-testid=weather-day] > span')].every(x => x.getBoundingClientRect().width <= e.clientWidth / 5)), 'every day fits its column');
     await mapReady(page);
     await page.waitForTimeout(3500); // the flight
     const c = await page.evaluate(() => window.__map.getBounds().toArray().flat());
     check(c[0] < KAPRUN[1] && c[2] > KAPRUN[1] && c[1] < KAPRUN[0] && c[3] > KAPRUN[0], 'the map shows the area');
     await page.screenshot({path: path.join(out, 'resort-phone.png')});
 
-    step('resort: a run opens its slope card, Back returns to the page');
-    await rows.first().click();
+    step('resort: a sign leads to the card of its slope, Back returns to it, and the next time the tile is closed');
+    await board.click();
+    const size = await signs.first().boundingBox();
+    check(size.height >= 44 && size.width >= 44, `a sign is a 44 px target (${size.width} x ${size.height})`);
+    await signs.first().click();
+    const about = page.getByTestId('sign-about');
+    check(/average ≈?\d+%/.test(await about.innerText()), `it says how steep the slope is (${await about.innerText()})`);
+    await page.screenshot({path: path.join(out, 'resort-signs-phone.png')});
+    await about.getByRole('button', {name: 'Show on the map'}).click();
     await page.getByTestId('segment-sheet').waitFor({timeout: 10000});
     await page.goBack();
+    await about.waitFor({timeout: 5000});
+    await page.goBack();
+    await chip.click();
     await sheet.waitFor({timeout: 5000});
+    check(await signs.count() === 0, 'the page opens with the tile closed again');
 
     step('resort: the line offers the page until the map leaves the area');
     await page.goBack();
@@ -3264,10 +3275,13 @@ async function resortScenario(browser) {
     await page.goto(`${SITE}/?terep=terep-vogel`);
     await page.getByTestId('resort-estimated').waitFor({timeout: 20000});
     await page.getByText('Ski area near Vogel', {exact: true}).waitFor({timeout: 5000});
-    check(/Estimated steepness of 1 run[\s\S]*≈17%/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
-    await weather.getByText('at 900 m').waitFor({timeout: 5000});
+    check(/Estimated steepness of 1 run/.test(await sheet.innerText()), `it says so (${await sheet.innerText()})`);
+    await weather.getByText('at 900 m above').waitFor({timeout: 5000});
     await page.screenshot({path: path.join(out, 'resort-estimated-phone.png')});
-    await rows.first().click();
+    await board.click();
+    await signs.first().click();
+    check(/average ≈17%[\s\S]*Estimated from/.test(await page.getByTestId('sign-about').innerText()), 'the numbers are estimates');
+    await page.getByRole('button', {name: 'Show on the map'}).click();
     await page.getByText('≈150 m').waitFor({timeout: 10000}); // the card of an estimated run
 
     step('resort: an address without a page says so');
@@ -4113,8 +4127,9 @@ async function snowScenario(browser) {
     };
     const ahead = [];
     await context.route(url => url.pathname === '/day/snow/ahead', route => { ahead.push(new URL(route.request().url()).search); return route.fulfill({status: 204, headers: cors}); });
-    await context.route(url => url.pathname === '/day/snow', route => {
+    await context.route(url => url.pathname === '/day/snow', async route => {
         const req = route.request();
+        if (req.method() === 'GET') await new Promise(r => setTimeout(r, 700)); // on its way: its place is held
         if (req.method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
         if (gone) return route.abort();
         if (new URL(req.url()).searchParams.get('hours') === '1') { hourly++; return route.fulfill({status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(hours())}); }
@@ -4135,7 +4150,12 @@ async function snowScenario(browser) {
         ahead.length = 0;
         const spot = await segmentSpot(page, segTarget);
         await tap(page, true, spot.x, spot.y);
+        await page.getByTestId('snow-wait').waitFor({timeout: 10000});
+        const top = () => page.getByTestId('seg-scale').evaluate(e => e.offsetTop);
+        const before = await top();
         await page.getByTestId('snow').waitFor({timeout: 10000});
+        check(await top() === before, `the numbers stay where they are when the snow comes (${before}, ${await top()})`);
+        check((await page.getByTestId('snow').boundingBox()).y < (await page.getByTestId('seg-scale').boundingBox()).y, 'the snow is on top');
     };
     const tile = page.getByTestId('snow');
     step('snow: the prediction, with the question at the slope');
@@ -5993,7 +6013,7 @@ async function statusScenario(browser) {
         let days = 0, down = false;
         await reply('**/areas.json', () => ({...rows, areas: rows.areas.map(a => a.id === area.id ? {...a, status: 'smoke'} : {...a, status: undefined})}));
         await reply('**/status/smoke.json', () => ({format: 1, resorts: [{key: 'at/smoke', name: 'Smoke', site: 'https://example.com/',
-            lifts: {Gipfelbahn: [lines.lift.slice(0, 10)]}, slopes: {'Piste 1': [lines.run.slice(0, 10)]}, hours: {}}]}));
+            lifts: {Gipfelbahn: [lines.lift.slice(0, 10)]}, slopes: {'Piste 1': [lines.run.slice(0, 10)]}, spots: {Gipfelbahn: lines.at}, hours: {}}]}));
         await context.route(`${LIVE_ADDRESS}/status?**`, route => down ? route.fulfill({status: 503, body: ''}) : route.fulfill({
             contentType: 'application/json', headers: {'Access-Control-Allow-Origin': '*'},
             body: JSON.stringify({open: 'open', at: at(days), lifts: [1, 2], slopes: [0, 1], credit: ['https://example.com/'],
@@ -6001,16 +6021,25 @@ async function statusScenario(browser) {
 
         step(`status ${name}: the card says what is open`);
         await open(page);
-        const tile = page.getByTestId('resort-status');
+        const tile = page.getByTestId('board-lifts'), button = tile.getByRole('button').first(), signs = tile.getByTestId('sign');
         await tile.waitFor({timeout: 20000});
-        const button = tile.getByRole('button');
         const says = (await button.innerText()).replace(/\s+/g, ' ');
-        check(/^1 of 2 lifts and 0 of 1 slope open, as of 1[23]:\d\d$/.test(says), `what is open, and when that was reported (${says})`);
-        check((await button.boundingBox()).height >= 44, 'the line is a 44 px target');
+        check(/^Lifts 1 of 2 open Closed: Gipfelbahn$/.test(says), `how much is open (${says})`);
+        check(/0 of 1 open/.test(await page.getByTestId('board-slopes').innerText()), 'of the slopes too');
+        check(/^Reported today at 1[23]:\d\d\. Source: LiftRadar, example\.com/.test(await page.getByTestId('resort-source').innerText()), 'when that was reported, and by whom');
+        check((await button.boundingBox()).height >= 44 && await signs.count() === 0, 'a closed tile, easy to hit');
         await button.click();
-        check(await tile.getByTestId('status-c').count() === 2 && await tile.getByTestId('status-o').count() === 1, 'each lift and slope has its state');
-        check(await tile.evaluate(e => e.scrollWidth <= e.clientWidth), 'the list fits its width');
+        check(await signs.first().getAttribute('aria-label') === 'Gipfelbahn, Closed', 'a sign says its state');
+        await tile.getByRole('radio', {name: 'Chair'}).click();
+        check(await signs.first().getAttribute('aria-label') === 'Talbahn, Open', 'one kind at a time');
+        await tile.getByRole('radio', {name: 'Cabin'}).click();
+        await signs.first().click();
+        check(await page.getByTestId('resort-sheet').evaluate(e => e.scrollWidth <= e.clientWidth), 'the signs fit their width');
         await page.screenshot({path: path.join(out, `status-${name}-card.png`)});
+        await tile.getByRole('button', {name: 'Show on the map'}).click();
+        await page.getByTestId('lift-sheet').getByText(/^Closed, as/).waitFor({timeout: 5000});
+        await page.goBack();
+        await tile.getByTestId('sign-about').waitFor({timeout: 5000});
 
         step(`status ${name}: snow over what is closed, and its switch`);
         await open(page, lines);
@@ -6083,8 +6112,8 @@ async function statusScenario(browser) {
             }, Date.now() - 3600e3);
             await open(page);
             await tile.waitFor({timeout: 20000});
-            const line = await tile.getByRole('button').innerText();
-            check(/^Yesterday at/.test(line), `${what}: the line begins with the day (${line})`);
+            const line = await button.innerText();
+            check(/^Lifts, yesterday at 1[23]:\d\d/.test(line), `${what}: the tile names the day (${line})`);
         }
         await open(page, lines);
         await page.waitForTimeout(2000);

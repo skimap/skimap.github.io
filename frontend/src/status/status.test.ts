@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import {ageOf, closedIds, hoursToday, loadStatus, openLines, parseReport, parseTies, REUSE_MS, type ResortStatus, stateOf, type StatusDeps} from './status'
-import {listTitle, resortLine, slopeLine} from './words'
+import {listTitle, reportedLine, resortLine, slopeLine} from './words'
 import {STRINGS, type StringKey} from '../i18n'
 
 const AT = '2026-12-28T13:41:58.824789+01:00'
@@ -66,14 +66,18 @@ describe('the words', () => {
     const en = (k: StringKey) => STRINGS.en[k], hu = (k: StringKey) => STRINGS.hu[k]
     const at = (over: object, when: string) => [resortLine(known(over).report, now(when), en, 'en'), resortLine(known(over).report, now(when), hu, 'hu')]
     it('say when it was reported', () => {
-        expect(at({}, '2026-12-28T15:00:00+01:00')).toEqual(['15 of 23 lifts and 13 of 33 slopes open, as\u00a0of\u00a013:41', '15/23 lift és 13/33 pálya nyitva (ma\u00a013:41\u2011kor)'])
-        expect(at({}, '2026-12-29T08:00:00+01:00')).toEqual(['Yesterday at 13:41: 15 of 23 lifts and 13 of 33 slopes open', 'Tegnap 13:41\u2011kor: 15/23 lift és 13/33 pálya nyitva'])
-        expect(at({slopes: null}, '2026-12-30T08:00:00+01:00')).toEqual(['28 December at 13:41: 15 of 23 lifts open', 'December 28. 13:41\u2011kor: 15/23 lift nyitva'])
+        expect(at({}, '2026-12-28T15:00:00+01:00')).toEqual(['Open, as\u00a0of\u00a013:41', 'Nyitva (ma\u00a013:41\u2011kor)'])
+        expect(at({}, '2026-12-29T08:00:00+01:00')).toEqual(['Yesterday at 13:41: open', 'Tegnap 13:41\u2011kor: nyitva'])
+        expect(at({}, '2026-12-30T08:00:00+01:00')).toEqual(['28 December at 13:41: open', 'December 28. 13:41\u2011kor: nyitva'])
         expect(at({}, '2027-01-20T08:00:00+01:00')).toEqual([null, null])
     })
-    it('say that a resort is closed, or open without numbers', () => {
+    it('say so once for all the signs', () => {
+        const line = (when: string) => reportedLine(AT, now(when), en, 'en')
+        expect(['2026-12-28T15:00:00+01:00', '2026-12-29T15:00:00+01:00', '2026-12-30T15:00:00+01:00', '2027-01-20T08:00:00+01:00'].map(line))
+            .toEqual(['Reported today at 13:41.', 'Reported yesterday at 13:41.', 'Reported on 28 December at 13:41.', null])
+    })
+    it('say that a resort is closed', () => {
         expect(at({open: 'closed'}, '2026-12-29T15:00:00+01:00')).toEqual(['Yesterday at 13:41: closed', 'Tegnap 13:41\u2011kor: zárva'])
-        expect(at({lifts: null, slopes: null}, '2026-12-28T15:00:00+01:00')).toEqual(['Open, as\u00a0of\u00a013:41', 'Nyitva (ma\u00a013:41\u2011kor)'])
         expect(at({open: null}, '2026-12-28T15:00:00+01:00')).toEqual([null, null])
     })
     it('head the list with the day when that is not today', () => {
